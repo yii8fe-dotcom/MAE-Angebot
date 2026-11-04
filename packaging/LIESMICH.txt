@@ -1,0 +1,118 @@
+MAE AGENT - WINDOWS
+
+Start
+-----
+Installiere MAE-Agent-Setup.exe und starte MAE Agent über das Startmenü.
+Alternativ: das portable ZIP vollständig entpacken und MAE-Agent.exe öffnen.
+Der Ordner _internal gehört zur EXE und muss daneben bleiben.
+Python, uv, Node.js, VS Code und eine IDE sind nicht erforderlich.
+
+Die Oberfläche öffnet sich automatisch in einem eigenen Edge- oder Chrome-Fenster.
+Falls beide fehlen, wird der Standardbrowser verwendet. Die Verarbeitung
+läuft auf diesem Computer. Der Startknopf im MAE-Agent-Fenster öffnet sie erneut.
+Zum Ausprobieren die klar gekennzeichnete Demo verwenden; ihre Bewertungen
+sind vorbereitet und erzeugen keine KI-Anfragen.
+
+GitHub Copilot
+--------------
+1. Im MAE-Agent-Fenster "Zugang und Einstellungen" wählen.
+2. "GitHub-Zugang erstellen" öffnet die vorbereitete GitHub-Seite.
+3. Mit deinem eigenen berechtigten GitHub-Konto anmelden und einen
+   Fine-grained Token mit "Copilot Requests: Read and write" erstellen.
+   Bei Firmenkonten muss der Zugang für CLI/SDK freigegeben sein.
+4. Den Token in das verdeckte Feld im MAE-Agent-Fenster einfügen.
+5. "Speichern und Verbindung prüfen" drücken.
+6. In der Browseroberfläche unter "Copilot verbinden" die Verbindung prüfen
+   und ein verfügbares Modell wählen. Für PDF-Seiten wird Bildverständnis benötigt.
+
+Der Zugang wird mit Windows DPAPI für dein Windows-Konto verschlüsselt
+gespeichert. Er ist nicht Teil des Installationspakets und wird nie im Browser
+angezeigt. "Zugang entfernen" löscht ihn aus dieser App. Ein Token kann ablaufen;
+dann in demselben Dialog ersetzen. KI-Anfragen benötigen Internet und nutzen
+den Copilot-Zugang sowie dessen Kontingent. Die Anmeldung in VS Code ist unabhängig.
+GitHub-Hilfe: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate
+
+Arbeiten und beenden
+-------------------
+Neuen Vergleich anlegen, Maschinenprofil auswählen, Referenz und Angebote
+hochladen. Anschließend Analyse starten, Ergebnisse und Quellen prüfen und
+bei Bedarf als Excel exportieren. Pause, Fortsetzen, Stoppen, Modellwahl,
+Entscheidungsmatrix und Analyse-Chat stehen wie in der Browseranwendung bereit.
+Der Chat wird nach einer abgeschlossenen Analyse verfügbar.
+Das Schließen des Browserfensters beendet die Verarbeitung nicht.
+Das X am kleinen MAE-Startfenster blendet nur dieses Fenster aus. Die Hauptseite
+und laufende Aufgaben bleiben offen. Die Einstellungen sind über die Seitenleiste
+der Hauptseite erreichbar, auch wenn das Startfenster ausgeblendet ist.
+"Anwendung beenden" im MAE-Agent-Fenster oder "Beenden" in der Seitenleiste
+beendet die App. Laufende Analysen werden pausiert; Chatantworten werden gestoppt.
+Dabei schließt sich nur das eigene Anwendungsfenster. Andere Browserfenster und
+Tabs bleiben offen. Bei Verwendung des Standardbrowsers den Tab bei Bedarf selbst schließen.
+F5 erhält im selben Tab Vergleich, Ansicht, Modellwahl, Filter und Eingabeentwürfe,
+einschließlich ausgewählter Upload-Dateien. Änderungen an Kriterien und Bewertungen
+werden erst mit "Änderungen speichern" in das Projekt übernommen. Diese Entwürfe
+vor dem vollständigen Beenden speichern; sie werden für F5 im bestehenden Tab gesichert.
+
+Daten, Updates und Hilfe
+-----------------------
+Projekte, Einstellungen und Protokolle: %LOCALAPPDATA%\MAE-Agent
+Ein vorhandenes Profil unter dem früheren Namen %LOCALAPPDATA%\MEA-Agent wird
+weiterverwendet, solange noch kein MAE-Profil existiert.
+"Datenordner" öffnet diesen Ordner. Für eine Sicherung die App beenden und
+den gesamten Ordner kopieren. Der verschlüsselte Token muss auf einem anderen
+Windows-Konto oder Computer neu eingegeben werden.
+Für Updates die Anwendung vollständig beenden und den neuen Installer öffnen
+oder das neue portable Paket vollständig in einen neuen Ordner entpacken.
+Der Installer prüft das neue Paket zuerst und entfernt dann automatisch die
+registrierte Vorversion über deren Deinstaller. Dabei verschwinden auch alte
+Programmdateien, die das neue Paket nicht mehr benötigt. Projekte, Dokumente,
+Einstellungen und gespeicherter Zugang im Datenordner bleiben erhalten.
+Selbst abgelegte Dateien im Programmordner werden nicht pauschal gelöscht.
+Gesperrte Dateien, ein fehlender Deinstaller oder ein ungeeigneter Zielordner
+stoppen das Update. Bitte die angezeigte Ursache beheben und erneut starten.
+Ein Stromausfall oder Schreibfehler nach der Bereinigung kann eine erneute
+Installation erforderlich machen; es gibt keine vollständige Rückrollgarantie.
+Auch die Deinstallation entfernt keine Projekte oder gespeicherten Einstellungen.
+Bei Startproblemen die EXE aus dem vollständig entpackten Ordner starten.
+Protokolle stehen im Datenordner unter logs. Sie enthalten keine GitHub-Tokens.
+
+Technische Diagnose bei Analysefehlern
+-------------------------------------
+Copilot-Analyseläufe werden automatisch lokal technisch protokolliert.
+Nach einem Fehler im Analysefortschritt oder unter "Copilot verbinden"
+auf "Diagnosebericht herunterladen" klicken. Die Datei MAE-Diagnose.json
+enthält Schritte, Laufzeiten, Zeitlimits und technische Fehlermerkmale.
+Sie enthält keine Dokumenttexte, Modellantworten oder Zugangsdaten und wird
+nicht automatisch versendet. Die Diagnose bleibt dauerhaft aktiv und ändert
+weder Zeitlimits noch Wiederholungen oder Analyseergebnisse.
+Die letzten 20 Ausführungen je Projekt werden mit höchstens 5 MiB pro
+Ausführung und zusammen 32 MiB unter data\diagnostics aufbewahrt. Zusätzlich
+bleiben bis zu 500 kompakte Zusammenfassungen (max. 2 MiB). Ältere technische Protokolle
+werden automatisch entfernt; Projekt- und Dokumentdaten bleiben erhalten.
+Erfasst werden nur Läufe mit dieser oder einer neueren Diagnoseversion.
+Schema 3 enthält getrennte Jobversuche, SDK-Zeitachsen, bereinigte technische
+Originalfehler und Angaben zur Vollständigkeit der Kennzahlen.
+Ressourcen werden automatisch alle 15 Sekunden gemessen; per
+MAE_DIAGNOSTICS_RESOURCE_INTERVAL_SECONDS sind 5 bis 300 Sekunden einstellbar.
+MAE_DIAGNOSTICS_RESOURCES=0 deaktiviert nur diese Ressourcenmessung.
+Proxy-Konfiguration beweist keine tatsächliche Proxy-Nutzung.
+
+Bei wiederkehrenden Providerabbrüchen beschreibt PROVIDER-DIAGNOSE.md eine
+Probe direkt auf dem betroffenen PC. Sie benötigt keine Originaldokumente und
+nutzt den lokal gespeicherten Zugang. Die ein bis vier echten Modellaufrufe
+nutzen das Copilot-Kontingent. Ergebnisdateien werden nur lokal gespeichert.
+Neue Diagnosen nennen den Hash der gestarteten EXE zur eindeutigen Zuordnung.
+Die verbesserte Verarbeitung erhält erfolgreiche Arbeit bei einzelnen
+anfragebezogenen Providerfehlern. Fehlende Pflichtpakete verhindern weiterhin
+den Abschluss der Stufe; beim Fortsetzen werden gespeicherte Pakete wiederverwendet.
+
+Optionaler PDF-Extractor
+-----------------------
+Ein vorhandener lokaler PDF-Extractor kann in den Einstellungen über seine
+Adresse und sein Modell verbunden werden. Er wird separat installiert und
+gestartet. Für die PDF-Verarbeitung über Copilot ist er nicht erforderlich.
+
+Diese Ausgabe ist für Windows x64. Der Installer ist nicht digital signiert.
+Auf verwalteten Firmencomputern kann eine Freigabe durch die IT erforderlich sein.
+Lizenzen und Hinweise der enthaltenen Fremdkomponenten liegen unter
+_internal\licenses sowie bei den jeweiligen Komponenten. MAE Agent ist ein
+eigenständiges Projekt und kein Produkt von GitHub oder Microsoft.

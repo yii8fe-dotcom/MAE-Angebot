@@ -1,0 +1,272 @@
+@media (min-width: 1500px) {
+  .page-content {
+    padding-top: 48px;
+  }
+  .matrix td {
+    padding-top: 23px;
+    padding-bottom: 23px;
+  }
+}
+@media (max-width: 1100px) {
+  .document-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workflow-row {
+    flex-wrap: wrap;
+  }
+  .workflow-suppliers {
+    flex-basis: 100%;
+    padding-left: 47px;
+  }
+  .sidebar {
+    width: 220px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .sidebar .nav-item {
+    gap: 8px;
+    padding: 11px 8px;
+    font-size: 13px;
+  }
+  .main {
+    margin-left: 220px;
+  }
+  .page-content {
+    padding: 28px 24px;
+  }
+  .topbar {
+    padding: 0 24px;
+  }
+  .document-strip {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .document-strip > div {
+    min-width: 180px;
+  }
+  .document-strip > .text-button {
+    margin-left: auto;
+  }
+  .demo-banner {
+    flex-wrap: wrap;
+  }
+  .workspace-switch {
+    font-size: 12px;
+  }
+  h1 {
+    font-size: 29px;
+  }
+}
+@media (min-width: 761px) and (max-height: 850px) {
+  .sidebar {
+    padding-top: 16px;
+    padding-bottom: 14px;
+  }
+  .workspace-switch {
+    margin: 14px 0 16px;
+    padding: 10px 8px;
+  }
+  .nav-label {
+    padding-bottom: 8px;
+  }
+  .sidebar .nav-item {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    margin-bottom: 3px;
+  }
+  .sidebar-note {
+    margin-top: 14px;
+    padding-top: 16px;
+  }
+  .sidebar-note .small-eyebrow {
+    font-size: 10px;
+    letter-spacing: 1.1px;
+  }
+  .sidebar-note p {
+    font-size: 17px;
+    line-height: 1.5;
+    margin: 8px 0 10px;
+  }
+  .mini-grid {
+    gap: 5px;
+  }
+  .mini-grid span {
+    height: 7px;
+  }
+  .sidebar-bottom {
+    padding-top: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .document-grid,
+  .upload-grid {
+    grid-template-columns: 1fr;
+  }
+  .documents-actions,
+  .matrix-toolbar,
+  .upload-help {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .search-field input {
+    width: 100%;
+  }
+  .project-header {
+    flex-wrap: wrap;
+  }
+  .ready-pill {
+    margin-left: 55px;
+  }
+  .run-line > span {
+    flex-wrap: wrap;
+  }
+  .run-caption {
+    flex-direction: column;
+    gap: 7px;
+  }
+  .workflow-summary {
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 18px;
+  }
+  .workflow-mode {
+    flex-basis: 100%;
+  }
+  .workflow-suppliers {
+    padding-left: 0;
+  }
+  .connection-heading {
+    flex-wrap: wrap;
+    padding: 20px;
+  }
+  .modal-body,
+  .detail-content {
+    padding: 18px;
+  }
+  .modal-actions {
+    flex-wrap: wrap;
+  }
+  .evidence-heading {
+    flex-direction: column;
+  }
+  .sidebar {
+    position: static;
+    width: 100%;
+    height: auto;
+    min-height: auto;
+    padding: 16px;
+  }
+  .sidebar-content {
+    flex: none;
+    overflow: visible;
+  }
+  .app-shell {
+    display: block;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .workspace-switch,
+  .nav-label,
+  .sidebar-note {
+    display: none;
+  }
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 18px;
+    gap: 5px;
+  }
+  .sidebar .nav-item {
+    min-width: 0;
+    font-size: 12px;
+    justify-content: center;
+    margin: 0;
+    padding: 10px 8px;
+  }
+  .sidebar-bottom {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #2a3b50;
+  }
+  .sidebar-bottom .nav-item {
+    width: auto;
+    justify-content: flex-start;
+  }
+  .local-note {
+    margin: 0 8px;
+  }
+  .nav-item svg {
+    width: 16px;
+  }
+  .nav-count {
+    display: none;
+  }
+  .main {
+    margin-left: 0;
+  }
+  .topbar {
+    height: 54px;
+    padding: 0 18px;
+    font-size: 12px;
+  }
+  .page-content {
+    padding: 25px 18px;
+  }
+  .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .page-heading p {
+    font-size: 14px;
+  }
+  h1 {
+    font-size: 29px;
+  }
+  .demo-banner {
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .demo-banner button {
+    margin-left: 28px;
+  }
+  .ready-pill {
+    font-size: 12px;
+  }
+  .project-header {
+    padding: 17px 14px;
+  }
+  .project-header h2 {
+    font-size: 15px;
+  }
+  .document-strip {
+    padding: 16px 14px;
+  }
+  .document-strip > div {
+    flex-basis: 100%;
+  }
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 15px;
+  }
+  .section-heading .button {
+    width: 100%;
+  }
+  .matrix-footer {
+    line-height: 1.5;
+  }
+  .bottom-note {
+    flex-wrap: wrap;
+    line-height: 1.5;
+  }
+  .bottom-note > span:last-child {
+    display: none;
+  }
+}

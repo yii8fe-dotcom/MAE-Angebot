@@ -1,0 +1,364 @@
+"""Official GitHub Copilot SDK only; credentials never reach the browser."""
+
+import asyncio
+import os
+import sys
+from contextlib import suppress
+from pathlib import Path
+from weakref import WeakKeyDictionary
+
+from . import diagnostics
+from .copilot_models import available_models, model_choice, session_options
+from .diagnostic_runtime import (
+    capture_runtime_identity,
+    runtime_environment,
+    safe_version,
+)
+from .diagnostics import operation
+from .prompts import SYSTEM_PROMPT, build_prompt, parse_assessment
+from .store import DATA_DIR
+
+_runtime_clients = WeakKeyDictionary()
+
+
+def _runtime_event(name, payload):
+    try:
+        diagnostics.runtime_event(name, payload)
+    except Exception:  # noqa: BLE001, S110 — diagnostics cannot expose errors or change work
+        pass
+
+
+def _client_evidence(client):
+    try:
+        return _runtime_clients.get(client)
+    except (TypeError, AttributeError):
+        return None
+
+
+def configured() -> bool:
+    return bool(os.environ.get("COPILOT_GITHUB_TOKEN", "").strip())
+
+
+def _native_binary(path: Path) -> bool:
+    """Recognize platform binaries without loading or executing them."""
+    with path.open("rb") as source:
+        header = source.read(64)
+        if sys.platform == "win32":
+            if len(header) < 64 or header[:2] != b"MZ":
+                return False
+            source.seek(int.from_bytes(header[60:64], "little"))
+            return source.read(4) == b"PE\0\0"
+        if sys.platform.startswith("linux"):
+            return header.startswith(b"\x7fELF")
+        if sys.platform == "darwin":
+            return header[:4] in {
+                b"\xfe\xed\xfa\xce",
+                b"\xce\xfa\xed\xfe",
+                b"\xfe\xed\xfa\xcf",
+                b"\xcf\xfa\xed\xfe",
+                b"\xca\xfe\xba\xbe",
+                b"\xbe\xba\xfe\xca",
+                b"\xca\xfe\xba\xbf",
+                b"\xbf\xba\xfe\xca",
+            }
+    return False
+
+
+def native_runtime_connection():
+    """Use the SDK's Rust runtime wrapper; never a JavaScript or shell entrypoint."""
+    from copilot import RuntimeConnection
+    from copilot._cli_download import ensure_runtime_wrapper
+
+    transport = os.environ.get("COPILOT_SDK_DEFAULT_CONNECTION", "").strip().casefold()
+    if transport not in ("", "stdio"):
+        raise ValueError(
+            "MAE verwendet ausschließlich die native Copilot-Runtime über stdio; andere Transport-Overrides sind nicht zugelassen."
+        )
+    override = os.environ.get("COPILOT_CLI_PATH", "").strip()
+    expected_name = "copilot-runtime.exe" if sys.platform == "win32" else "copilot-runtime"
+    if override:
+        candidate = Path(override)
+        if not candidate.is_absolute() or candidate.name.casefold() != expected_name:
+            raise ValueError(
+                "COPILOT_CLI_PATH muss auf den nativen copilot-runtime-Wrapper zeigen. Node.js, JavaScript-, Shell- und ältere CLI-Starter sind nicht zugelassen."
+            )
+    else:
+        # The pinned SDK verifies its release checksum when provisioning this
+        # hostless Rust wrapper plus runtime.node; no Node installation is used.
+        candidate = Path(ensure_runtime_wrapper())
+    try:
+        wrapper = candidate.resolve(strict=True)
+        library = wrapper.with_name("runtime.node")
+        if (
+            wrapper.name.casefold() != expected_name
+            or not wrapper.is_file()
+            or not library.is_file()
+            or not _native_binary(wrapper)
+            or not _native_binary(library)
+        ):
+            raise ValueError(
+                "Die native Copilot-Runtime ist unvollständig oder enthält keinen gültigen nativen Wrapper mit Rust-Bibliothek."
+            )
+    except OSError as error:
+        raise ValueError(
+            "Die native Copilot-Runtime wurde nicht gefunden oder kann nicht gelesen werden."
+        ) from error
+    return RuntimeConnection.for_stdio(path=str(wrapper))
+
+
+def new_client():
+    from copilot import CopilotClient
+
+    if not configured():
+        raise ValueError(
+            "GitHub Copilot ist noch nicht verbunden. Bitte zuerst den freigegebenen Zugang konfigurieren und die Verbindung prüfen."
+        )
+    directory = DATA_DIR.parent / "copilot"
+    directory.mkdir(parents=True, exist_ok=True)
+    connection = native_runtime_connection()
+    client = CopilotClient(
+        connection=connection,
+        mode="empty",
+        base_directory=str(directory),
+        working_directory=str(directory),
+        github_token=os.environ["COPILOT_GITHUB_TOKEN"],
+        use_logged_in_user=False,
+        log_level="none",
+        enable_remote_sessions=False,
+    )
+    try:
+        configured_env = runtime_environment()
+        _runtime_clients[client] = {
+            "connection": connection,
+            "configured_environment": configured_env,
+        }
+        _runtime_event(
+            "runtime.environment",
+            {
+                "runtime_environment": {
+                    "configured": configured_env,
+                    "passed_to_sdk": "not_yet_started",
+                    "actual_usage": "unknown",
+                }
+            },
+        )
+        _runtime_event(
+            "runtime.lifecycle",
+            {"runtime": {"phase": "configured", "transport": "stdio", "runtime_log_level": "none"}},
+        )
+        capture_runtime_identity(connection.path, _runtime_event)
+    except Exception:  # noqa: BLE001, S110 — diagnostics cannot expose errors or change work
+        pass
+    return client
+
+
+async def _observe_runtime_status(client):
+    """The supported local status RPC is diagnostic-only and never holds up work."""
+    with diagnostics.diagnostic_context():
+        pass  # Register this inherited run context for target-owned shutdown evidence.
+    try:
+        status = await asyncio.wait_for(client.get_status(), timeout=1)
+        protocol = getattr(status, "protocol_version", None)
+        _runtime_event(
+            "runtime.status",
+            {
+                "runtime": {
+                    "observed_version": safe_version(getattr(status, "version", None)),
+                    "protocol_version": protocol
+                    if type(protocol) is int and 0 <= protocol <= 10000
+                    else None,
+                    "source": "public_status_rpc",
+                }
+            },
+        )
+    except (Exception, asyncio.CancelledError):  # noqa: BLE001 — optional local diagnostic RPC
+        _runtime_event(
+            "runtime.status",
+            {"runtime": {"observed_version": "unknown", "source": "public_status_rpc_unavailable"}},
+        )
+
+
+async def start_client(client):
+    """Preserve SDK startup semantics and make the supplied child environment explicit."""
+    evidence = _client_evidence(client)
+    connection, previous_env = None, None
+    try:
+        if evidence is not None:
+            connection = evidence["connection"]
+            previous_env = connection.env
+            # The SDK otherwise performs this exact copy just before Popen. Stdio
+            # startup has no intervening await before the process is spawned.
+            supplied = dict(os.environ if previous_env is None else previous_env)
+            connection.env = supplied
+            _runtime_event(
+                "runtime.environment",
+                {
+                    "runtime_environment": {
+                        "configured": evidence["configured_environment"],
+                        "passed_to_sdk": runtime_environment(supplied),
+                        "source": "explicit_connection_environment",
+                        "actual_usage": "unknown",
+                    }
+                },
+            )
+    except Exception:  # noqa: BLE001, S110 — preserve SDK behavior if diagnostics fail
+        pass
+    _runtime_event("runtime.lifecycle", {"runtime": {"phase": "start_requested"}})
+    try:
+        await client.start()
+    except BaseException:
+        _runtime_event("runtime.lifecycle", {"runtime": {"phase": "start_failed"}})
+        raise
+    finally:
+        if connection is not None:
+            with suppress(Exception):
+                connection.env = previous_env
+    _runtime_event("runtime.lifecycle", {"runtime": {"phase": "started"}})
+    if evidence is not None and callable(getattr(client, "get_status", None)):
+        with suppress(Exception):
+            evidence["status_task"] = asyncio.create_task(_observe_runtime_status(client))
+
+
+async def stop_client(client):
+    evidence = _client_evidence(client)
+    if evidence and (status_task := evidence.get("status_task")) is not None:
+        diagnostics.mark_cancellation(status_task, "shutdown")
+        status_task.cancel()
+    _runtime_event("runtime.lifecycle", {"runtime": {"phase": "pre_cleanup"}})
+    try:
+        with operation("client.stop", timeout_seconds=5):
+            errors = await asyncio.wait_for(client.stop(), timeout=5)
+            if isinstance(errors, list):
+                for error in errors:
+                    if isinstance(error, BaseException):
+                        with suppress(Exception):
+                            diagnostics.record_failure(error, failure_origin="cleanup")
+            _runtime_event(
+                "runtime.lifecycle",
+                {
+                    "runtime": {
+                        "phase": "stop_returned",
+                        "stop_error_count": len(errors) if isinstance(errors, list) else 0,
+                    }
+                },
+            )
+    except (Exception, asyncio.CancelledError):  # noqa: BLE001 — cleanup must also handle SDK shutdown failures
+        with suppress(Exception), operation("client.force_stop"):
+            await client.force_stop()
+    finally:
+        _runtime_event("runtime.lifecycle", {"runtime": {"phase": "post_cleanup"}})
+        try:
+            _runtime_clients.pop(client, None)
+        except (TypeError, AttributeError):
+            pass
+
+
+def friendly_error(exc: Exception) -> str:
+    if isinstance(exc, PermissionError) or isinstance(exc.__cause__, PermissionError):
+        return "Windows verhindert den Zugriff auf die Copilot-Komponente. Bitte die Installation und Zugriffsrechte prüfen."
+    text = str(exc).lower()
+    if "native copilot-runtime" in text or "winerror 126" in text:
+        return "Die Copilot-Komponente fehlt oder ist unvollständig. Bitte die Anwendung erneut vollständig installieren."
+    if any(s in text for s in ("quota", "rate limit", "429", "budget")):
+        return "Das Copilot-Nutzungslimit wurde erreicht. Die bisherigen Ergebnisse sind gespeichert; bitte später fortsetzen."
+    if any(s in text for s in ("401", "403", "auth", "token", "permission", "policy")):
+        return "Copilot lehnt den Zugriff ab. Bitte GitHub-Zugang, Copilot-Berechtigung und Unternehmensrichtlinien prüfen."
+    if any(s in text for s in ("context", "token limit", "too long")):
+        return "Der Dokumentumfang passt nicht in das gewählte Modell. Es wurden keine Inhalte stillschweigend gekürzt."
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return "Copilot hat nicht rechtzeitig geantwortet. Der Prüfschritt wurde gestoppt und kann erneut gestartet werden."
+    return "Die Copilot-Anfrage ist fehlgeschlagen. Bitte Verbindung und Verfügbarkeit des gewählten Modells prüfen. Die bisherigen Ergebnisse bleiben erhalten."
+
+
+async def check_connection():
+    if not configured():
+        return {
+            "configured": False,
+            "connected": False,
+            "models": [],
+            "message": "Noch kein GitHub-Copilot-Zugang konfiguriert. Die Demo funktioniert ohne Anmeldung.",
+        }
+    client = None
+    try:
+        async with asyncio.timeout(45):
+            client = new_client()
+            await start_client(client)
+            auth = await client.get_auth_status()
+            if not auth.isAuthenticated:
+                return {
+                    "configured": True,
+                    "connected": False,
+                    "models": [],
+                    "message": "Der konfigurierte GitHub-Zugang ist nicht für Copilot authentifiziert.",
+                }
+            models = await available_models(client)
+            choices = [model_choice(model) for model in models.values()]
+            catalogue_available = any(m["id"] != "auto" for m in choices)
+            return {
+                "configured": True,
+                "connected": bool(choices),
+                "models": choices,
+                "catalogue_available": catalogue_available,
+                "message": "GitHub Copilot ist verbunden."
+                if catalogue_available
+                else (
+                    "GitHub Copilot ist verbunden. Dieser Zugang bietet aktuell nur Auto. Bei Copilot Student und Free ist das der reguläre Tarifumfang. Modell, Effort und Kontext werden dabei von Copilot bestimmt."
+                    if choices
+                    else "Copilot liefert für diesen Zugang derzeit keine verfügbaren Modelle."
+                ),
+            }
+    except Exception as exc:  # noqa: BLE001 — public boundary sanitizes SDK errors and credentials
+        return {
+            "configured": True,
+            "connected": False,
+            "models": [],
+            "message": friendly_error(exc),
+        }
+    finally:
+        if client:
+            await stop_client(client)
+
+
+class CopilotEvaluator:
+    def __init__(self, client, model):
+        self.client = client
+        self.model = model
+
+    async def evaluate(self, project, requirement_id, supplier_id):
+        from copilot.generated.rpc import PermissionDecisionReject
+
+        prompt = build_prompt(project, requirement_id, supplier_id)
+        session = None
+        try:
+            session = await self.client.create_session(
+                model=self.model,
+                **session_options(project.run),
+                available_tools=[],
+                tools=[],
+                mcp_servers={},
+                system_message={"mode": "replace", "content": SYSTEM_PROMPT},
+                on_permission_request=lambda *_: PermissionDecisionReject(
+                    feedback="MAE permits no tool execution."
+                ),
+                infinite_sessions={"enabled": False},
+                enable_session_store=False,
+                enable_session_telemetry=False,
+                enable_config_discovery=False,
+                skip_custom_instructions=True,
+                enable_skills=False,
+                enable_file_hooks=False,
+                enable_host_git_operations=False,
+            )
+            answer = await session.send_and_wait(prompt, timeout=120)
+            if not answer or not getattr(answer.data, "content", None):
+                raise ValueError("Copilot hat keinen auswertbaren Antworttext geliefert.")
+            return parse_assessment(answer.data.content, project, supplier_id)
+        except BaseException:
+            if session:
+                with suppress(Exception):
+                    await asyncio.wait_for(session.abort(), 5)
+            raise
+        finally:
+            if session:
+                with suppress(Exception):
+                    await asyncio.wait_for(session.disconnect(), 5)

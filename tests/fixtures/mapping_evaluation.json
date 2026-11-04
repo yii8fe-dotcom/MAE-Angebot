@@ -1,0 +1,27 @@
+{
+  "version": "mapping-quality-v1",
+  "criteria": [
+    {"id":"q-accuracy","group_id":"quality","title":"Positioniergenauigkeit","explanation":"Maßliche Präzision und Wiederholbarkeit der Positionierung, in mm."},
+    {"id":"q-surface","group_id":"quality","title":"Oberflächenqualität","explanation":"Rauheit, Kratzer und optische Qualität bearbeiteter Flächen."},
+    {"id":"p-output","group_id":"performance","title":"Ausbringung","explanation":"Erreichte Stückzahl pro Zeiteinheit unter benannten Betriebsbedingungen."},
+    {"id":"p-changeover","group_id":"performance","title":"Umrüstzeit","explanation":"Dauer zum Wechsel von Produkt oder Werkzeug vor erneutem Produktionsstart."},
+    {"id":"s-maintenance","group_id":"service","title":"Wartbarkeit","explanation":"Zugänglichkeit von Wartungspunkten, Wartungsdauer und Wartungsintervalle."},
+    {"id":"s-response","group_id":"service","title":"Service-Reaktionszeit","explanation":"Zeit bis ein Servicetechniker nach einer Störungsmeldung reagiert oder vor Ort ist."},
+    {"id":"s-spares","group_id":"service","title":"Ersatzteilversorgung","explanation":"Verfügbarkeit und garantierte Lieferdauer von Ersatzteilen."},
+    {"id":"l-experience","group_id":"supplier","title":"Lieferantenerfahrung","explanation":"Nachweis früherer vergleichbarer Projekte, Referenzen und Erfahrung des Lieferanten."}
+  ],
+  "cases": [
+    {"id":"zero","text":"Die Außenfarbe des Gehäuses soll RAL 7035 sein.","expected":[]},
+    {"id":"one-output","text":"Die Anlage muss bei Material X mindestens 30 Teile pro Stunde liefern.","expected":["p-output"]},
+    {"id":"accuracy","text":"Die Wiederholgenauigkeit der Positionierung muss kleiner als 0,02 mm sein.","expected":["q-accuracy"]},
+    {"id":"multi","text":"Mindestens 30 Teile je Stunde bei einer Positionierabweichung von höchstens 0,02 mm.","expected":["p-output","q-accuracy"]},
+    {"id":"similar-time","text":"Nach einer Störungsmeldung muss der Servicetechniker innerhalb von vier Stunden reagieren.","expected":["s-response"]},
+    {"id":"spares","text":"Ersatzteile müssen mindestens zehn Jahre verfügbar sein und binnen 48 Stunden geliefert werden.","expected":["s-spares"]},
+    {"id":"maintenance","text":"Alle Schmierstellen müssen ohne Demontage von Verkleidungen zugänglich sein.","expected":["s-maintenance"]},
+    {"id":"changeover","text":"Der Werkzeugwechsel bis zum erneuten Produktionsstart darf maximal fünf Minuten dauern.","expected":["p-changeover"]},
+    {"id":"references","text":"Der Lieferant soll drei bereits gelieferte vergleichbare Anlagen als Referenz nachweisen.","expected":["l-experience"]},
+    {"id":"surface","text":"Die bearbeiteten Sichtflächen dürfen keine Kratzer aufweisen.","expected":["q-surface"]},
+    {"id":"overlapping-service","text":"Ein Techniker muss innerhalb von acht Stunden vor Ort sein; benötigte Ersatzteile müssen am Folgetag geliefert werden.","expected":["s-response","s-spares"]},
+    {"id":"number-distractor","text":"Position 2.2: Die Lackierung muss in RAL 9005 erfolgen.","expected":[]}
+  ]
+}

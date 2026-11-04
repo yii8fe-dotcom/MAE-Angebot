@@ -1,0 +1,13 @@
+@import "./styles/theme.css";
+@import "./styles/sidebar.css";
+@import "./styles/layout.css";
+@import "./styles/summary.css";
+@import "./styles/matrix.css";
+@import "./styles/controls.css";
+@import "./styles/dialogs.css";
+@import "./styles/documents.css";
+@import "./styles/workflow.css";
+@import "./styles/decision.css";
+@import "./styles/weighting.css";
+@import "./styles/chat.css";
+@import "./styles/responsive.css";

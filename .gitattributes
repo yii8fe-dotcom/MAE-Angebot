@@ -1,0 +1,12 @@
+# Preserve hashes of the shipped browser bundle on every checkout platform.
+web/** -text
+public/** -text
+
+# Original Excel XML and media are verified byte-for-byte by their manifest.
+# Trailing spaces inside native XML cell text belong to the source workbook.
+config/evaluation-template/xml/** -text whitespace=-blank-at-eol
+config/evaluation-template/media/** -text
+config/evaluation-template/manifest.json text eol=lf
+
+# Recorded artifacts retain their manifest hashes, including original CRLF endings.
+saved-runs/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

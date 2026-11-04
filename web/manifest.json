@@ -1,0 +1,19 @@
+{
+  "build": {
+    "esbuild": "0.28.2"
+  },
+  "files": {
+    "assets/app-QIAUUWCL.js": "23fb482f86f385b09f0071127a8c9c103455e13f7b25c92c3f93e8da0944b1a8",
+    "assets/app-QIAUUWCL.js.LEGAL.txt": "48cc2548e10aeb6f9ce2742bea35f55fa5e9c5db1b9159f038219eecc11392eb",
+    "assets/app-ZB44ZKWN.css": "9e2fff59af1a585539c6b1d48809dba33b19f2bd66becd19e8959c409d44f661",
+    "favicon.svg": "50caea31dd6dbe20fba4f830fe3220637abd5c959c229bcafa339232daaa4d5f",
+    "index.html": "0cd14132112e5aa3f60e80b19427dee7062cf4b729252a59d762f3c560bbef93",
+    "licenses/lucide-react.txt": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+    "licenses/react-dom.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+    "licenses/react.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+    "licenses/scheduler.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+    "mae-agent.ico": "8502cb402de5962f2d64fec136a08dab2f482c082c8803b7ab3d40b0fbc42a63"
+  },
+  "schema_version": 1,
+  "source_sha256": "b77f7d5d501376730020b798dc9996663589112db372252be7dccd11c81ed3f6"
+}

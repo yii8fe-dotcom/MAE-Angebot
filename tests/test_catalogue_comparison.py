@@ -1,0 +1,584 @@
+"""Offline SDK conversation tests: no provider access, real pipeline/storage code."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app.catalogue_comparison import compare_catalogue, validate_plan
+from app.copilot_models import resolve_budgets
+from app.evidence_models import ComparisonPacket, ComparisonPlan, ComparisonPlanningResponse
+from app.evidence_pipeline import run_evidence_pipeline
+from app.models import Document, Project, Requirement, Run, Section, Supplier
+from app.processing_issues import open_issues
+from app.store import ProjectStore
+from app.structured_tasks import StructuredTaskRunner
+from app.work_pool import PauseRequested
+
+
+def project_fixture(count=100, suppliers=1):
+    reference = Document(
+        id="reference",
+        name="reference.docx",
+        kind="reference",
+        sha256="ref",
+        size=10,
+        sections=[
+            Section(id="ref-section", label="Reference", text="REFERENCE_ONLY_SECRET: target ten.")
+        ],
+    )
+    docs = [
+        Document(
+            id=f"offer-{s}",
+            name=f"Offer {s}.docx",
+            kind="offer",
+            sha256=f"offer-{s}",
+            size=10,
+            sections=[Section(id="s1", label="Offer", text="Yes. Installation included.")],
+        )
+        for s in range(suppliers)
+    ]
+    requirements = [
+        Requirement(
+            id=f"r{i:03d}",
+            title=f"Requirement {i}",
+            text="Installation must be included.",
+            source="reference",
+            criterion_ids=["c1", "c2"],
+        )
+        for i in range(count)
+    ]
+    project = Project(
+        name="Offline batching",
+        is_demo=False,
+        documents=[reference, *docs],
+        requirements=requirements,
+        suppliers=[
+            Supplier(id=f"supplier-{s}", name=f"Supplier {s}", document_id=d.id)
+            for s, d in enumerate(docs)
+        ],
+        run=Run(
+            mode="copilot",
+            model="offline-model",
+            reasoning_effort="high",
+            status="running",
+            analysis_mode="catalogue_batched",
+            text_concurrency=3,
+            **resolve_budgets(
+                {"context_tokens": 328000, "max_prompt_tokens": 200000, "max_output_tokens": 128000}
+            ),
+        ),
+    )
+    project.analysis.execution_mode = "catalogue_batched"
+    project.analysis.comparison_plan = ComparisonPlan(
+        fingerprint="fixture-plan",
+        job_id="fixture-plan-job",
+        packets=[
+            ComparisonPacket(
+                id=f"p{i}",
+                topic="Installation",
+                requirement_ids=[r.id for r in requirements[i : i + 10]],
+            )
+            for i in range(0, count, 10)
+        ],
+    )
+    return project
+
+
+class FakeSession:
+    def __init__(self, owner, options):
+        self.owner, self.options = owner, options
+        self.session_id = f"session-{len(owner.sessions)}"
+        self.requests = []
+        self.documents = None
+        self.disconnected = self.aborted = False
+
+    async def send_and_wait(self, prompt, timeout):
+        assert timeout == 600
+        request = json.loads(prompt)
+        self.requests.append(request)
+        self.owner.calls.append((self, request))
+        payload = request["source_data"]
+        if "offer_documents" in payload:
+            self.documents = payload["offer_documents"]
+        assert self.documents
+        self.owner.active += 1
+        self.owner.peak = max(self.owner.active, self.owner.peak)
+        try:
+            await asyncio.sleep(0)
+            doc = self.documents[0]
+            section = doc["sections"][0]
+            rows = [
+                {
+                    "requirement_id": r["id"],
+                    "complete": True,
+                    "status": "fulfilled",
+                    "rationale": "Die Montage ist enthalten.",
+                    "evidence": [
+                        {
+                            "document_id": doc["document_id"],
+                            "section_id": section["id"],
+                            "quote": "Yes." if "Yes." in section["text"] else section["text"],
+                        }
+                    ],
+                }
+                for r in payload["requirements"]
+            ]
+            response = {"results": rows}
+            if self.owner.behavior:
+                response = await self.owner.behavior(self, request, response)
+            content = response if isinstance(response, str) else json.dumps(response)
+            if self.owner.telemetry:
+                self.options["on_event"](
+                    SimpleNamespace(
+                        type=SimpleNamespace(value="assistant.usage"),
+                        data=SimpleNamespace(
+                            model="offline-model",
+                            reasoning_effort="high",
+                            input_tokens=2000,
+                            output_tokens=200,
+                            reasoning_tokens=50,
+                            cache_read_tokens=1500 if len(self.requests) > 1 else 0,
+                            cache_write_tokens=2000 if len(self.requests) == 1 else 0,
+                            finish_reason="stop",
+                        ),
+                    )
+                )
+            return SimpleNamespace(data=SimpleNamespace(content=content))
+        finally:
+            self.owner.active -= 1
+
+    async def abort(self):
+        self.aborted = True
+
+    async def disconnect(self):
+        self.disconnected = True
+
+
+class FakeClient:
+    def __init__(self, behavior=None, telemetry=True):
+        self.sessions, self.calls = [], []
+        self.behavior, self.telemetry = behavior, telemetry
+        self.active = self.peak = 0
+
+    async def create_session(self, **options):
+        assert options["infinite_sessions"] == {"enabled": False}
+        assert options["available_tools"] == []
+        assert options["model"] == "offline-model"
+        session = FakeSession(self, options)
+        self.sessions.append(session)
+        return session
+
+
+def execute(project, client, store):
+    store.save(project)
+    return asyncio.run(compare_catalogue(project, StructuredTaskRunner(project, client, store)))
+
+
+@pytest.mark.parametrize(
+    ("count", "suppliers", "calls", "sessions"),
+    [(100, 1, 10, 1), (101, 1, 11, 2), (300, 3, 90, 9), (7, 1, 1, 1)],
+)
+def test_session_limits_and_independent_supplier_context(
+    tmp_path, count, suppliers, calls, sessions
+):
+    project, client, store = project_fixture(count, suppliers), FakeClient(), ProjectStore(tmp_path)
+    assert execute(project, client, store)
+    assert len(project.results) == count * suppliers
+    assert len(client.calls) == calls and len(client.sessions) == sessions
+    assert not open_issues(project)
+    assert client.peak <= 3
+    for session in client.sessions:
+        assert "offer_documents" in session.requests[0]["source_data"]
+        assert all("offer_documents" not in r["source_data"] for r in session.requests[1:])
+        assert session.disconnected
+        assert (
+            len({r["id"] for call in session.requests for r in call["source_data"]["requirements"]})
+            <= 100
+        )
+        assert all("REFERENCE_ONLY_SECRET" not in json.dumps(r) for r in session.requests)
+    fresh = ProjectStore(tmp_path).get(project.id)
+    assert len(fresh.results) == count * suppliers
+    assert all(s.status == "closed" for s in fresh.analysis.comparison_sessions.values())
+    resumed = FakeClient()
+    execute(fresh, resumed, store)
+    assert resumed.calls == []
+
+
+def test_one_bad_row_keeps_nine_and_repairs_only_that_id(tmp_path):
+    project, store = project_fixture(20), ProjectStore(tmp_path)
+    observed = []
+
+    async def behavior(session, request, response):
+        if len(session.owner.calls) == 1:
+            response["results"][4]["evidence"][0]["quote"] = "Invented."
+        elif request["task"] == "comparison_batch_correction":
+            observed.append(len(ProjectStore(tmp_path).get(project.id).results))
+            assert [r["id"] for r in request["source_data"]["requirements"]] == ["r004"]
+            assert request["source_data"]["validation_errors"][0]["field"]
+        return response
+
+    client = FakeClient(behavior)
+    execute(project, client, store)
+    assert observed == [9]
+    assert len(client.calls) == 3 and len(client.sessions) == 1
+    assert len(project.results) == 20 and not open_issues(project)
+    assert len(next(iter(project.analysis.comparison_sessions.values())).requirement_ids) == 20
+
+
+def test_repeated_invalid_row_and_unclear_target_do_not_abort(tmp_path):
+    project = project_fixture(20)
+
+    async def behavior(session, request, response):
+        for row in response["results"]:
+            if row["requirement_id"] == "r002":
+                row["status"] = "invented-status"
+            if row["requirement_id"] == "r003":
+                row.update(
+                    status=None,
+                    requirement_issue="The required interface is not defined.",
+                    evidence=[],
+                )
+            if row["requirement_id"] == "r004":
+                row.update(status="not_evidenced", evidence=[])
+        return response
+
+    client, store = FakeClient(behavior), ProjectStore(tmp_path)
+    execute(project, client, store)
+    assert len(project.results) == 19
+    assert {i.requirement_id for i in open_issues(project)} == {"r002", "r003"}
+    unclear = next(r for r in project.results if r.requirement_id == "r003")
+    assert unclear.status == "not_evidenced" and not unclear.evidence
+    assert "interface is not defined" in unclear.clarification
+    assert next(i for i in open_issues(project) if i.requirement_id == "r003").status == "warning"
+    assert next(r for r in project.results if r.requirement_id == "r004").status == "not_evidenced"
+    assert len(client.calls) == 3
+
+
+def test_pause_resume_does_not_replay_completed_rows(tmp_path):
+    project, store = project_fixture(30), ProjectStore(tmp_path)
+
+    async def behavior(session, request, response):
+        project.run.pause_requested = True
+        return response
+
+    client = FakeClient(behavior)
+    with pytest.raises(PauseRequested):
+        execute(project, client, store)
+    assert len(project.results) == 10
+    assert client.sessions[0].disconnected
+    resumed = ProjectStore(tmp_path)
+    current = resumed.get(project.id)
+    current.run.pause_requested = False
+    current.run.status = "running"
+    next_client = FakeClient()
+    execute(current, next_client, resumed)
+    assert len(current.results) == 30 and len(next_client.calls) == 2
+    assert next_client.calls[0][1]["source_data"]["requirements"][0]["id"] == "r010"
+    assert "offer_documents" in next_client.calls[0][1]["source_data"]
+
+
+def test_unknown_cache_is_not_zero_or_hit(tmp_path):
+    project, client = project_fixture(10), FakeClient(telemetry=False)
+    execute(project, client, ProjectStore(tmp_path))
+    assert all(j.cache_read_tokens is None for j in project.analysis.jobs.values())
+
+
+def test_semantic_plan_exact_partition():
+    requirements = project_fixture(11).requirements
+    response = ComparisonPlanningResponse(
+        complete=True, packets=[{"topic": "All", "requirement_ids": ["r000", "r000"]}]
+    )
+    with pytest.raises(ValueError, match="exactly once"):
+        validate_plan(response, requirements, 10)
+
+
+def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path):
+    from test_evidence_pipeline import FakeModel, fixture_project
+
+    project = fixture_project(matrix=True)
+    project.run.model = "offline-model"
+    project.run.analysis_mode = "catalogue_batched"
+    for key, value in resolve_budgets(
+        {"context_tokens": 328000, "max_output_tokens": 128000}
+    ).items():
+        setattr(project.run, key, value)
+    project.run.budget_strategy = "calibrated-v1"
+    preparation = FakeModel()
+
+    class PipelineClient(FakeClient):
+        async def run_structured_task(self, kind, payload, schema, model):
+            if kind == "comparison_planning":
+                return {
+                    "complete": True,
+                    "packets": [
+                        {
+                            "topic": "Requirements",
+                            "requirement_ids": [r["id"] for r in payload["requirements"]],
+                        }
+                    ],
+                }
+            return await preparation.run_structured_task(kind, payload, schema, model)
+
+    client, store = PipelineClient(), ProjectStore(tmp_path)
+    store.save(project)
+    assert asyncio.run(run_evidence_pipeline(project, client, store))
+    assert len(project.results) == len(project.requirements)
+    assert "comparison_planning" in project.analysis.stages
+    assert set(project.analysis.document_plans) == {"ref"}
+    assert not any(
+        kind
+        in {
+            "claim_extraction",
+            "claim_routing",
+            "positive_safety",
+            "comparison",
+            "comparison_resolution",
+        }
+        for kind, _, _ in preparation.calls
+    )
+    assert not open_issues(project)
+    before = len(client.calls), len(preparation.calls)
+    assert asyncio.run(run_evidence_pipeline(project, client, store))
+    assert (len(client.calls), len(preparation.calls)) == before
+
+
+def test_scoring_contains_no_reference_blocks_but_retains_relative_rule():
+    from test_scoring import project_fixture as scoring_fixture
+
+    from app.scoring import PointResponse, _payload, _validate_proposals
+
+    project = scoring_fixture()
+    project.run.analysis_mode = "catalogue_batched"
+    reference_ids = {d.id for d in project.documents if d.kind == "reference"}
+    for doc in project.documents:
+        if doc.kind == "reference":
+            for section in doc.sections:
+                section.text += " REFERENCE_ONLY_SECRET"
+    payload = _payload(project, project.matrix.criteria[0])
+    assert "REFERENCE_ONLY_SECRET" not in json.dumps(payload)
+    assert not any(s["document_id"] in reference_ids for s in payload["source_fragments"])
+    assert all("evidence" not in r for r in payload["requirements"])
+    response = PointResponse(
+        complete=True,
+        scores=[
+            {"supplier_id": "a", "points": 9, "rationale": "A"},
+            {"supplier_id": "b", "points": 7, "rationale": "B"},
+        ],
+    )
+    with pytest.raises(ValueError, match="10"):
+        _validate_proposals(response, payload)
+
+
+def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
+    project = project_fixture(20)
+
+    async def behavior(session, request, response):
+        session.options["on_event"](
+            SimpleNamespace(
+                type="assistant.usage",
+                data=SimpleNamespace(
+                    model="offline-model",
+                    reasoning_effort="high",
+                    input_tokens=199900,
+                    output_tokens=200,
+                    reasoning_tokens=100,
+                    cache_read_tokens=0,
+                ),
+            )
+        )
+        return response
+
+    client = FakeClient(behavior, telemetry=False)
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(client.sessions) == 2
+    assert len(project.results) == 20
+    assert (
+        next(iter(project.analysis.comparison_sessions.values())).close_reason == "context_budget"
+    )
+
+
+def test_bad_json_is_corrected_once_then_processing_continues(tmp_path):
+    async def behavior(session, request, response):
+        if request["source_data"]["requirements"][0]["id"] == "r000":
+            return '{"results": ['
+        return response
+
+    project, client = project_fixture(20), FakeClient(behavior)
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(client.calls) == 3
+    assert len(project.results) == 10
+    assert len(open_issues(project)) == 10
+
+
+def test_duplicate_and_foreign_sources_are_repaired_without_repeating_valid_rows(tmp_path):
+    async def behavior(session, request, response):
+        if request["task"] == "comparison_batch":
+            response["results"].append(dict(response["results"][1]))
+            response["results"][2]["evidence"][0]["document_id"] = "reference"
+        else:
+            assert {r["id"] for r in request["source_data"]["requirements"]} == {"r001", "r002"}
+        return response
+
+    project, client = project_fixture(10), FakeClient(behavior)
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(project.results) == 10 and len(client.calls) == 2
+
+
+def test_context_loss_restarts_with_original_offer_and_no_prior_answers(tmp_path):
+    async def behavior(session, request, response):
+        if len(session.owner.calls) == 1:
+            session.options["on_event"](
+                SimpleNamespace(type="session.truncation", data=SimpleNamespace())
+            )
+        return response
+
+    project, client = project_fixture(10), FakeClient(behavior)
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(client.sessions) == 2
+    assert len(project.results) == 10
+    assert client.sessions[0].aborted
+    assert "offer_documents" in client.sessions[1].requests[0]["source_data"]
+    assert "Die Montage ist enthalten." not in json.dumps(client.sessions[1].requests[0])
+
+
+def test_partly_read_supplier_continues_with_visible_source_warning(tmp_path):
+    project, client = project_fixture(10, 2), FakeClient()
+    project.documents[1].read_complete = False
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(project.results) == 20
+    assert {r.supplier_id for r in project.results} == {"supplier-0", "supplier-1"}
+    assert len(open_issues(project)) == 1 and not project.analysis.offers_complete
+    assert open_issues(project)[0].status == "warning"
+    assert all(
+        "unvollständig" in r.clarification for r in project.results if r.supplier_id == "supplier-0"
+    )
+    incomplete = next(
+        call["source_data"]["offer_documents"][0]
+        for _, call in client.calls
+        if call["source_data"]["offer_documents"][0]["document_id"] == "offer-0"
+    )
+    assert incomplete["read_complete"] is False
+    assert incomplete["sections"][0]["text"] == "Yes. Installation included."
+
+
+def test_known_and_model_found_uncertainty_are_advisory_and_reusable(tmp_path):
+    project, store = project_fixture(20), ProjectStore(tmp_path)
+    project.requirements[0].comparison_uncertainty = "Die genaue Schnittstelle ist ungeklärt."
+
+    async def behavior(session, request, response):
+        for row in response["results"]:
+            if row["requirement_id"] == "r001":
+                row["requirement_issue"] = "Der Zielwert benötigt eine Rückfrage."
+        return response
+
+    client = FakeClient(behavior)
+    execute(project, client, store)
+    assert len(project.results) == 20 and len(client.calls) == 2
+    assert client.calls[0][1]["source_data"]["requirements"][0]["comparison_uncertainty"]
+    assert all(i.status == "warning" for i in open_issues(project))
+    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+    assert all(r.status == "fulfilled" for r in project.results)
+    resumed = FakeClient()
+    execute(project, resumed, store)
+    assert resumed.calls == []
+    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+
+
+def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_path):
+    project, store = project_fixture(3, 2), ProjectStore(tmp_path)
+    execute(project, FakeClient(), store)
+    project.documents[1].sections = []
+    project.documents[1].read_complete = False
+    resumed = FakeClient()
+    execute(project, resumed, store)
+    assert resumed.calls == []
+    assert len(project.results) == 3
+    assert {r.supplier_id for r in project.results} == {"supplier-1"}
+    assert len([i for i in open_issues(project) if i.requirement_id]) == 3
+    assert all(i.status == "warning" for i in open_issues(project))
+
+
+def test_previous_stricter_comparison_prompt_reuses_only_valid_unchanged_rows(
+    tmp_path, monkeypatch
+):
+    from app import catalogue_comparison, prompt_registry
+
+    project, store = project_fixture(10), ProjectStore(tmp_path)
+    with monkeypatch.context() as old:
+        old.setattr(catalogue_comparison, "COMPARE_BATCH", prompt_registry.COMPARE_BATCH_LEGACY)
+        old.setitem(
+            prompt_registry.PROMPTS, "comparison_batch", ("1", prompt_registry.COMPARE_BATCH_LEGACY)
+        )
+        execute(project, FakeClient(), store)
+    preserved = [r.model_dump() for r in project.results]
+    resumed = FakeClient()
+    execute(project, resumed, store)
+    assert resumed.calls == []
+    assert [r.model_dump() for r in project.results] == preserved
+    # An altered result must not become valid merely because its prompt is supported.
+    project.results[0].evidence[0].quote = "Invented."
+    corrected = FakeClient()
+    execute(project, corrected, store)
+    assert len(corrected.calls) == 1
+    assert len(corrected.calls[0][1]["source_data"]["requirements"]) == 1
+
+
+def test_oversize_offer_never_gets_truncated_and_other_supplier_continues(tmp_path):
+    project, client = project_fixture(10, 2), FakeClient(telemetry=False)
+    project.run.job_input_tokens = 12000
+    project.documents[1].sections[0].text = "A very long original offer sentence. " * 2000
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(project.results) == 10
+    assert len(client.sessions) == 1
+    assert len(open_issues(project)) == 10
+
+
+def test_cancel_aborts_sdk_and_preserves_completed_packet(tmp_path):
+    project, store = project_fixture(20), ProjectStore(tmp_path)
+
+    async def scenario():
+        started = asyncio.Event()
+
+        async def behavior(session, request, response):
+            if len(session.owner.calls) == 2:
+                started.set()
+                await asyncio.Event().wait()
+            return response
+
+        client = FakeClient(behavior)
+        store.save(project)
+        task = asyncio.create_task(
+            compare_catalogue(project, StructuredTaskRunner(project, client, store))
+        )
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert client.sessions[0].aborted and client.sessions[0].disconnected
+        assert len(ProjectStore(tmp_path).get(project.id).results) == 10
+
+    asyncio.run(scenario())
+
+
+def test_changed_offer_invalidates_result_receipts(tmp_path):
+    project, store = project_fixture(10), ProjectStore(tmp_path)
+    execute(project, FakeClient(), store)
+    project.documents[1].sha256 = "changed"
+    project.documents[1].revision += 1
+    client = FakeClient()
+    execute(project, client, store)
+    assert len(client.calls) == 1 and len(project.results) == 10
+
+
+def test_progress_separates_pairs_calls_corrections_and_unknown_cache(tmp_path):
+    from app.project_view import project_view
+
+    project, client = project_fixture(20), FakeClient(telemetry=False)
+    execute(project, client, ProjectStore(tmp_path))
+    progress = project_view(project, summary=True)["analysis"]["comparison_progress"]
+    assert progress["requirements_processed"] == progress["valid_results"] == 20
+    assert progress["packets_processed"] == progress["calls_this_run"] == 2
+    assert progress["sessions_this_run"] == 1
+    assert progress["cache_read_tokens"] is None and progress["cache_unknown_calls"] == 2

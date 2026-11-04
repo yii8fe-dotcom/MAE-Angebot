@@ -1,0 +1,164 @@
+.documents-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 23px;
+  gap: 20px;
+}
+.documents-actions > span {
+  font-size: 14px;
+  color: #7b8a9c;
+}
+.document-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.document-card {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: white;
+  padding: 22px;
+  text-align: left;
+  min-width: 0;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.document-card:hover {
+  border-color: #a5c6b8;
+  transform: translateY(-2px);
+}
+.document-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 23px;
+}
+.document-symbol {
+  color: #6e849d;
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 48px;
+  border: 1px solid #e3eaf0;
+  border-radius: 7px;
+  background: #f6f8fb;
+}
+.document-symbol.excel {
+  color: #478c6d;
+  background: #f0f8f3;
+  border-color: #ddeee4;
+}
+.file-extension {
+  font-size: 11px;
+  color: #9ba8b6;
+  border: 1px solid #e9edf2;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.document-card > small {
+  font-size: 10px;
+  letter-spacing: 1.1px;
+  color: #8c9aaa;
+}
+.document-card h3 {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #465d73;
+  overflow-wrap: anywhere;
+  margin: 9px 0;
+}
+.document-card p {
+  font-size: 12px;
+  color: #8b9aaa;
+  margin: 9px 0;
+}
+.document-card .reader-label {
+  color: #7b9589;
+}
+.document-card-bottom {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid #edf1f5;
+  color: #839aaa;
+}
+.document-card-bottom > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64927a;
+}
+.document-warning {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+  color: #b49461;
+  font-size: 12px;
+}
+.doc-view-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #77948c;
+}
+.doc-view-title h3 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.hash-line {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  color: #9ba8b4;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  margin-top: 25px;
+}
+.import-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12px;
+  padding: 12px;
+  border: 1px solid #efdfba;
+  border-radius: 6px;
+  background: #fffaef;
+  color: #9a7f4e !important;
+}
+.import-warning svg {
+  margin-top: 2px;
+}
+.pdf-page-image {
+  width: 100%;
+  display: block;
+  border: 1px solid #dde4eb;
+  border-radius: 4px;
+  background: #fff;
+}
+.pdf-image-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 180px;
+  background: #f6f9fc;
+  color: #889cac;
+  font-size: 13px;
+  border: 1px solid #e4ebf2;
+  border-radius: 5px;
+}
+.page-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 20px 0 10px;
+  color: #788e9f;
+  font-size: 12px;
+}
+.page-controls a {
+  margin-left: auto;
+}

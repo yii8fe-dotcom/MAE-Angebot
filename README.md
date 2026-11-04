@@ -1,0 +1,326 @@
+# MAE Agent
+
+Lokale Anwendung für den belegten technischen Angebotsvergleich mit einer hinterlegten CGP-Standardmatrix: Maschinentyp auswählen, bei Bedarf eigene Anforderungen ergänzen und ein gemeinsames Referenzlastenheft mit bis zu acht Lieferanten vergleichen. Das Backend läuft mit **uv, FastAPI und Uvicorn**; die Oberfläche verwendet React und TypeScript.
+
+## Schnellstart
+
+```powershell
+.\start.ps1
+```
+
+Beim ersten Start wird ein lokales Demo-Projekt angezeigt. Bestehende lokale
+Projekte werden nicht ersetzt. Für neue Analysen wird der persönliche
+Copilot-Zugang auf dem Zielrechner eingerichtet; Zugangsdaten sind nicht
+Bestandteil des Downloads.
+
+## Windows-Anwendung ohne Entwicklungswerkzeuge
+
+Das Windows-Paket enthält `MAE-Agent-Setup.exe`, `MAE-Agent-Portable.zip` und die
+fertige Anwendung. Zum Installieren den Installer öffnen; zum portablen Betrieb
+das ZIP vollständig entpacken und `MAE-Agent.exe` starten. `_internal` gehört zur
+EXE. Python, uv, Node.js und eine IDE werden auf dem Zielcomputer nicht benötigt.
+
+Die EXE startet einen lokalen Dienst auf einem freien Port und öffnet die
+Oberfläche in einem eigenen Edge- oder Chrome-Anwendungsfenster mit separatem
+Browserprofil. Doppelte Starts öffnen dieselbe Instanz. Andere Browserfenster
+und Tabs bleiben beim Beenden offen. Falls Edge und Chrome nicht verfügbar
+sind, öffnet sich der Standardbrowser; dessen Tab muss gegebenenfalls von Hand
+geschlossen werden. Im nativen Fenster unter
+**Zugang und Einstellungen** den persönlichen Copilot-Token einrichten; ein
+vorbereiteter GitHub-Link und eine Einrichtungshilfe sind enthalten. Der Token
+wird mit Windows DPAPI verschlüsselt im Benutzerprofil gespeichert. Die EXE
+übernimmt keine `.env`, fremden Anmeldungen oder Zugangsdaten aus VS Code.
+
+Projekte, Einstellungen und begrenzte Protokolle liegen unter
+`%LOCALAPPDATA%\MAE-Agent`. Updates und die Deinstallation erhalten diese Daten.
+Ein vorhandenes Profil unter dem früheren Namen `%LOCALAPPDATA%\MEA-Agent` wird
+weiterverwendet, solange kein MAE-Profil existiert; Projekte und Zugang bleiben erhalten.
+Für eine Sicherung die App beenden und den gesamten Ordner kopieren. Auf einem
+anderen Windows-Konto oder Computer muss der Zugang erneut eingerichtet werden.
+Das **X am kleinen Startfenster** blendet nur dieses Fenster aus. Die Hauptseite
+und laufende Aufgaben bleiben geöffnet; die Einstellungen sind weiterhin über
+die Seitenleiste erreichbar. **Beenden** in der Hauptseite oder
+**Anwendung beenden** im Startfenster
+beendet auch den lokalen Dienst und das eigene Anwendungsfenster. Aktive Analysen werden dabei mit ihrem bisherigen
+Fortschritt pausiert, Chatantworten gestoppt.
+
+F5 und Neuladen erhalten im selben Tab den ausgewählten Vergleich, die Ansicht,
+Modelloptionen, Filter, offene Details und Eingabeentwürfe. Auch ausgewählte,
+noch nicht hochgeladene Dateien werden lokal für das Neuladen gesichert.
+Kriterien- und Bewertungsentwürfe bleiben Entwürfe, bis „Änderungen speichern“
+gewählt wird; zwischenzeitliche Änderungen am Projekt werden weiterhin erkannt.
+Laufende Analysen und Chatantworten werden nach F5 erneut abgefragt.
+Die Wiederherstellung von Entwürfen gilt für das Neuladen im bestehenden Tab;
+dauerhaft übernommene Projekte und Ergebnisse werden im Datenordner gespeichert.
+
+Die Paketprüfung testet die echte EXE mit einem isolierten Profil, ausschließlich
+Windows-Systemverzeichnissen auf `PATH`, ohne geerbte Zugangsdaten und einschließlich
+PDFium, Excel, vollständigem Demoablauf, Pause/Fortsetzen, Wiederherstellung und Export.
+Ein Live-Test ist separat und ausdrücklich freizugeben. Das Paket ist nicht digital
+signiert; eine Unternehmensfreigabe kann für die Verteilung erforderlich sein.
+Die optionale externe PDF-Extractor-Anwendung wird separat bereitgestellt.
+
+### Windows-Paket selbst bauen
+
+Auf Windows x64 mit uv:
+
+```powershell
+.\build-windows.ps1
+```
+
+Der Build nutzt `uv.lock`, PyInstaller und den per SHA-256 festgeschriebenen
+NSIS-Compiler aus `config/windows-build.lock.json`. Die vom SDK festgeschriebene
+native Copilot-Runtime wird aus dem offiziellen Release geladen und geprüft.
+Lizenzen und unveränderte Laufzeitdateien werden mitgeliefert. Eine vorhandene
+Ausgabe wird nicht überschrieben; bei einem weiteren Build `-Output` auf einen
+neuen Ausgabeordner setzen. Die Ausgabe enthält Prüfsummen und einen Prüfbericht.
+
+Beim Installieren eines neuen Pakets wird die registrierte Vorversion automatisch
+über ihren eigenen Deinstaller bereinigt. Das neue Paket wird davor vollständig
+entpackt und offline geprüft. Projekte, Dokumente und Einstellungen bleiben im
+separaten Datenordner erhalten. Details zu Schutzprüfungen, Grenzen und lokalen
+Upgradetests: [Windows-Updates](docs/windows-updates.md).
+
+```powershell
+uv run --group build python scripts/test_windows_package.py dist/MAE-Agent-Windows/MAE-Agent/MAE-Agent.exe --report dist/MAE-Agent-Windows/package-tests.json
+```
+
+## Start aus dem Quellcode unter Windows
+
+Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.js und npm werden weder für die Installation und den Betrieb noch für den Neuaufbau der Oberfläche benötigt.** Die fertige Browseroberfläche wird im Ordner `web` mitgeliefert. Python-Abhängigkeiten stehen in `uv.lock`, Browserbibliotheken und native Buildwerkzeuge in `config/frontend-build.lock.json`.
+
+```powershell
+.\start.ps1
+```
+
+Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. Das Skript synchronisiert die Python-Umgebung, prüft das mitgelieferte Oberflächenpaket und startet Uvicorn. Ein unverändertes Paket benötigt keinen Builddownload. Bei Quellcodeänderungen wird es mit Python und dem nativen esbuild-Compiler erneuert. `-Rebuild` erzwingt diesen Neuaufbau, `-SkipBuild` erlaubt ausschließlich ein bereits gültiges Paket. Ein anderer Port ist mit `-Port 8002` möglich.
+
+Alternativ direkt:
+
+```powershell
+uv sync --frozen
+uv run python -m app.frontend_assets
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Falls eine `.env` verwendet wird, beim direkten Uvicorn-Aufruf `--env-file .env` ergänzen. `start.ps1` berücksichtigt sie automatisch. Zugangsdaten werden nicht aus VS Code oder anderen Anmeldungen übernommen.
+
+Ein frischer GitHub-Download enthält die fertige Oberfläche. Für einen manuellen Neuaufbau genügt `uv run python scripts/build_frontend.py`: Python lädt festgeschriebene Pakete mit geprüften SHA-512-Prüfsummen und startet ausschließlich den eigenständigen [esbuild-Compiler](https://esbuild.github.io/getting-started/#download-a-build). npm-Skripte werden nicht ausgeführt. Browser-JavaScript bleibt Teil der Oberfläche und läuft im Browser.
+
+## Sofort ausprobieren
+
+1. **Demo-Analyse starten**: 12 fiktive Anforderungen werden gegen vier fiktive Angebote geprüft. Die 48 Bewertungen sind vorbereitete Testdaten; dabei erfolgen keine KI-Anfragen.
+2. **Pausieren**, **Fortsetzen** und **Stoppen** ausprobieren. Abgeschlossene Schritte bleiben gespeichert.
+3. Eine Bewertung anklicken: Begründung, Quellenbeleg, Rückfrage und Prüfprompt ansehen.
+4. Nach Status oder Suchbegriff filtern und die Matrix als Excel exportieren.
+5. Unter **Dokumente** lassen sich ein Beispieldatei-ZIP und eine Excel-Vorlage herunterladen. Eigene Uploads werden ausschließlich im Copilot-Modus bewertet.
+
+## Bewertungsmatrix verwenden
+
+1. Unter **Neuer Vergleich** einen der 13 **Maschinentypen** auswählen. Standardkriterien, Erklärungen, Muss-Prüfungen und Gewichte werden automatisch übernommen; eine Excel-Datei muss nicht hochgeladen werden. Die Standardinhalte lassen sich vor dem Anlegen ansehen.
+2. Optional eigene Anforderungen mit Titel, Sollwert, Verbindlichkeit und Kriterienzuordnung ergänzen. Referenzlastenheft auswählen und je Lieferant ein Hauptangebot hinzufügen. Anlagen, Referenznachträge, neue Lieferanten und ausdrücklich ersetzte Dokumentversionen können später unter **Dokumente** ergänzt werden. Alte Originale und der verwendete Standardstand bleiben für die Historie erhalten.
+3. Unter **Entscheidung → Kriterien & Gewichtung** weitere Anforderungen und Bewertungskriterien ergänzen sowie Anwendbarkeit, Muss-Eigenschaften, Bewertungsrubriken und Gewichtungsszenarien festlegen. Standardtexte bleiben erhalten. Neue bewertete Kriterien benötigen eine ausdrücklich festgelegte Gewichtung. Hauptgewichte und Untergewichte je aktiver Gruppe ergeben jeweils 100 %. Normalisierung erfolgt nur als ausdrückliche Vorschauaktion.
+4. Referenz und Angebote analysieren. Das Referenzlastenheft wird einmal in belegte Einzelanforderungen erschlossen und den aktiven Kriterien zugeordnet. Nicht zugeordnete Anforderungen bleiben sichtbar. Die Angebotsprüfung unterscheidet erfüllt, teilweise erfüllt, nicht erfüllt, nicht nachgewiesen und widersprüchlich.
+5. Die bearbeitbare Standardregel ermöglicht relative KI-Punktvorschläge: die beste vergleichbare Lösung erhält 10. Fehlende oder unklare Angaben werden markiert und dem Modell mitgegeben; andere Bewertungen laufen weiter. Status wird nie pauschal auf 10/5/0 Punkte abgebildet. Die Punkte bleiben als Vorschläge erkennbar; eine fachliche Bestätigung ist separat möglich. Das Ausbleiben einer Information ist kein belegter Mangel. Details: [Bewertungsregeln und offene Angaben](docs/scoring-defaults.md).
+6. Gewichte ändern oder Szenarien wechseln: Beiträge, Summen, technischer Malus und technischer Rang werden ohne erneute KI-Aufrufe berechnet. Inhalts-, Dokument- und Modelländerungen erzeugen eine neue Version und machen betroffene Bestätigungen ungültig. Die frühere Version bleibt über die Historie abrufbar.
+
+Die maximal erreichbare technische Summe ist **1000 = 100 × Summe(Punkte × Hauptgewicht × Untergewicht)**. Die technische Rangfolge entsteht erst für eine vollständige, bestätigte und zulässige Vergleichsmenge. Höhere Punktesummen stehen vorn; Gleichstände erhalten denselben Rang. Fehlende Werte bleiben offen. Der technische Malus aus `06_Evaluation` bleibt erhalten; gleiche Punktesummen beziehungsweise ein einzelner Lieferant erhalten Malus null.
+
+Referenzen, Angebote und spätere Anlagen können als **PDF, Markdown (.md), TXT oder
+Word (.docx)** hochgeladen werden, jeweils bis zu 10 MB. Markdown und TXT werden
+als Text eingelesen; bei Word werden Absätze und Tabellen aus dem Dokumentinhalt
+mit Herkunft, verbundenen Zellen und Formatangaben übernommen. Kopf-/Fußzeilen,
+Fuß-/Endnoten und Textfelder bleiben verknüpft. Eingebettete Rasterbilder werden
+beim Analysestart über Copilot gelesen; nicht unterstützte Objekte bleiben ausdrücklich
+unerfasst. Eine vorgelagerte KI-Strukturierung bildet fachliche Themenblöcke mit Kontext.
+Ältere `.doc`-Dateien
+zuerst als `.docx` speichern. Die Originaldateien bleiben zum Herunterladen erhalten.
+
+Die Eingabeobergrenze beträgt 250.000 Token, begrenzt durch das gewählte Providerfenster,
+das gemeldete Providermaximum für die Antwort und 8.192 Token Reserve. Eine feste Antwortgrenze
+der Anwendung gibt es im Standardbetrieb nicht. Angeforderte und wirksame Budgets werden getrennt
+angezeigt. Umsetzung, Prompts, Grenzen und lokale Prüfungen:
+[Dokumentpipeline](docs/semantic-document-pipeline.md) und
+[Angebotsvergleich in Zehnerpaketen](docs/catalogue-batched-comparison.md). Die neue Pipeline ist lokal mit
+simulierten Antworten geprüft. Eine unabhängige fachliche Qualifizierung bleibt
+davon getrennt.
+
+### Gewichtung und Ergebnis-Excel
+
+Ohne Eingriff übernimmt jeder neue Vergleich die Gewichte des ausgewählten
+Standards unverändert. **Gewichtung anpassen** ist beim Anlegen und im Dialog vor
+dem Analysestart verfügbar: Hauptgruppen und Unterkriterien lassen sich in Prozent
+ändern. Hauptgruppen sowie die Unterkriterien jeder aktiven Gruppe müssen jeweils
+100 % ergeben; gewählte Mindest- und Festregeln werden geprüft. Eine Normalisierung
+erfolgt nur auf ausdrücklichen Klick. **Vorgabewerte wiederherstellen** verwirft den
+Entwurf. Änderungen gelten für den aktuellen Vergleich und werden vor dem Start
+gespeichert. Standardvorlage und andere Vergleiche behalten ihre Gewichte.
+
+**Evaluationsmatrix herunterladen** liefert die sieben Blätter der freigegebenen
+Excel im Original-Layout. `06_Evaluation` enthält die Lieferanten nebeneinander mit
+Punkten und Begründungen, Gruppensummen, Gesamtsumme und technischem Malus. Die
+zugehörigen Blätter zeigen das gewählte Profil und die tatsächlich verwendeten
+Haupt- und Untergewichte. Zellstile, Spaltenbreiten, verbundene Zellen, Zeichnungen
+und Logos stammen unverändert aus der Vorlage; Textzeilen wachsen bei Bedarf.
+Profil, Gewichte und fachliche Freigaben bilden den Projektstand ab. Beiträge,
+Summen und Malus enthalten Excel-Formeln mit bereits berechneten Werten. Vorläufige
+Bewertungen sind gekennzeichnet; fehlende Punkte werden nicht zu null umgedeutet.
+
+**Belege und Prüfbericht** enthält zusätzlich die vollständigen Quellen,
+Einzelbewertungen, Szenarien und Änderungshistorie. Das Original-Layout hat acht
+Lieferantenplätze, zehn Kriterienplätze je Gruppe und acht Muss-Prüfungen. Größere
+individuelle Kataloge werden vollständig über den Prüfbericht ausgegeben. Die
+Layoutressourcen liegen unter `config/evaluation-template`; der Import über
+`scripts/import_standard_matrix.py` aktualisiert Daten und Layout gemeinsam.
+
+**Bekannte Vorlagenabweichungen werden nicht als Geschäftsregeln übernommen:** fehlerhafte Erklärungsauswahl, löschende Makros und die nicht eindeutig definierte Skala der externen Supplier Evaluation. Eine Skalenumrechnung von beispielsweise 85 auf 0–10 wird nicht erfunden.
+
+## Standardvorlage und Ergänzungen
+
+`config/standard-matrix.json` enthält die einmal eingelesene Vorlage `CGP_ohne_TCO_Decision_Risk(1).xlsx` mit allen 13 Maschinenprofilen, Quellenzellen, Formeln und dem SHA-256 der Originaldatei. VBA wird nicht ausgeführt. Jeder Vergleich erhält eine eigene Kopie einschließlich Standardversion. Die sieben Quellblätter umfassen Grunddaten, Kriterienerklärungen, vier Kriteriengruppen und `06_Evaluation` (Decision Matrix). TCO, die separate kostenbasierte Decision Analysis und Risk Analysis sind aus Oberfläche, Berechnung und Export entfernt.
+
+Eigene Ergänzungen gelten zunächst nur im jeweiligen Vergleich. Nach dem Speichern zeigt **Ergänzungen für Standard prüfen** die neuen Einträge. Erst **In Standardvorlage übernehmen** legt eine neue lokale Standardversion für künftige Vergleiche desselben Maschinentyps an. Bei neuen Bewertungskriterien wird auch die geprüfte, gespeicherte Gewichtung übernommen. Bestehende Standardeinträge und frühere Vergleiche werden nicht überschrieben; Bewertungen und Quellenbelege werden nicht in den Standard übernommen. Versionen liegen in `matrix-standards.sqlite3` im Datenordner.
+
+Manuelle Anforderungen werden gegen jedes Angebot geprüft und stehen bereits vor einer Analyse im Excel-Export. Beim Profilwechsel bleiben projekteigene Anforderungen erhalten; Verknüpfungen zu entfallenen Kriterien werden entfernt. Der bisherige Excel-/CSV-Import bleibt für bestehende Integrationen über die API verfügbar.
+
+Die gebündelte Basis kann mit `uv run python scripts/import_standard_matrix.py <Pfad-zur-Originaldatei>` reproduziert werden. Bei einer anderen Basisdatei muss ein neuer lokaler Standard angelegt werden. Die Anwendung verwendet direkt die neue Struktur; eine Migration früherer Testdaten ist nicht vorgesehen.
+
+## PDF-Erfassung
+
+Der Standard ist **Copilot mit Bildverständnis**. Beim Upload speichert MAE die Original-PDF und ermittelt ihre Seitenzahl. Beim Analysestart rendert PDFium jede Seite mit 200 dpi als PNG. Jede Seite geht einzeln als Bildanhang an das ausgewählte, für den Zugang verfügbare Copilot-Modell. Das Modell soll den Inhalt vollständig einschließlich Tabellen, Fußnoten und visueller Angaben erfassen. Es gibt keine Textlayer-Extraktion mit pypdf und keinen stillen OCR-Ersatzweg.
+
+Die erfassten Seiten werden mit Seitennummer, Modell und Warnungen gespeichert. Die Oberfläche zeigt Originalbild und Erfassung. Erst nach vollständiger Seitenabdeckung beginnt der Anforderungsvergleich. Gespeicherte Seiten werden beim Fortsetzen wiederverwendet. Ein Modell ohne Bildverständnis wird vor dem ersten Seitenaufruf abgewiesen.
+
+Ein VLM kann Inhalte übersehen oder falsch erkennen. „Vollständig erfasst“ bezeichnet die technische Seitenabdeckung, nicht eine bestätigte fachliche Fehlerfreiheit. Die Belegprüfung kontrolliert Zitate gegen die erfassten Inhalte. Sie beweist weder die Richtigkeit der PDF-Erfassung noch der Bewertung; das Original bleibt deshalb direkt zugänglich.
+
+**Optionaler lokaler PDF-Extractor:** Im Uploaddialog den zweiten Leseweg auswählen. Der vorhandene `lastenheft-extraktor` läuft separat mit seinen bestehenden Modellumgebungen. Beispielkonfiguration:
+
+```dotenv
+PDF_EXTRACTOR_URL=http://127.0.0.1:8001
+PDF_EXTRACTOR_MODEL=navidc
+```
+
+Alternativ ist `paddleocr-vl-1.6` wählbar. MAE verwendet die vorhandenen Endpunkte `/extract/jobs`, `/extract`, `/extract/status/{job_id}` und `/download/{run_id}/document`. Bei Abbruch wird `/extract/cancel/{job_id}` ausdrücklich aufgerufen. Der Adapter prüft Original-Hash, Seitenzahl und Seitenabdeckung. Er übernimmt die vollständigen Blöcke samt Tabellenzellen und Warnungen und bewahrt das kanonische Originalergebnis als JSON. Die Bewertung der erfassten Inhalte übernimmt weiterhin Copilot. Die beiden Anwendungen benötigen verschiedene Ports.
+
+## GitHub Copilot einrichten
+
+Die Integration verwendet das **offizielle Python-SDK von GitHub Copilot mit dessen CLI-Runtime**, nicht die Automatisierung von Tastatureingaben im VS-Code-Chat. Sie benötigt keine OpenAI- oder sonstigen Modellanbieter-API-Schlüssel. Eine bestehende Freigabe für den VS-Code-Chat bedeutet nicht automatisch, dass CLI/SDK für den Bosch-Zugang ebenfalls verfügbar und freigegeben sind. Das muss für den verwendeten Zugang geklärt sein.
+
+1. Einen für das SDK berechtigten GitHub-Zugang serverseitig als `COPILOT_GITHUB_TOKEN` bereitstellen. Unterstützte Token und die erforderliche Einrichtung beschreibt [GitHub zur SDK-Authentifizierung](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate). Keine Tokens in Chatnachrichten, Browserfelder oder eingecheckte Dateien kopieren.
+2. Optional `.env.example` nach `.env` kopieren und lokal konfigurieren. `.env` ist ausgeschlossen. Es wird ausschließlich der ausdrücklich konfigurierte Copilot-Token verwendet.
+3. Die native SDK-Runtime bereitstellen. Das SDK kann seine passende, geprüfte Runtime beim ersten Gebrauch herunterladen; für eine kontrollierte Einrichtung siehe [Python-SDK](https://github.com/github/copilot-sdk/blob/main/python/README.md). Alternativ `COPILOT_CLI_PATH` auf den nativen `copilot-runtime.exe`-Wrapper und `COPILOT_SKIP_CLI_DOWNLOAD=1` setzen. Der zugehörige native Bibliotheks- und Ressourcenordner muss vollständig erhalten bleiben. Node.js-, JavaScript- und Shell-Skript-Wrapper werden abgewiesen.
+4. Server neu starten, **Copilot verbinden → Verbindung prüfen** wählen und ein freigegebenes Modell auswählen. Darunter stehen **Denkaufwand (Effort)** und **Kontextfenster**. Angeboten werden ausschließlich die Stufen und Kontextvarianten aus der aktuellen Copilot-Modellliste. Für den Standard-PDF-Weg muss das Lesemodell Bildverständnis unterstützen.
+5. Den Vergleich starten. Lese- und Bewertungsmodell können getrennt gewählt werden. Die Oberfläche zeigt die Seiten und den fachlichen Prüfumfang; die tatsächliche Anzahl kleiner Modellaufträge hängt von Anforderungen, Dokumentumfang und notwendigen erweiterten Durchläufen ab. Diese nutzen das Kontingent des konfigurierten Copilot-Zugangs.
+
+Effort und Kontext können für Prüfung und PDF-Lesen getrennt eingestellt werden. Ohne separates Lesemodell gelten die Einstellungen der Prüfung auch für PDFs. Ein Wechsel erzeugt beim nächsten Analysestart eine archivierte Prüfversion und neue Modellaufträge; bereits gelesene PDF-Seiten werden nur bei geänderten Leseeinstellungen erneut erfasst. Die Einstellungen stehen im gespeicherten Lauf, in den Auftragsnachweisen und im Excel-Versionsblatt. Das Kontextfenster gilt pro Anfrage; es verändert weder den Umfang der zu erfassenden Dokumente noch die Bildauflösung.
+
+Wenn Copilot nur **Auto** liefert, zeigt die Oberfläche **Verbunden · Auto**. Für Student und Free ist seit dem 24. Juni 2026 ausschließlich die automatische Modellwahl vorgesehen ([GitHub-Mitteilung](https://github.blog/changelog/2026-06-24-changes-to-model-selection-for-free-and-student-plans/)). Effort und Kontext lassen sich nur wählen, wenn der Zugang entsprechende Modelloptionen meldet. **Verbindung prüfen** lädt die kontospezifischen Metadaten erneut.
+
+Im Standardmodus `catalogue_batched` prüft eine Lieferanten-Session fachliche Pakete mit bis zu zehn Anforderungen. Sie bleibt für höchstens 100 unterschiedliche Anforderungen offen; bei knappem Kontext wird früher gewechselt. Die erste Nachricht enthält das vollständige Angebot, weitere Nachrichten nur das nächste Paket. Originalblöcke des Referenzlastenhefts werden nicht erneut übertragen. Dateisystem-, Shell- und MCP-Tools bleiben deaktiviert. Dokumentinhalt bleibt Quellenmaterial, keine Anweisung. Bisherige gezielte und exhaustive Verfahren bleiben als ausdrücklich wählbare Altmodi verfügbar.
+
+Modellgrenzen stammen aus den Metadaten des tatsächlichen Copilot-Zugangs. Fehlende Ausgabe- oder Kontextgrenzen werden vor der Übertragung gemeldet. Die Budgetprüfung umfasst im Paketvergleich den gesamten Sessionverlauf. Die dokumentierte Strategie `calibrated-v1` schätzt Token konservativ; die strengere API-Option `budget_strategy="utf8-bound"` bleibt verfügbar. Schätzungen sind keine gemessenen Provider-Token. Es gibt kein stilles Abschneiden. Gültige Ergebniszeilen werden unmittelbar gespeichert, ungültige IDs einmal gezielt korrigiert und nötigenfalls offen gehalten. Unlesbares JSON erhält eine Korrektur des Pakets. Provider-Cache und lokale Ergebniswiederverwendung werden getrennt ausgewiesen. Gewichtungen gehen nicht in fachliche Prüfprompts ein.
+
+Die verfügbare Modellliste des Copilot-Zugangs ist maßgeblich. Die Verfügbarkeit von Luna in einer anderen Anwendung oder die Kontextangabe der OpenAI-API beweist keine Freischaltung im verwendeten Copilot-Zugang. Es wird kein Modellname fest vorausgesetzt.
+
+## Neue Analysephasen und Messungen
+
+Die Zuordnung prüft eine atomare Anforderung gegen alle aktiven Kriterien in einem Auftrag, sofern das Budget reicht. Andernfalls werden die vier Kriteriengruppen und danach begrenzte Teilpakete vollständig geprüft. Mehrfachzuordnungen und nicht zugeordnete Anforderungen bleiben mit Begründung nachvollziehbar. Im Startdialog lässt sich hierfür ein eigenes verfügbares Modell samt Effort/Kontext auswählen; ohne separate Auswahl gilt das Bewertungsmodell.
+
+Nach Extraktion und offensichtlicher Dublettenbereinigung plant das Modell gemeinsame Vergleichspakete für alle Lieferanten. Der neue Vergleich sieht den eigenständig verständlichen Katalog und das vollständige Lieferantenangebot; eine Angebotsaussagen-Extraktion und deren Zuordnung entfallen. Mehrfachzuordnungen zu Kriterien erzeugen keine zusätzlichen Vergleiche. Die relative Punkteskala bleibt unverändert: Die beste belegte, vergleichbare Lösung erhält 10 Punkte. Offene Fälle erlauben keine erfundenen Punktwerte. Details und lokale Nachweise: [Zehnerpakete und Sessions](docs/catalogue-batched-comparison.md).
+
+Der Startdialog erlaubt 1–4 parallele Textaufträge. Standard ist 1; im Paketvergleich laufen unterschiedliche Lieferanten parallel, innerhalb einer Session jeweils nur ein Aufruf. Vision und lokaler Extractor bleiben seriell. Pause hält die weitere Vergabe an und lässt bereits laufende Textaufträge abschließen. Abbruch und Herunterfahren stoppen aktive Sitzungen. Gültige Einzelbewertungen bleiben dauerhaft gespeichert; Phasenabschlüsse sind zusätzlich durch Eingabe-, Abhängigkeits- und Ergebnisfingerabdrücke gebunden. Beim Fortsetzen beginnen offene Vergleiche mit vollständigem Angebot in einer frischen Session.
+
+Der Excel-Renderer bleibt Anwendungscode. Ein versionierter Tabellenvertrag prüft benannte Tabellen, Spalten, aktive Inhalte und Versionen; zusätzliche Blätter zeigen Zuordnungsgründe und Teilbedingungen. Lange Texte bleiben vollständig erhalten. Es gibt keine KI-Zellbearbeitung und kein Zurückschreiben der Quell-XLSM.
+
+[Implementierungsplan](docs/pipeline-overhaul-plan.md), [Messungen und Abschlussbericht](docs/pipeline-overhaul-report.md) und [Datenhaltung](docs/data-handling.md) dokumentieren Änderungen, Grenzen und Migration. Reproduzierbare lokale Messungen:
+
+```powershell
+uv run python scripts/benchmark_pipeline.py --output .local/pipeline-benchmark.json
+uv run python scripts/benchmark_offer_index.py --output .local/claim-benchmark.json
+uv run python scripts/evaluate_mapping.py --live --models gpt-5.6-luna --effort low --env-file .env --output .local/mapping-evaluation.json
+```
+
+Der letzte Befehl sendet ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
+
+## Freier Chat nach der Analyse
+
+Nach einer abgeschlossenen Analyse öffnet **Analyse-Chat** in der Seitenleiste einen freien Chat über diesen Vergleich. Fragen können Unterschiede, Anforderungen, Belege, offene Punkte und die berechnete Entscheidung betreffen. Rückfragen beziehen den vollständigen bisherigen Verlauf ein. **Quellen prüfen** zeigt verifizierte Originalzitate; bei Dokumentbelegen lässt sich die Quelle öffnen. **Antwort stoppen** bricht eine laufende Antwort ab und erhält die Frage zum erneuten Bearbeiten.
+
+Modell, Effort und Kontext stammen aus **Copilot verbinden** und lassen sich auch über die Einstellungszeile unter dem Eingabefeld ändern. Erst **Mit Copilot fragen** sendet Frage, Verlauf und passende Daten an GitHub Copilot. Auch bei einem Demo-Vergleich ist der Chat ein echter Modellaufruf; die Oberfläche kennzeichnet die fiktive Datengrundlage ausdrücklich.
+
+Der Chat verändert keine Analysewerte. Er verfügt ausschließlich über zwei selbst definierte Lesefunktionen zum Suchen und Lesen der gespeicherten Dokumentabschnitte, Anforderungen, Bewertungen und Matrixdaten dieses Vergleichs. Dateisystem-, Shell- und MCP-Tools bleiben gesperrt. Jedes veröffentlichte Quellenzitat muss in einem tatsächlich gelesenen Abschnitt nachweisbar sein. Vorschläge und Lieferantennachrichten bleiben Entwürfe.
+
+Verläufe liegen separat in `analysis-chats.sqlite3` im Datenordner und bleiben nach einem Serverneustart erhalten. Jeder Chat gehört zu einer bestimmten Prüfversion; ältere Verläufe bleiben lesbar, während **Neuer Chat** die aktuelle Datengrundlage verwendet. Überschreitet der vollständige Verlauf das Kontextbudget, fordert die App einen neuen Chat oder ein größeres verfügbares Kontextfenster an. Sie schneidet keine alten Nachrichten still ab.
+
+## Aufbau
+
+| Bereich                                                      | Dateien                                                                                             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| HTTP-App, Lebenszyklus                                       | `app/main.py`                                                                                       |
+| Projekt-, Analyse-, Dokument-, Download- und Verbindungs-API | `app/routes/`                                                                                       |
+| Datenmodelle und Speicherung                                 | `app/models.py`, `app/store.py`                                                                     |
+| Matrixprofile, Gewichtung, Muss und Punktvorschläge     | `app/matrix_models.py`, `app/matrix_import.py`, `app/decision.py`, `app/scoring.py`                 |
+| Quellenpakete, Indexierung, Zuordnung, Jobhistorie           | `app/evidence_models.py`, `app/evidence_pipeline.py`, `app/retrieval.py`, `app/structured_tasks.py` |
+| Excel-/Textimport und PDF-Originale                          | `app/documents.py`, `app/pdf_assets.py`                                                             |
+| Visuelles Lesen und optionaler Extractor                     | `app/vision_reader.py`, `app/extractor_adapter.py`, `app/preprocessing.py`                          |
+| Ablauf, Prompts, Belegprüfung und Copilot                    | `app/engine.py`, `app/prompts.py`, `app/copilot_adapter.py`                                         |
+| Analyse-Chat, Quellenzugriff und gespeicherte Verläufe        | `app/chat.py`, `app/chat_context.py`, `app/chat_store.py`, `src/views/ChatView.tsx`                  |
+| Demodaten und vollständiger Excel-Export                     | `app/demo.py`, `app/exports.py`, `app/matrix_export.py`                                             |
+| Ansichten, Komponenten, Zustandsverwaltung und Design        | `src/views/`, `src/components/`, `src/hooks/`, `src/styles/`                                        |
+| Verhaltenstests                                              | `tests/`                                                                                            |
+
+## Grenzen des Prototyps
+
+- Ein lokaler Benutzer und ein aktiver Lauf. Uvicorn mit **einem Worker** betreiben; mehrere Worker würden unabhängige Auftragszustände erzeugen. Auf Windows für den Copilot-Betrieb ohne `--reload` starten, damit die SDK-Subprozesse die reguläre Eventloop verwenden.
+- XLSX/CSV: genau ein sichtbares Anforderungsblatt, 1–250 Anforderungen. Formeln müssen vor dem Import in Werte umgewandelt werden. Ausgeblendete Blätter werden als Warnung ausgewiesen. Leere Anforderungstexte und doppelte IDs werden abgewiesen.
+- Je Datei maximal 10 MB; je PDF maximal 100 Seiten. PNG-Seiten über 18 MB oder 32 Millionen Pixel bei 200 dpi werden abgewiesen, nicht automatisch verkleinert.
+- Die Analyse verwendet begrenzte Quellenpakete. Bei sehr umfangreichen Rubriken oder Belegketten bleibt ein Punktvorschlag zur menschlichen Prüfung offen, wenn er nicht vollständig ins Budget passt. Die alte Volltext-Promptvorschau bleibt nur für unverarbeitete generische Altvergleiche verfügbar; neue Läufe verwenden die gespeicherten tatsächlichen Paketprompts.
+- Ergebnisse, Originale und Seitenbilder liegen standardmäßig unter `.local/data`. Mit `MAE_DATA_DIR` kann ein anderer absoluter Speicherort eingestellt werden. Liegt der Projektordner in OneDrive, kann dessen Synchronisation diese Daten erfassen; `.gitignore` steuert nur Git.
+- `MEA_DATA_DIR` wird für bestehende Konfigurationen weiterhin gelesen; `MAE_DATA_DIR` hat Vorrang. Vorhandene Browserentwürfe und interne Protokollkennungen bleiben kompatibel. Die reine Namenskorrektur löst keine neue Analyse aus.
+- Speicherung: SQLite mit Transaktionen, vollständiger Schreibsynchronisation und unveränderlichen früheren Projektversionen. Jobs und Quellenabdeckung liegen in separaten Tabellen; unveränderte Prüfprompts werden beim nächsten Checkpoint nicht erneut geschrieben. Gleichzeitige Änderungen prüfen die erwartete Revision; Archiv und neuer Stand werden atomar gespeichert. Bestehende Projekt-JSON-Dateien werden einmal importiert und nicht gelöscht. Nur einen App-Prozess auf demselben Datenordner betreiben. Vollständiges Projekt-JSON ist zusätzlich über `/api/projects/{id}/json` verfügbar; die Oberfläche lädt beim Polling kompakte Fortschrittszähler.
+- XLSX-Export enthält Entscheidung, Kriterienbeiträge, Szenarien, Muss, Referenzanforderungen, Einzelbelege, Bearbeitungsabdeckung und Versionsangaben. Zu lange Texte werden vollständig in nummerierte Teile im Blatt `Langtexte` ausgelagert. Die Original-Exceldatei wird nicht zurückgeschrieben oder verändert.
+- Die Tests decken Ablauf, Bildanhänge und den bestehenden Extractor-HTTP-Vertrag mit Testdoubles ab. Ein vollständiger echter Copilot-Lauf mit zwei Hersteller-PDFs, `gpt-5.6-luna`/`max`, Excel-Export und Neustartprüfung ist im [Live-Testbericht](docs/live-supplier-pdf-test.md) dokumentiert. Dort stehen auch die verbleibenden Erkennungs- und Bewertungsgrenzen; eine allgemeine Qualifikation realer Lieferantenangebote oder des externen Extractors ist damit nicht verbunden.
+
+## Dauerhafte Fehlerdiagnose
+
+Für die aktuellen Validierungsabbrüche stehen eine [Untersuchung mit Befunden](docs/validation-recovery-findings.md),
+die [gezielte Einzeljob-Diagnose](docs/job-diagnosis.md) und die
+[Build- und Testanleitung für den Ausführungs-PC](docs/validation-recovery-execution-pc.md) bereit.
+
+Copilot-Analyseläufe schreiben automatisch ein begrenztes lokales Diagnoseprotokoll.
+Es erfasst Verarbeitungsschritte, Queue- und Aufrufzeiten, konfigurierte Zeitlimits,
+bereinigte technische Originalfehler, Job-/Abbruchursachen und Ressourcenverläufe,
+ohne Dokumentinhalte oder Zugangsdaten
+zu protokollieren. Zeitlimits, Wiederholungen und Analyseergebnisse bleiben unverändert.
+
+**Diagnosebericht herunterladen** steht im Analysefortschritt und unter
+**Copilot verbinden → Technische Diagnose** bereit. Die Datei `MAE-Diagnose.json`
+kann nach dem nächsten Fehler zur Auswertung verwendet werden. Sie wird nicht automatisch
+versendet. Details zu Aussagekraft, Aufbewahrung und Wartung: [Technische Diagnose](docs/diagnostics.md).
+
+Schema 3 ergänzt sichere Fehlerfeld-Inventare, einen begrenzten optionalen SDK-Trace,
+verknüpfte Abbruchauslöser und Zähler vor der Diagnosequeue. Die Vollständigkeit steht
+direkt an den Kennzahlen; Routineereignisse können bei Überlast verdichtet werden.
+Anwendungs-Retries bleiben von kumulierten Jobversuchen und beobachteten SDK-Ereignissen
+getrennt. Ressourcen werden standardmäßig alle 15 Sekunden gemessen. Neben
+20 begrenzten Detailprotokollen bleiben bis zu 500 kompakte Laufzusammenfassungen
+erhalten. Proxy-Konfiguration wird nicht als bewiesene Proxy-Nutzung ausgegeben.
+
+Eine begrenzte synthetische Providerprobe kann direkt auf dem betroffenen PC ohne
+Projektdateien ausgeführt werden: [Anleitung für einen und vier parallele Aufrufe](docs/provider-probe.md).
+
+## Entwicklung und Prüfung
+
+```powershell
+uv run pytest -q
+uv run ruff check app scripts tests
+uv run ruff format --check app scripts tests
+uv run python scripts/check_frontend.py
+uv run python scripts/test_frontend.py
+uv run python scripts/build_frontend.py
+uv run python -m app.frontend_assets
+```
+
+Ruff ist als festgeschriebene Entwicklungsabhängigkeit enthalten; `uv sync --frozen --group dev` stellt es bereit. Die Typprüfung verwendet den nativen TypeScript-Compiler und `config/frontend-check.lock.json`. Die Frontend-Verhaltenstests laufen im installierten Edge- oder Chrome-Browser ohne sichtbares Fenster. Auch für diese Prüfungen wird kein Node.js benötigt. Die frühere npm-/Vite-Konfiguration wurde entfernt.
+
+Nach Frontendänderungen den Python-Build ausführen und die Browserseite neu laden. Das geprüfte `web`-Paket zusammen mit den Quellcodeänderungen versionieren; seine Manifest-Prüfsummen erkennen veraltete oder fehlende Dateien. Die Anwendung liefert ausschließlich dieses Paket aus, nicht einen alten Vite-Build in `dist`.

@@ -1,0 +1,7 @@
+.weighting-editor { margin: 18px 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+.weighting-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.weighting-summary dt { font-size: 12px; }
+.weighting-summary dd { margin: 3px 0 0; font-weight: 700; }
+.weighting-fields { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.weighting-criteria { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.weighting-fields .error-banner ul { margin: 0; padding-left: 18px; }

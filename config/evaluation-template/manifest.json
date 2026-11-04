@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "source": "CGP_ohne_TCO_Decision_Risk(1).xlsx",
+  "source_sha256": "46c9d30812c02bd76143d54fefb35989a28445dbbe8dcdce4b2778906b82e591",
+  "parts": {
+    "xl/workbook.xml": {
+      "resource": "xml/xl/workbook.xml",
+      "sha256": "21828a044b250716ecb28b5e5605359ebd87f20e56bbb61e7b8fa080a47761d5"
+    },
+    "xl/styles.xml": {
+      "resource": "xml/xl/styles.xml",
+      "sha256": "b874ddb538f20d5771bb93d8c2113daf334745ad0ed674701372ec79bca74658"
+    },
+    "xl/theme/theme1.xml": {
+      "resource": "xml/xl/theme/theme1.xml",
+      "sha256": "0303e0497b392c2b2a973f0a787e9d4fb43da9a32096417074ecfbbeac53f9c4"
+    },
+    "xl/sharedStrings.xml": {
+      "resource": "xml/xl/sharedStrings.xml",
+      "sha256": "b83092e1c68d1dd6974f1cfea444206686d70491849c5dab227ce1f815c9bb0d"
+    },
+    "xl/worksheets/sheet1.xml": {
+      "resource": "xml/xl/worksheets/sheet1.xml",
+      "sha256": "296c522a896c32e707628c232f4a38f44dd8441c50df2b9c96ce033dab774c3a"
+    },
+    "xl/comments1.xml": {
+      "resource": "xml/xl/comments1.xml",
+      "sha256": "b7f3c4eec9caa264d0f0511def148be34c79fe73a7c877ef45038ca8a6044398"
+    },
+    "xl/drawings/vmldrawing.vml": {
+      "resource": "xml/xl/drawings/vmldrawing.vml",
+      "sha256": "545e6a892d5f3820b4c07cc77a8c39a9d017e512073eed77652936f65c0b970d"
+    },
+    "xl/drawings/drawing1.xml": {
+      "resource": "xml/xl/drawings/drawing1.xml",
+      "sha256": "dbbe32d869c777576dd5c5063994c94665535646fb1f39d1846cd3d5fc47c098"
+    },
+    "xl/media/image.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet2.xml": {
+      "resource": "xml/xl/worksheets/sheet2.xml",
+      "sha256": "dc8056702c1ae0596e7252f23e371353a8d70ac399b68e1d4cac6d6ba4536026"
+    },
+    "xl/drawings/drawing2.xml": {
+      "resource": "xml/xl/drawings/drawing2.xml",
+      "sha256": "07fc628af81d0ce9ddb394322245cca9710e4a9a21ad973ed01d9e8fa65f2052"
+    },
+    "xl/media/image2.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet3.xml": {
+      "resource": "xml/xl/worksheets/sheet3.xml",
+      "sha256": "97bbbc5c898a3d2d4c24fba9769f519d64824fe0e3192b0fc64ca5463fb4a791"
+    },
+    "xl/drawings/drawing3.xml": {
+      "resource": "xml/xl/drawings/drawing3.xml",
+      "sha256": "a94421e6d01945a0aeaae849bf62411b2371633a03ac33a2cdc4c2f90e078027"
+    },
+    "xl/media/image3.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet4.xml": {
+      "resource": "xml/xl/worksheets/sheet4.xml",
+      "sha256": "6176b3a388752f551f52b484ae5a70ee1932db8f8d920f6fa3bd926a4333255c"
+    },
+    "xl/drawings/drawing4.xml": {
+      "resource": "xml/xl/drawings/drawing4.xml",
+      "sha256": "a160d8428217ccc6fe664e7cfe3c1cbadeee3f5c3e5f4628126f33f43bd1fc86"
+    },
+    "xl/media/image4.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet5.xml": {
+      "resource": "xml/xl/worksheets/sheet5.xml",
+      "sha256": "c18a2f8b3fb844e5aa7892996635a98d531117f768fa286a0911d074b0c23c20"
+    },
+    "xl/drawings/drawing5.xml": {
+      "resource": "xml/xl/drawings/drawing5.xml",
+      "sha256": "d7a4c1d3653995123a4dc6e96de2133e5de66b89382458db769b1aef20fcbdcd"
+    },
+    "xl/media/image5.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet6.xml": {
+      "resource": "xml/xl/worksheets/sheet6.xml",
+      "sha256": "386adf19dcd449c759604b6cda4d1657b8a00867153507b4017845ce30b98c78"
+    },
+    "xl/drawings/drawing6.xml": {
+      "resource": "xml/xl/drawings/drawing6.xml",
+      "sha256": "8859f710ad3dab26a6774fb2e090663a03db80fb4467f689512a05969fcf06bf"
+    },
+    "xl/media/image6.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/worksheets/sheet7.xml": {
+      "resource": "xml/xl/worksheets/sheet7.xml",
+      "sha256": "a573f8a6984fa766f6a82aa7c0e447df41b083862fe503c9b5d58dc569daa002"
+    },
+    "xl/drawings/drawing7.xml": {
+      "resource": "xml/xl/drawings/drawing7.xml",
+      "sha256": "101a24b199147a5ec8e8c691a2e103ce52f83dd60e61b5057468fcbfd488818a"
+    },
+    "xl/media/image7.wmf": {
+      "resource": "media/cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222.wmf",
+      "sha256": "cd9850a3a495c04f4987ceb4dda4b376284bb2ecd864b32b724f0ae29996e222"
+    },
+    "xl/persons/person.xml": {
+      "resource": "xml/xl/persons/person.xml",
+      "sha256": "956a9103a4d145045b1156706dc88f64eb9d489bc87609fd21a04dbfaf72e06d"
+    },
+    "_rels/.rels": {
+      "resource": "xml/_rels/.rels",
+      "sha256": "0436d0a2902bd70881b63c5521e69b6bcaaae092f6c1445709928e5ee9f6611e"
+    },
+    "xl/drawings/_rels/drawing1.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing1.xml.rels",
+      "sha256": "c838017ddd823c82ca59a0ce079553682ab32fad7204c072c984747ad05cbd84"
+    },
+    "xl/drawings/_rels/drawing2.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing2.xml.rels",
+      "sha256": "908402a49a195e4313392cee610516c6ee1959510146fed148420f9861445508"
+    },
+    "xl/drawings/_rels/drawing3.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing3.xml.rels",
+      "sha256": "4e725a30954215af73d45bd12bf30cf8ea0ce7aad16c09d16621a59d43aeddbf"
+    },
+    "xl/drawings/_rels/drawing4.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing4.xml.rels",
+      "sha256": "57a3925a09306596a23c850ca79735fb872bee0db468b12f5ef9148b92eb2294"
+    },
+    "xl/drawings/_rels/drawing5.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing5.xml.rels",
+      "sha256": "9dcb94f95ff76154665dfc054b43a81a2ba39530c278ab0dc8f19f65523359d8"
+    },
+    "xl/drawings/_rels/drawing6.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing6.xml.rels",
+      "sha256": "8c0dfe9e329b6b9818a9a20240a97fa94ddd41eb041c4203ef80f0ebee1d7af1"
+    },
+    "xl/drawings/_rels/drawing7.xml.rels": {
+      "resource": "xml/xl/drawings/_rels/drawing7.xml.rels",
+      "sha256": "cd52aaa12050e572d24ecd74401e0763ac5cb2194b39a45c5fa3f63e34c85156"
+    },
+    "xl/_rels/workbook.xml.rels": {
+      "resource": "xml/xl/_rels/workbook.xml.rels",
+      "sha256": "e837d756765fa544aa6d5933ea6d15dc9ef94f698aa742b1a1e33f870e046c89"
+    },
+    "xl/worksheets/_rels/sheet1.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet1.xml.rels",
+      "sha256": "eced761dba54ac700880c2c0d8857889d577edd526f42a43d495856d22e44fdc"
+    },
+    "xl/worksheets/_rels/sheet2.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet2.xml.rels",
+      "sha256": "94a0ffe3106f64fd6d72495eb9ea578806d6c65a36ac44177eeca22abb5e38d7"
+    },
+    "xl/worksheets/_rels/sheet3.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet3.xml.rels",
+      "sha256": "402918055e6e3f1099f8ee17f8693107fb185d54850d5ce5cd4a6e2822d95571"
+    },
+    "xl/worksheets/_rels/sheet4.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet4.xml.rels",
+      "sha256": "aa64888b2be2d9ef50a1051501e6753972b41ab6c04f4d232b54d4a84dbe2d14"
+    },
+    "xl/worksheets/_rels/sheet5.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet5.xml.rels",
+      "sha256": "453471a0c9cff59687fff49f99d607dba7e100f61413ac333a6d0d9de215fb79"
+    },
+    "xl/worksheets/_rels/sheet6.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet6.xml.rels",
+      "sha256": "f3df161846b8745b8973f7147ee5eb6e73d8ea9f02fdc0e544e5d48441d864c8"
+    },
+    "xl/worksheets/_rels/sheet7.xml.rels": {
+      "resource": "xml/xl/worksheets/_rels/sheet7.xml.rels",
+      "sha256": "25c4adc2c0c0324439fb3de9b2627b2010453fbf1e7495cf25df789b1527167a"
+    },
+    "[Content_Types].xml": {
+      "resource": "xml/[Content_Types].xml",
+      "sha256": "dfbb31586e35d4ff277bc7e0a1cd6c8ae4e390f43026cb6619584484502f75c7"
+    }
+  }
+}

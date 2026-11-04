@@ -1,0 +1,427 @@
+import asyncio
+from uuid import uuid4
+
+from .copilot_adapter import friendly_error, new_client, start_client, stop_client
+from .copilot_models import (
+    available_models,
+    model_limits,
+    resolve_budgets,
+    session_options,
+    validate_options,
+)
+from .demo import demo_assessment
+from .diagnostics import (
+    cancellation_metadata,
+    diagnostic_run,
+    link_failure,
+    mark_cancellation,
+    operation,
+    preserve_failure,
+    record,
+)
+from .evidence_pipeline import EVIDENCE_VERSION, run_evidence_pipeline
+from .models import Project, Result, StartRequest, now
+from .preprocessing import prepare_documents
+from .prompts import validate_assessment
+from .retrieval import review_source_fingerprint
+from .scoring import propose_scores
+from .structured_tasks import ProviderTaskError
+from .work_pool import PauseRequested
+
+
+class Engine:
+    def __init__(self, store, demo_delay=0.32):
+        self.store = store
+        self.demo_delay = demo_delay
+        self.tasks: dict[str, asyncio.Task] = {}
+
+    def start(self, project: Project, request: StartRequest):
+        with self.store.lock:
+            current = self.store.projects.get(project.id)
+            if current is not None and current is not project:
+                raise ValueError("Der Vergleich wurde inzwischen geändert. Bitte neu laden.")
+            self._start(project, request)
+
+    def _start(self, project: Project, request: StartRequest):
+        if any(not task.done() for task in self.tasks.values()):
+            raise ValueError(
+                "Eine Analyse läuft bereits. Bitte diese zuerst pausieren oder beenden."
+            )
+        if request.mode == "demo" and not project.is_demo:
+            raise ValueError(
+                "Die Demo kann nur die mitgelieferten Beispieldaten auswerten. Für eigene Dateien bitte GitHub Copilot verbinden."
+            )
+        if request.mode == "copilot" and (not request.consent or not request.model):
+            raise ValueError(
+                "Bitte ein freigegebenes Modell auswählen und die Übertragung der Seitenbilder und Dokumenttexte an GitHub Copilot bestätigen."
+            )
+        if request.mode == "demo" and len(project.results) == len(project.requirements) * len(
+            project.suppliers
+        ):
+            raise ValueError("Dieser Vergleich ist bereits vollständig analysiert.")
+        if (
+            not any(d.active and d.kind == "reference" for d in project.documents)
+            or not project.suppliers
+        ):
+            raise ValueError(
+                "Für die Analyse sind ein Referenzlastenheft und mindestens ein Lieferant erforderlich."
+            )
+        if request.mode == "copilot":
+            from .documents import read_document
+            from .word_reader import WORD_IMPORT_VERSION, original_word_bytes
+
+            reparsed = {}
+            pipeline_changed = (
+                bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
+            )
+            for document in project.documents:
+                if (
+                    document.active
+                    and document.name.lower().endswith(".docx")
+                    and (document.importer_version != WORD_IMPORT_VERSION or pipeline_changed)
+                ):
+                    data = original_word_bytes(document, self.store.directory)
+                    fresh = read_document(document.name, data, document.kind)
+                    fresh.id = document.id
+                    fresh.original_path = document.original_path
+                    fresh.revision = document.revision
+                    fresh.replaces_document_id = document.replaces_document_id
+                    reparsed[document.id] = fresh
+            reader = request.reader_model or request.model
+            evaluation_options = session_options(request)
+            reader_options = session_options(request, reader=bool(request.reader_model))
+            reader_changed = (
+                project.run.reader_model or project.run.model
+            ) != reader or session_options(project.run, reader=True) != reader_options
+            pipeline_changed = (
+                bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
+            )
+            changed = project.run.model and (
+                project.run.model != request.model
+                or reader_changed
+                or session_options(project.run) != evaluation_options
+                or project.run.analysis_mode != request.analysis_mode
+                or project.run.comparison_policy != request.comparison_policy
+                or project.run.comparison_batch_size != request.comparison_batch_size
+                or project.run.comparison_session_limit != request.comparison_session_limit
+                or project.run.mapping_model != request.mapping_model
+                or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
+                or project.run.mapping_context_tier != request.mapping_context_tier
+                or project.run.budget_strategy != request.budget_strategy
+                or project.run.requested_input_tokens != request.job_input_tokens
+                or project.run.requested_output_tokens != request.output_tokens
+            )
+            if changed or pipeline_changed or reparsed:
+                reason = (
+                    "Word-Importer geändert; Originale neu eingelesen"
+                    if reparsed
+                    else "Modell, Effort, Kontext, Prüfumfang oder Pipelineversion geändert"
+                )
+                self.store.archive(project, reason)
+                project.revision += 1
+                project.history.append(
+                    {
+                        "revision": project.revision,
+                        "reason": reason,
+                        "created_at": now(),
+                    }
+                )
+                project.results = (
+                    []
+                    if changed
+                    else [
+                        result
+                        for result in project.results
+                        if result.reviewed_at
+                        and result.reviewer.strip()
+                        and result.review_source_fingerprint
+                        == review_source_fingerprint(
+                            project, result.requirement_id, result.supplier_id
+                        )
+                    ]
+                )
+                if pipeline_changed:
+                    project.analysis.version = EVIDENCE_VERSION
+                project.analysis.document_plans = {}
+                project.analysis.stages = {}
+                project.analysis.processing_issues = {}
+                project.analysis.requirement_context_ids = {}
+                project.analysis.comparison_plan = None
+                project.analysis.comparison_receipts = {}
+                project.analysis.comparison_sessions = {}
+                if request.analysis_mode == "catalogue_batched":
+                    # The archived revision keeps the old pipeline's evidence.
+                    # Its claim index must not appear as work of the new mode.
+                    project.analysis.claims = []
+                    project.analysis.claim_routes = []
+                    project.analysis.candidate_graph = {}
+                    project.analysis.uncertain_offer_fragment_ids = []
+                    project.analysis.condition_plans = {}
+                    project.analysis.coverage = {}
+                    project.analysis.planned_comparison_packets = 0
+                project.analysis.reference_complete = project.analysis.offers_complete = False
+                if project.matrix:
+                    project.matrix.revision += 1
+                    project.matrix.history.append(
+                        {
+                            "revision": project.matrix.revision,
+                            "reason": "Modelleinstellungen oder Prüfumfang geändert",
+                        }
+                    )
+                    for score in project.matrix.scores:
+                        score.confirmed = False
+                for document in project.documents:
+                    if (
+                        document.active
+                        and document.reader == "copilot_vision"
+                        and (document.reader_model != reader or reader_changed)
+                    ):
+                        document.sections = []
+                        document.read_complete = False
+                        document.reader_model = None
+            if reparsed:
+                project.documents = [reparsed.get(d.id, d) for d in project.documents]
+                project.analysis.reference_complete = project.analysis.offers_complete = False
+            if not project.matrix and not project.catalog_requirements:
+                project.catalog_requirements = [
+                    r.model_copy(deep=True) for r in project.requirements
+                ]
+            project.run.reader_model = reader
+            project.run.reader_uses_evaluation_settings = not bool(request.reader_model)
+            project.run.reasoning_effort = evaluation_options["reasoning_effort"]
+            project.run.context_tier = evaluation_options["context_tier"]
+            project.run.reader_reasoning_effort = reader_options["reasoning_effort"]
+            project.run.reader_context_tier = reader_options["context_tier"]
+            project.run.requested_input_tokens = request.job_input_tokens
+            project.run.requested_output_tokens = request.output_tokens
+            project.run.context_reserve_tokens = 8192
+            # Pending only: never reject a valid large output before model discovery.
+            project.run.job_input_tokens = min(request.job_input_tokens, 4096)
+            project.run.output_tokens = None
+            project.run.context_tokens = 0
+            project.run.provider_input_tokens = project.run.provider_output_tokens = None
+            project.run.mapping_output_tokens = None
+            project.run.mapping_context_tokens = project.run.mapping_input_tokens = 0
+            project.run.limits_source = "pending-model-discovery"
+            project.run.analysis_mode = request.analysis_mode
+            project.run.comparison_policy = request.comparison_policy
+            project.run.comparison_batch_size = request.comparison_batch_size
+            project.run.comparison_session_limit = request.comparison_session_limit
+            project.run.mapping_model = request.mapping_model
+            project.run.mapping_reasoning_effort = request.mapping_reasoning_effort
+            project.run.mapping_context_tier = request.mapping_context_tier
+            project.run.text_concurrency = request.text_concurrency
+            project.run.budget_strategy = request.budget_strategy
+            project.run.id = str(uuid4())
+        project.run.status = "running"
+        project.run.stage = (
+            "reading"
+            if any(d.active and not d.read_complete for d in project.documents)
+            else "document_structuring"
+        )
+        project.run.mode = request.mode
+        project.run.model = request.model if request.mode == "copilot" else "demo-fixture-v1"
+        project.run.error = None
+        project.run.pause_requested = False
+        project.run.started_at = project.run.started_at or now()
+        self.store.save(project)
+        self.tasks[project.id] = asyncio.create_task(self._run(project))
+
+    async def _run(self, project):
+        if project.run.mode != "copilot":
+            return await self._run_impl(project)
+        with diagnostic_run(
+            self.store.directory,
+            project.id,
+            project.run.id,
+            model=project.run.model,
+            reasoning_effort=project.run.reasoning_effort,
+            context_tier=project.run.context_tier,
+            text_concurrency=project.run.text_concurrency,
+        ):
+            try:
+                await self._run_impl(project)
+            finally:
+                record("run.result", status=project.run.status, stage=project.run.stage)
+
+    async def _run_impl(self, project):
+        client = None
+        pending_error = None
+        try:
+            if project.run.mode == "copilot":
+                with operation("client.initialize"):
+                    client = new_client()
+                try:
+                    with operation("client.start", timeout_seconds=45):
+                        await asyncio.wait_for(start_client(client), 45)
+                    with operation("models.list", timeout_seconds=30):
+                        allowed = await asyncio.wait_for(available_models(client), 30)
+                except Exception as error:  # noqa: BLE001 — sanitize external SDK failures at the boundary
+                    raise link_failure(ProviderTaskError(friendly_error(error)), error) from None
+                if project.run.model not in allowed:
+                    raise ValueError(
+                        "Das ausgewählte Modell ist für diesen Copilot-Zugang nicht freigegeben."
+                    )
+                needs_vision = any(
+                    d.active
+                    and (
+                        (d.reader == "copilot_vision" and not d.read_complete)
+                        or any(i.status != "unsupported" for i in d.images)
+                    )
+                    for d in project.documents
+                )
+                reader_model = project.run.reader_model or project.run.model
+                if needs_vision and (
+                    reader_model not in allowed
+                    or not getattr(
+                        getattr(allowed[reader_model].capabilities, "supports", None),
+                        "vision",
+                        False,
+                    )
+                ):
+                    raise ValueError(
+                        "Für das visuelle Lesen der Dokumentbilder bitte ein Copilot-Modell mit Bildverständnis auswählen."
+                    )
+                validate_options(allowed[project.run.model], session_options(project.run))
+                if needs_vision:
+                    validate_options(
+                        allowed[reader_model], session_options(project.run, reader=True)
+                    )
+                limits = model_limits(allowed[project.run.model], project.run.context_tier)
+                for key, value in resolve_budgets(
+                    limits, project.run.requested_input_tokens, project.run.requested_output_tokens
+                ).items():
+                    setattr(project.run, key, value)
+                record(
+                    "budgets.resolved",
+                    requested_input_tokens=project.run.requested_input_tokens,
+                    requested_output_tokens=project.run.requested_output_tokens,
+                    output_budget_mode="provider-maximum"
+                    if project.run.requested_output_tokens is None
+                    else "explicit",
+                    effective_input_tokens=project.run.job_input_tokens,
+                    effective_output_tokens=project.run.output_tokens,
+                    context_tokens=project.run.context_tokens,
+                    context_reserve_tokens=project.run.context_reserve_tokens,
+                    provider_input_tokens=project.run.provider_input_tokens,
+                    provider_output_tokens=project.run.provider_output_tokens,
+                )
+                if project.run.mapping_model:
+                    mapping_model = allowed.get(project.run.mapping_model)
+                    if mapping_model is None:
+                        raise ValueError(
+                            "Das Zuordnungsmodell ist für diesen Copilot-Zugang nicht freigegeben."
+                        )
+                    validate_options(
+                        mapping_model,
+                        {
+                            "reasoning_effort": project.run.mapping_reasoning_effort,
+                            "context_tier": project.run.mapping_context_tier,
+                        },
+                    )
+                    mapping_limits = model_limits(mapping_model, project.run.mapping_context_tier)
+                    mapping_budget = resolve_budgets(
+                        mapping_limits,
+                        project.run.requested_input_tokens,
+                        project.run.requested_output_tokens,
+                    )
+                    project.run.mapping_context_tokens = mapping_budget["context_tokens"]
+                    project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]
+                    project.run.mapping_output_tokens = mapping_budget["output_tokens"]
+                self.store.save(project)
+                if not await prepare_documents(project, client, self.store):
+                    return
+                if await run_evidence_pipeline(
+                    project, client, self.store
+                ) and await propose_scores(project, client, self.store):
+                    from .processing_issues import open_issues
+
+                    project.run.status = (
+                        "completed_with_warnings" if open_issues(project) else "completed"
+                    )
+                return
+            done = {(r.requirement_id, r.supplier_id) for r in project.results}
+            for req_index, requirement in enumerate(project.requirements):
+                for supplier_index, supplier in enumerate(project.suppliers):
+                    if (requirement.id, supplier.id) in done:
+                        continue
+                    if project.run.pause_requested:
+                        project.run.status = "paused"
+                        return
+                    project.run.current_requirement = requirement.id
+                    project.run.current_supplier = supplier.id
+                    self.store.save(project)
+                    await asyncio.sleep(self.demo_delay)
+                    assessment = demo_assessment(project, req_index, supplier_index)
+                    validate_assessment(assessment, project, supplier.id)
+                    result = Result(
+                        **assessment.model_dump(),
+                        requirement_id=requirement.id,
+                        supplier_id=supplier.id,
+                        mode=project.run.mode,
+                        model=project.run.model,
+                    )
+                    project.results.append(result)
+                    try:
+                        self.store.save(project)
+                    except Exception:
+                        project.results.pop()
+                        raise
+                    done.add((requirement.id, supplier.id))
+            project.run.status = "completed"
+        except PauseRequested:
+            project.run.status = "paused"
+        except asyncio.CancelledError as exc:
+            pending_error = exc
+            record("run.cancelled", error=exc, stage=project.run.stage, **cancellation_metadata())
+            project.run.status = "cancelled"
+        except ValueError as exc:
+            pending_error = exc
+            record("run.error", error=exc, stage=project.run.stage)
+            project.run.status = "failed"
+            project.run.error = str(exc)
+        except Exception as exc:  # noqa: BLE001 — persist failures from the external SDK task
+            pending_error = exc
+            record("run.error", error=exc, stage=project.run.stage)
+            project.run.status = "failed"
+            project.run.error = friendly_error(exc)
+        finally:
+            if client:
+                with operation("client.cleanup"), preserve_failure(pending_error):
+                    await stop_client(client)
+            # A paused run can be reviewed while its SDK connection is closing.
+            # The finished task must never overwrite that newer project object.
+            with self.store.lock:
+                if self.store.get(project.id) is project:
+                    project.run.current_requirement = None
+                    project.run.current_supplier = None
+                    project.run.current_document = None
+                    project.run.current_page = None
+                    project.run.pause_requested = False
+                    self.store.save(project)
+
+    async def control(self, project, action):
+        if project.run.status != "running":
+            raise ValueError("Diese Analyse läuft gerade nicht.")
+        if action == "pause":
+            project.run.pause_requested = True
+            self.store.save(project)
+        else:
+            task = self.tasks.get(project.id)
+            if task and not task.done():
+                mark_cancellation(task, "user")
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    # Cancellation before the task's first instruction never reaches its finally.
+                    project.run.status = "cancelled"
+                    project.run.pause_requested = False
+                    self.store.save(project)
+
+    async def shutdown(self):
+        active = [task for task in self.tasks.values() if not task.done()]
+        for task in active:
+            mark_cancellation(task, "shutdown")
+            task.cancel()
+        await asyncio.gather(*active, return_exceptions=True)

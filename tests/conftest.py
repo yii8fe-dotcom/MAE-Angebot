@@ -1,0 +1,40 @@
+import io
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from app.demo import create_demo
+from app.exports import catalog_workbook
+from app.store import ProjectStore
+
+
+@pytest.fixture
+def scan_pdf():
+    pages = []
+    for number in (1, 2):
+        image = Image.new("RGB", (600, 800), "white")
+        draw = ImageDraw.Draw(image)
+        draw.text((40, 40), f"MAE TEST SCAN - Seite {number}", fill="black", font_size=24)
+        draw.text((40, 110), "Die Taktzeit ist 28 Sekunden.", fill="black", font_size=22)
+        pages.append(image)
+    output = io.BytesIO()
+    pages[0].save(output, format="PDF", save_all=True, append_images=pages[1:], resolution=72)
+    for image in pages:
+        image.close()
+    return output.getvalue()
+
+
+@pytest.fixture
+def catalog_bytes():
+    return catalog_workbook(create_demo())
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "open_store", lambda: ProjectStore(tmp_path))
+    monkeypatch.delenv("COPILOT_GITHUB_TOKEN", raising=False)
+    with TestClient(main.app) as http:
+        yield http

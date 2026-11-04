@@ -1,0 +1,429 @@
+"""Supplier-scoped SDK conversations; durable calls, never a cross-session cache claim."""
+
+import asyncio
+import json
+import math
+import time
+from contextlib import suppress
+from uuid import uuid4
+
+from .budgeting import BudgetExceededError
+from .copilot_adapter import friendly_error
+from .diagnostics import job_scope, operation, record, record_failure
+from .evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
+from .prompt_registry import (
+    COMPARE_BATCH,
+    COMPARE_BATCH_RETRY,
+    SYSTEM,
+    SYSTEM_POLICY_VERSION,
+    prompt_version,
+)
+from .retrieval import fingerprint, token_upper_bound
+from .structured_tasks import (
+    ProviderTaskError,
+    provider_failure_reason,
+    retry_delay,
+    sdk_retry_budget_exhausted,
+    transient_error,
+)
+from .work_pool import PauseRequested
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+class SupplierConversation:
+    """One sequential supplier worker. Results survive its ephemeral SDK connection."""
+
+    def __init__(self, runner, supplier_id, documents, identity):
+        self.runner = runner
+        self.supplier_id = supplier_id
+        self.documents = documents
+        self.identity = identity
+        self.session = None
+        self.receipt = None
+        self.history = []
+        self.observed_history_tokens = 0
+        self.observed_output_per_requirement = 0.0
+        self._event_sink = None
+
+    def _prompt(self, requirements, correction, errors, first):
+        task = "comparison_batch_correction" if correction else "comparison_batch"
+        body = {
+            "task": task,
+            "task_version": prompt_version(task),
+            "instruction": COMPARE_BATCH_RETRY if correction else "Evaluate only this packet.",
+            "source_data": {"requirements": requirements},
+            "max_output_tokens": self.runner.budget.output_tokens,
+        }
+        if correction:
+            body["source_data"]["validation_errors"] = errors
+        if first:
+            body["instruction"] = COMPARE_BATCH + ("\n" + COMPARE_BATCH_RETRY if correction else "")
+            body["system_policy_version"] = SYSTEM_POLICY_VERSION
+            body["output_schema"] = ComparisonBatchResponse.model_json_schema()
+            body["source_data"] = {
+                "supplier_id": self.supplier_id,
+                "offer_documents": self.documents,
+                **body["source_data"],
+            }
+        history = [] if first else self.history
+        # A minimum representable answer, not an arbitrary output ceiling. Once
+        # observed, include the provider's total output (including reasoning).
+        minimum = self.runner.budget.count(
+            encoded(
+                {
+                    "results": [
+                        {
+                            "requirement_id": r["id"],
+                            "complete": True,
+                            "status": "not_evidenced",
+                            "rationale": "?",
+                            "evidence": [],
+                            "clarification": "",
+                            "requirement_issue": "",
+                        }
+                        for r in requirements
+                    ]
+                }
+            )
+        )
+        demand = max(minimum, math.ceil(self.observed_output_per_requirement * len(requirements)))
+        while True:
+            prompt = encoded(body)
+            whole = "\n".join(
+                f"{m['role']}:\n{m['content']}"
+                for m in [*history, {"role": "user", "content": prompt}]
+            )
+            tokens = self.runner.budget.check_input(whole)
+            if not first and self.observed_history_tokens:
+                tokens = max(
+                    tokens, self.observed_history_tokens + self.runner.budget.count(prompt)
+                )
+            if tokens > self.runner.budget.input_tokens:
+                raise BudgetExceededError(
+                    "Der gesamte Sessionverlauf überschreitet das Eingabebudget."
+                )
+            available = min(
+                self.runner.budget.output_tokens,
+                self.runner.budget.context_tokens - tokens - self.runner.budget.reserve,
+            )
+            if available < max(1, demand):
+                raise BudgetExceededError("Für das Paket und die Antwort fehlt Sessionkontext.")
+            if body["max_output_tokens"] <= available:
+                return prompt, tokens, available, fingerprint([SYSTEM, history])
+            body["max_output_tokens"] = available
+
+    async def close(self, reason="complete", interrupted=False):
+        session, receipt = self.session, self.receipt
+        self.session = self.receipt = None
+        self.history = []
+        self.observed_history_tokens = 0
+        try:
+            if receipt:
+                self.runner.assert_current()
+                receipt.status = "interrupted" if interrupted else "closed"
+                receipt.close_reason = reason
+                self.runner.save()
+        finally:
+            if session:
+                if interrupted:
+                    with suppress(Exception):
+                        await asyncio.wait_for(session.abort(), 5)
+                with suppress(Exception):
+                    await asyncio.wait_for(session.disconnect(), 5)
+
+    async def _prepare(self, requirements, correction, errors):
+        identifiers = {r["id"] for r in requirements}
+        if (
+            self.receipt
+            and len(set(self.receipt.requirement_ids) | identifiers)
+            > self.runner.project.run.comparison_session_limit
+        ):
+            await self.close("requirement_limit")
+        if self.receipt:
+            try:
+                return self._prompt(requirements, correction, errors, False)
+            except BudgetExceededError:
+                await self.close("context_budget")
+        # Verify the *complete* first prompt before opening an SDK session. A huge
+        # offer must not cause endless empty sessions or a truncated fallback.
+        return self._prompt(requirements, correction, errors, True)
+
+    async def _open(self):
+        from copilot.generated.rpc import PermissionDecisionReject
+
+        def on_event(event):
+            if self._event_sink:
+                self._event_sink(event)
+
+        options = dict(
+            model=self.runner.model,
+            **self.runner.options,
+            available_tools=[],
+            tools=[],
+            mcp_servers={},
+            system_message={"mode": "replace", "content": SYSTEM},
+            on_permission_request=lambda *_: PermissionDecisionReject(
+                feedback="MAE permits no tool execution."
+            ),
+            infinite_sessions={"enabled": False},
+            enable_session_store=False,
+            enable_session_telemetry=False,
+            enable_config_discovery=False,
+            skip_custom_instructions=True,
+            enable_skills=False,
+            enable_file_hooks=False,
+            enable_host_git_operations=False,
+            on_event=on_event,
+        )
+        try:
+            self.session = await self.runner.client.create_session(**options)
+        except Exception as error:
+            error._comparison_provider_error = True
+            raise
+        self.receipt = ComparisonSessionRecord(
+            id=str(uuid4()),
+            supplier_id=self.supplier_id,
+            run_id=self.runner.run_id,
+            fingerprint=self.identity,
+            sdk_session_id=getattr(self.session, "session_id", None),
+            model=self.runner.model,
+            **self.runner.options,
+        )
+        self.runner.assert_current()
+        self.runner.project.analysis.comparison_sessions[self.receipt.id] = self.receipt
+        self.runner.save()
+
+    async def request(self, requirements, *, correction=False, errors=(), on_response=None):
+        """Transport retries are separate from the one content-correction request."""
+        for attempt in range(3):
+            self.runner.check_pause()
+            await self.runner.wait_provider()
+            prompt, tokens, available, history_hash = await self._prepare(
+                requirements, correction, errors
+            )
+            async with self.runner._provider_slots:
+                await self.runner.wait_provider()
+                try:
+                    if not self.session:
+                        await self._open()
+                    return await self._send(
+                        requirements,
+                        prompt,
+                        tokens,
+                        available,
+                        history_hash,
+                        correction,
+                        on_response,
+                    )
+                except (asyncio.CancelledError, PauseRequested):
+                    await self.close("cancelled", interrupted=True)
+                    raise
+                except ProviderTaskError:
+                    await self.close("provider_error", interrupted=True)
+                    raise
+                except Exception as error:
+                    # Only SDK failures carry this marker. Never retry storage,
+                    # stale revisions, local validation or programming errors.
+                    if not getattr(error, "_comparison_provider_error", False):
+                        raise
+                    record_failure(error, failure_origin="provider")
+                    await self.close("provider_error", interrupted=True)
+                    if attempt < 2 and transient_error(error):
+                        delay = retry_delay(error, attempt)
+                        record("retry.scheduled", delay_seconds=delay, retry_attempt=attempt + 1)
+                        self.runner._cooldown_until = max(
+                            self.runner._cooldown_until, time.monotonic() + delay
+                        )
+                        continue
+                    reason = provider_failure_reason(error)
+                    raise ProviderTaskError(
+                        friendly_error(error),
+                        recoverable_for_item=True,
+                        provider_failure_reason=reason,
+                        retry_exhaustion="sdk_reported_exhausted"
+                        if sdk_retry_budget_exhausted(error)
+                        else "application_attempt_limit"
+                        if attempt == 2
+                        else "not_observed",
+                    ) from None
+
+    async def _send(
+        self, requirements, prompt, tokens, available, history_hash, correction, on_response
+    ):
+        kind = "comparison_batch_correction" if correction else "comparison_batch"
+        job = EvidenceJob(
+            id=kind + ":" + str(uuid4()),
+            kind=kind,
+            fingerprint=fingerprint([self.identity, history_hash, prompt]),
+            prompt=prompt,
+            prompt_sha256=fingerprint([SYSTEM, prompt]),
+            model=self.runner.model,
+            **self.runner.options,
+            task_version=prompt_version(kind),
+            system_policy_version=SYSTEM_POLICY_VERSION,
+            output_schema_hash=fingerprint(ComparisonBatchResponse.model_json_schema()),
+            source_fingerprint=self.identity,
+            supplier_id=self.supplier_id,
+            session_id=self.receipt.id,
+            session_call_index=len(self.receipt.job_ids) + 1,
+            history_fingerprint=history_hash,
+            requirement_ids=[r["id"] for r in requirements],
+            is_correction=correction,
+            input_tokens_bound=tokens,
+            input_utf8_bytes=token_upper_bound(SYSTEM + encoded(self.history) + prompt),
+            effective_input_limit=self.runner.budget.input_tokens,
+            effective_output_limit=available,
+            budget_strategy=self.runner.budget.strategy,
+            output_budget_policy=self.runner.budget.output_policy,
+            attempts=1,
+        )
+        self.receipt.requirement_ids = list(
+            dict.fromkeys([*self.receipt.requirement_ids, *job.requirement_ids])
+        )
+        self.receipt.job_ids.append(job.id)
+        self.runner.publish_job(job)
+        started = time.perf_counter()
+        last_input = 0
+        configuration_mismatch = False
+        usage_events = 0
+        with (
+            job_scope(job.id, str(uuid4()), kind=kind, model=self.runner.model),
+            operation(
+                "structured.call",
+                kind=kind,
+                model=self.runner.model,
+                session_id=self.receipt.sdk_session_id or self.receipt.id,
+                timeout_seconds=600,
+                input_bytes=job.input_utf8_bytes,
+                **self.runner.options,
+            ) as call,
+        ):
+
+            def on_event(event):
+                nonlocal last_input, configuration_mismatch, usage_events
+                call.on_sdk_event(event)
+                name = getattr(getattr(event, "type", None), "value", getattr(event, "type", None))
+                if name in {
+                    "session.compaction_start",
+                    "session.compaction_complete",
+                    "session.truncation",
+                }:
+                    job.context_lost = True
+                if name != "assistant.usage":
+                    return
+                data = getattr(event, "data", None)
+                usage_events += 1
+                for key in (
+                    "input_tokens",
+                    "output_tokens",
+                    "reasoning_tokens",
+                    "cache_read_tokens",
+                    "cache_write_tokens",
+                ):
+                    value = getattr(data, key, None)
+                    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                        setattr(job, key, (getattr(job, key) or 0) + int(value))
+                        if key == "input_tokens":
+                            last_input = int(value)
+                job.reported_model = getattr(data, "model", None) or job.reported_model
+                job.reported_reasoning_effort = (
+                    getattr(data, "reasoning_effort", None) or job.reported_reasoning_effort
+                )
+                configuration_mismatch |= bool(
+                    (job.reported_model and job.reported_model != self.runner.model)
+                    or (
+                        job.reported_reasoning_effort
+                        and self.runner.options.get("reasoning_effort")
+                        and job.reported_reasoning_effort != self.runner.options["reasoning_effort"]
+                    )
+                )
+                output, reasoning = (
+                    getattr(data, "output_tokens", None),
+                    getattr(data, "reasoning_tokens", None),
+                )
+                job.response_tokens = (
+                    output - reasoning
+                    if (
+                        usage_events == 1
+                        and type(output) is int
+                        and type(reasoning) is int
+                        and 0 <= reasoning <= output
+                    )
+                    else None
+                )
+                if getattr(data, "finish_reason", None) in {
+                    "length",
+                    "max_tokens",
+                    "max_output_tokens",
+                    "content_filter",
+                }:
+                    job.provider_output_incomplete = True
+
+            self._event_sink = on_event
+            try:
+                record("job.lifecycle", disposition="new", prior_attempts=0)
+                record(
+                    "job.budgets",
+                    effective_input_tokens=job.effective_input_limit,
+                    effective_output_tokens=available,
+                    context_tokens=self.runner.budget.context_tokens,
+                    context_reserve_tokens=self.runner.budget.reserve,
+                )
+                try:
+                    with operation("send_and_wait", timeout_seconds=600):
+                        answer = await asyncio.wait_for(
+                            self.session.send_and_wait(prompt, timeout=600), 600
+                        )
+                except Exception as error:
+                    error._comparison_provider_error = True
+                    raise
+                self.runner.assert_current()
+                content = getattr(getattr(answer, "data", None), "content", None)
+                job.response_text = content if isinstance(content, str) else ""
+                job.output_utf8_bytes = token_upper_bound(job.response_text)
+                job.output_tokens_bound = self.runner.budget.count(job.response_text)
+                job.runtime_seconds = time.perf_counter() - started
+                self.history.extend(
+                    [
+                        {"role": "user", "content": prompt},
+                        {"role": "assistant", "content": job.response_text},
+                    ]
+                )
+                self.observed_history_tokens = (
+                    last_input + (job.output_tokens or 0) if last_input else 0
+                )
+                if job.output_tokens:
+                    self.observed_output_per_requirement = max(
+                        self.observed_output_per_requirement, job.output_tokens / len(requirements)
+                    )
+                if configuration_mismatch:
+                    raise ProviderTaskError(
+                        "Der Provider bestätigt eine andere Modellkonfiguration."
+                    )
+                # Save raw delivery first, then validate/publish rows while the
+                # same diagnostic job is still open. SDK delivery is not completion.
+                self.runner.publish_job(job.model_copy())
+                if on_response:
+                    on_response(job)
+                self.runner.provider_successes += 1
+                return job
+            except BaseException as error:
+                job.status = (
+                    "cancelled"
+                    if isinstance(error, (asyncio.CancelledError, PauseRequested))
+                    else "failed"
+                )
+                job.error = (
+                    "Vergleichsaufruf abgebrochen."
+                    if job.status == "cancelled"
+                    else "Vergleichsaufruf fehlgeschlagen."
+                )
+                job.runtime_seconds = time.perf_counter() - started
+                record("job.error", error=error)
+                self.runner.publish_job(job.model_copy())
+                raise
+            finally:
+                self._event_sink = None

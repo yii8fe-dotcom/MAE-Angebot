@@ -1,0 +1,79 @@
+.project-panel {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 2px 3px #1f304205;
+}
+.project-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 22px;
+}
+.project-icon {
+  height: 43px;
+  width: 43px;
+  border: 1px solid #e7ecf2;
+  background: #f7f9fc;
+  color: #536b87;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+.project-header p {
+  font-size: 12px;
+  margin: 5px 0 0;
+}
+.project-header p span {
+  margin: 0 6px;
+}
+.ready-pill {
+  margin-left: auto;
+  color: #478467;
+  background: #ecf6ef;
+  font-size: 12px;
+  border: 1px solid #dfeee5;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+.document-strip {
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 18px 22px;
+  gap: 23px;
+}
+.document-strip > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  flex: 1;
+}
+.document-strip > div > svg {
+  color: #7baf98;
+  margin-left: 2px;
+}
+.document-strip small {
+  display: block;
+  color: #93a0b0;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.doc-type {
+  color: #74849a;
+  background: #f0f4f9;
+  border: 1px solid #e5eaf1;
+  height: 32px;
+  width: 28px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+.doc-type.excel {
+  color: #318463;
+  background: #eff7f1;
+  border-color: #dfebe3;
+}

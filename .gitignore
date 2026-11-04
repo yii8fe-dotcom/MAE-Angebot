@@ -1,0 +1,25 @@
+node_modules/
+dist/
+.web-build-*/
+.web-previous-*/
+.local/
+output/
+.env
+.env.*
+!.env.example
+*.log
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+
+# Source Excel workbooks stay local.
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+
+# Published exports and the separate oracle of this recorded comparison.
+!saved-runs/adler-2026-09-22/exports/*.xlsx
+!saved-runs/adler-2026-09-22/oracle/*.xlsx

@@ -1,0 +1,40 @@
+# Executed by PyInstaller on Windows with the locked project build environment.
+import os
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
+
+root = Path(SPECPATH).parent
+inputs = Path(os.environ["MAE_PACKAGE_INPUT"])
+data = [
+    (str(root / "web"), "web"),
+    (str(root / "public"), "public"),
+    (str(root / "saved-runs" / "adler-2026-09-22" / "MANIFEST.json"), "saved-runs/adler-2026-09-22"),
+    (str(root / "saved-runs" / "adler-2026-09-22" / "run-archive.zip"), "saved-runs/adler-2026-09-22"),
+    (str(root / "config" / "standard-matrix.json"), "config"),
+    (str(root / "config" / "evaluation-template"), "config/evaluation-template"),
+    (str(inputs / "copilot-runtime"), "copilot-runtime"),
+    (str(inputs / "runtime-manifest.json"), "."),
+    (str(inputs / "licenses"), "licenses"),
+]
+binaries = []
+hidden = collect_submodules("uvicorn")
+for package in ("copilot", "pypdfium2", "pypdfium2_raw"):
+    package_data, package_binaries, package_hidden = collect_all(package)
+    data += package_data
+    binaries += package_binaries
+    hidden += package_hidden
+for name in ("github-copilot-sdk", "fastapi", "pypdfium2"):
+    data += copy_metadata(name, recursive=True)
+
+a = Analysis(
+    [str(root / "desktop_entry.py")], pathex=[str(root)], binaries=binaries,
+    datas=data, hiddenimports=hidden, hookspath=[], runtime_hooks=[],
+    excludes=["pytest", "ruff", "pip", "setuptools"], noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz, a.scripts, [], exclude_binaries=True, name="MAE-Agent", debug=False,
+    strip=False, upx=False, console=False, disable_windowed_traceback=True,
+    icon=str(root / "public" / "mae-agent.ico"),
+)
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="MAE-Agent")

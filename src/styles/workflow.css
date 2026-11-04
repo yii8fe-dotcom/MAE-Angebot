@@ -1,0 +1,217 @@
+.workflow-summary {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: white;
+  padding: 23px 28px;
+  margin-bottom: 24px;
+}
+.workflow-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #8c9bac;
+  font-size: 12px;
+}
+.summary-number {
+  font-size: 30px;
+  font-weight: 600;
+  color: #3f5f71;
+  letter-spacing: -1px;
+}
+.summary-times {
+  font-size: 22px;
+  color: #b4c0cc;
+}
+.workflow-mode {
+  margin-left: auto;
+  font-size: 14px;
+  color: #57866e;
+}
+.workflow-mode small {
+  display: block;
+  color: #98a6b2;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.workflow-list {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  background: white;
+}
+.workflow-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 19px 22px;
+  border-bottom: 1px solid #e9eef4;
+}
+.workflow-row:last-child {
+  border-bottom: 0;
+}
+.workflow-row.current {
+  background: #f2f9f5;
+}
+.step-index {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  background: #f1f4f8;
+  border: 1px solid #e6ecf2;
+  border-radius: 50%;
+  color: #98a7b8;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.step-index.finished {
+  color: #55977b;
+  background: #eaf6ef;
+  border-color: #d9ede2;
+}
+.workflow-title {
+  flex: 1;
+}
+.workflow-title small {
+  display: block;
+  font-size: 11px;
+  color: #97a4b5;
+  margin-bottom: 6px;
+}
+.workflow-title strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: #597184;
+}
+.workflow-suppliers {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.workflow-suppliers button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  padding: 0;
+}
+.workflow-suppliers .supplier-logo {
+  width: 22px;
+  height: 24px;
+  line-height: 24px;
+  font-size: 11px;
+  margin: 0;
+}
+.workflow-suppliers .status-badge {
+  font-size: 10px;
+  padding: 5px;
+}
+.workflow-suppliers .status-badge svg {
+  width: 12px;
+}
+.step-count {
+  color: #a2afbb;
+  font-size: 12px;
+}
+.connection-panel {
+  max-width: 840px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: white;
+}
+.connection-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 25px;
+  border-bottom: 1px solid var(--border);
+}
+.connection-heading p {
+  font-size: 12px;
+  margin: 7px 0 0;
+}
+.connection-icon {
+  width: 50px;
+  height: 50px;
+  border: 1px solid #e1e7ed;
+  border-radius: 10px;
+  background: #f4f7fa;
+  color: #64817e;
+  display: grid;
+  place-items: center;
+}
+.ready-pill.disconnected {
+  background: #f3f5f8;
+  color: #8998aa;
+  border-color: #e3e8ef;
+}
+.connection-body {
+  padding: 5px 28px 28px;
+}
+.connection-body > select {
+  width: 100%;
+}
+.model-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 0 20px;
+}
+.model-options select {
+  width: 100%;
+}
+.model-options select:disabled {
+  background: #f4f7fa;
+}
+.connection-status {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 13px;
+  color: #7d8e9f;
+  margin: 23px 0 18px;
+}
+.connection-dot {
+  width: 7px;
+  height: 7px;
+  background: #acb8c5;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.connection-dot.online {
+  background: #65a185;
+}
+.setup-steps {
+  border-top: 1px solid #e7edf3;
+  margin-top: 26px;
+  padding-top: 7px;
+  margin-bottom: 26px;
+}
+.setup-steps h3 {
+  color: #526b80;
+  font-size: 15px;
+  font-weight: 600;
+}
+.setup-steps p,
+.setup-steps li {
+  font-size: 13px;
+  color: #7d8fa0;
+  line-height: 1.8;
+}
+.setup-steps ol {
+  padding-left: 20px;
+}
+.setup-steps li {
+  padding-left: 5px;
+  margin: 10px 0;
+}
+.setup-steps code {
+  font-size: 12px;
+  background: #f0f4f7;
+  color: #5b7186;
+  border-radius: 3px;
+  padding: 2px 4px;
+  overflow-wrap: anywhere;
+}
