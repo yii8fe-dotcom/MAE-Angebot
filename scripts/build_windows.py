@@ -242,11 +242,14 @@ def build(output: Path, *, skip_frontend=False):
     shutil.copytree(package, output / "MAE-Agent")
     shutil.copy2(installer, output / installer.name)
     shutil.copy2(ROOT / "packaging/LIESMICH.txt", output / "LIESMICH.txt")
-    shutil.copy2(ROOT / "docs/provider-probe.md", output / "PROVIDER-DIAGNOSE.md")
-    shutil.copy2(ROOT / "docs/job-diagnosis.md", output / "JOB-DIAGNOSE.md")
-    shutil.copy2(
-        ROOT / "docs/validation-recovery-execution-pc.md", output / "DIAGNOSE-NAECHSTER-TEST.md"
-    )
+    for source, target in (
+        ("docs/provider-probe.md", "PROVIDER-DIAGNOSE.md"),
+        ("docs/job-diagnosis.md", "JOB-DIAGNOSE.md"),
+        ("docs/validation-recovery-execution-pc.md", "DIAGNOSE-NAECHSTER-TEST.md"),
+    ):
+        source_path = ROOT / source
+        if source_path.is_file():
+            shutil.copy2(source_path, output / target)
     shutil.make_archive(
         str(output / "MAE-Agent-Portable"), "zip", root_dir=output, base_dir="MAE-Agent"
     )
