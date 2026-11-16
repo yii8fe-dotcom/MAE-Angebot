@@ -85,6 +85,18 @@ Upgradetests: [Windows-Updates](docs/windows-updates.md).
 uv run --group build python scripts/test_windows_package.py dist/MAE-Agent-Windows/MAE-Agent/MAE-Agent.exe --report dist/MAE-Agent-Windows/package-tests.json
 ```
 
+### Windows-Paket als GitHub Release veröffentlichen
+
+Der Workflow unter `.github/workflows/windows-release.yml` baut das Paket auf
+einem frischen Windows-x64-Runner, prüft die EXE und veröffentlicht Installer,
+portable ZIP, Prüfsummen und Prüfbericht. Für eine Veröffentlichung einen Tag
+pushen:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## Start aus dem Quellcode unter Windows
 
 Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.js und npm werden weder für die Installation und den Betrieb noch für den Neuaufbau der Oberfläche benötigt.** Die fertige Browseroberfläche wird im Ordner `web` mitgeliefert. Python-Abhängigkeiten stehen in `uv.lock`, Browserbibliotheken und native Buildwerkzeuge in `config/frontend-build.lock.json`.

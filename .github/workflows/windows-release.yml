@@ -1,0 +1,70 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: 'latest'
+          enable-cache: true
+
+      - name: Build Windows package
+        shell: pwsh
+        run: .\build-windows.ps1 -Output dist\MAE-Agent-Windows
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $output = 'dist\MAE-Agent-Windows'
+          Get-FileHash `
+            "$output\MAE-Agent-Setup.exe", `
+            "$output\MAE-Agent-Portable.zip" `
+            -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $($_.Path | Split-Path -Leaf)" } |
+            Set-Content "$output\SHA256SUMS.txt"
+
+      - name: Test packaged executable
+        shell: pwsh
+        run: >-
+          uv run --group build python scripts/test_windows_package.py
+          dist/MAE-Agent-Windows/MAE-Agent/MAE-Agent.exe
+          --report dist/MAE-Agent-Windows/package-tests.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { "manual-${{ github.run_number }}" }
+          $title = if ('${{ github.ref_type }}' -eq 'tag') { "MAE Agent $tag" } else { "MAE Agent build ${{ github.run_number }}" }
+          $notes = @"
+          ## Downloads
+
+          - **MAE-Agent-Setup.exe**: recommended installation for Windows x64.
+          - **MAE-Agent-Portable.zip**: extract the complete ZIP before starting `MAE-Agent.exe`.
+          - **SHA256SUMS.txt**: SHA-256 checksums for both packages.
+
+          The package is unsigned. A GitHub Copilot connection must be configured separately on each target computer.
+          "@
+          gh release create $tag `
+            'dist\MAE-Agent-Windows\MAE-Agent-Setup.exe' `
+            'dist\MAE-Agent-Windows\MAE-Agent-Portable.zip' `
+            'dist\MAE-Agent-Windows\SHA256SUMS.txt' `
+            'dist\MAE-Agent-Windows\build-receipt.json' `
+            'dist\MAE-Agent-Windows\package-tests.json' `
+            --title $title --notes $notes --repo '${{ github.repository }}'
