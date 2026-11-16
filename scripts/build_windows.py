@@ -183,11 +183,14 @@ def build(output: Path, *, skip_frontend=False):
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     package = work / "dist/MAE-Agent"
     shutil.copy2(ROOT / "packaging/LIESMICH.txt", package / "LIESMICH.txt")
-    shutil.copy2(ROOT / "docs/provider-probe.md", package / "PROVIDER-DIAGNOSE.md")
-    shutil.copy2(ROOT / "docs/job-diagnosis.md", package / "JOB-DIAGNOSE.md")
-    shutil.copy2(
-        ROOT / "docs/validation-recovery-execution-pc.md", package / "DIAGNOSE-NAECHSTER-TEST.md"
-    )
+    for source, target in (
+        ("docs/provider-probe.md", "PROVIDER-DIAGNOSE.md"),
+        ("docs/job-diagnosis.md", "JOB-DIAGNOSE.md"),
+        ("docs/validation-recovery-execution-pc.md", "DIAGNOSE-NAECHSTER-TEST.md"),
+    ):
+        source_path = ROOT / source
+        if source_path.is_file():
+            shutil.copy2(source_path, package / target)
     result = work / "self-test.json"
     clean_env = os.environ.copy()
     for key in tuple(clean_env):
