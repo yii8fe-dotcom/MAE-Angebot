@@ -53,3 +53,59 @@ def test_credit_estimate_uses_declared_batch_and_context_without_inventing_price
     result = add_credit_estimates(receipt, catalogue)
     assert result["models"][0]["estimated_uncached_ai_credits"] == 0.03
     assert result["models"][1]["estimated_uncached_ai_credits"] is None
+
+
+def test_evaluation_scores_batched_cases_and_continues_after_model_failure(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from scripts import evaluate_mapping as evaluation
+
+    calls = []
+
+    class Model:
+        async def start(self):
+            pass
+
+        async def stop(self):
+            pass
+
+        async def run_structured_task(self, kind, payload, schema, model):
+            calls.append((model, len(payload["requirements"])))
+            if model == "unavailable":
+                raise ValueError("401 unauthorized")
+            return {
+                "complete": True,
+                "rows": [
+                    {"id": item["id"], "matches": [], "unmapped_reason": "Unrelated."}
+                    for item in payload["requirements"]
+                ],
+            }
+
+    async def models(_):
+        return {name: SimpleNamespace(id=name, name=name) for name in ("unavailable", "available")}
+
+    monkeypatch.setattr(evaluation.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(evaluation, "new_client", Model)
+    monkeypatch.setattr(evaluation, "available_models", models)
+    args = SimpleNamespace(
+        models=["unavailable", "available"],
+        env_file=None,
+        list_models=False,
+        context="default",
+        effort=None,
+        input_price=None,
+        output_price=None,
+        currency=None,
+    )
+    fixtures = {
+        "cases": [{"id": str(i), "text": "Example", "expected": []} for i in range(16)],
+        "criteria": [{"id": "c", "title": "Other"}],
+    }
+    receipt = asyncio.run(evaluation.live_evaluation(args, fixtures))
+    assert "connection_error" not in receipt
+    failed, passed = receipt["models"]
+    assert failed["valid_run_fraction"] == 0 and len(failed["validation_errors"]) == 16
+    assert passed["exact_set_match"] == passed["valid_run_fraction"] == 1
+    assert sorted(size for model, size in calls if model == "available") == [1, 15]
+    assert len(passed["case_runs"]) == 16 and len(passed["job_usage"]) == 2

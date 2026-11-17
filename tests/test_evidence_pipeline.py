@@ -162,11 +162,22 @@ class FakeModel:
             candidates = [c for c in payload["criteria"] if "Takt" in c["title"]]
             return {
                 "complete": True,
-                "matches": [
-                    {"criterion_id": c["id"], "rationale": "Fachlich passende Taktzeitanforderung."}
-                    for c in candidates
+                "rows": [
+                    {
+                        "id": r["id"],
+                        "matches": [
+                            {
+                                "criterion_id": c["id"],
+                                "rationale": "Fachlich passende Taktzeitanforderung.",
+                            }
+                            for c in candidates
+                        ],
+                        "unmapped_reason": ""
+                        if candidates
+                        else "Keine fachlich passende Definition.",
+                    }
+                    for r in payload["requirements"]
                 ],
-                "unmapped_reason": "" if candidates else "Keine fachlich passende Definition.",
             }
         if kind == "claim_routing":
             return {

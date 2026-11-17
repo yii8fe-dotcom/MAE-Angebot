@@ -29,7 +29,7 @@ from .diagnostics import (
     record,
     record_failure,
 )
-from .evidence_models import EvidenceJob
+from .evidence_models import CitationRepairPlan, EvidenceJob
 from .processing_issues import issue_key, note_issue, resolve_issue
 from .prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
 from .response_validation import json_content, validation_feedback
@@ -605,8 +605,20 @@ class StructuredTaskRunner:
             provider_progress=lambda: self.provider_successes,
         )
 
-    async def collect(self, items, operation, *, phase, key, target=lambda item: {}):
+    async def collect(
+        self,
+        items,
+        operation,
+        *,
+        phase,
+        key,
+        target=lambda item: {},
+        limit=None,
+        members=lambda item: (item,),
+    ):
         """Consume valid independent units; record rejected units without inventing results."""
+        from .pdf_assets import PageRenderError
+
         items = list(items)
 
         def recoverable(error):
@@ -624,30 +636,34 @@ class StructuredTaskRunner:
                     # A later quota/auth/storage failure may prevent the pool from
                     # returning. Publish this completed failure before continuing.
                     self.assert_current()
-                    note_issue(
-                        self.project,
-                        phase,
-                        str(key(item)),
-                        error=error,
-                        reason="Das vollständige Arbeitspaket passt nicht ins Eingabebudget."
-                        if isinstance(error, BudgetExceededError)
-                        else None,
-                        **target(item),
-                    )
+                    for member in members(item):
+                        note_issue(
+                            self.project,
+                            phase,
+                            str(key(member)),
+                            error=error,
+                            reason=str(error)
+                            if isinstance(error, PageRenderError)
+                            else "Das vollständige Arbeitspaket passt nicht ins Eingabebudget."
+                            if isinstance(error, BudgetExceededError)
+                            else None,
+                            **target(member),
+                        )
                     self.save()
                 raise
             self.assert_current()
-            unit = str(key(item))
-            prior = self.project.analysis.processing_issues.get(issue_key(phase, unit))
-            if prior and prior.status != "resolved":
-                resolve_issue(self.project, phase, unit)
-                self.save()
+            for member in members(item):
+                unit = str(key(member))
+                prior = self.project.analysis.processing_issues.get(issue_key(phase, unit))
+                if prior and prior.status != "resolved":
+                    resolve_issue(self.project, phase, unit)
+                    self.save()
             return value
 
         outcome = await bounded_map(
             items,
             execute,
-            limit=self.project.run.text_concurrency,
+            limit=self.project.run.text_concurrency if limit is None else limit,
             paused=lambda: self.project.run.pause_requested,
             recoverable=recoverable,
             provider_progress=lambda: self.provider_successes,
@@ -749,7 +765,52 @@ class StructuredTaskRunner:
                 "Ein überholter Auftrag darf den geänderten Projektstand nicht überschreiben."
             )
 
-    async def run(self, kind, instruction, payload, response_model, validator=None):
+    async def correct_rows(self, kind, instruction, payload, field, pending, model, valid):
+        """Reuse accepted correction rows on resume and issue at most one fresh correction."""
+        cached = {
+            j.id
+            for j in self.project.analysis.jobs.values()
+            if j.kind == kind and j.status == "completed"
+        }
+        accepted = []
+        while pending:
+
+            def check(response, requested=pending):
+                response.retain(requested, valid)
+                if not response.rows:
+                    raise ValueError("Keine der angeforderten Zeilen wurde gültig beantwortet.")
+
+            try:
+                response, job = await self.run(
+                    kind,
+                    instruction,
+                    {**payload, field: list(pending.values())},
+                    model,
+                    check,
+                    correct=False,
+                )
+            except ValueError as error:
+                if not (
+                    isinstance(error, BudgetExceededError)
+                    or getattr(error, "recoverable_for_item", False)
+                ):
+                    raise
+                self.allow_retry_on_resume(error)
+                return accepted, error
+            accepted.extend((row, job) for row in response.rows)
+            answered = {r.id for r in response.rows}
+            pending = {k: v for k, v in pending.items() if k not in answered}
+            if pending and job not in cached:
+                error = _response_failure(
+                    TaskValidationError("Zeilen blieben ungültig."), "source_validation"
+                )
+                error._response_job_id = job
+                return accepted, error
+        return accepted, None
+
+    async def run(
+        self, kind, instruction, payload, response_model, validator=None, *, correct=True
+    ):
         # Serialize before yielding: the provider cannot mutate shared planning inputs.
         payload = json.loads(json.dumps(payload, ensure_ascii=False))
         prompt = make_prompt(kind, instruction, payload, response_model, self.budget)
@@ -772,7 +833,7 @@ class StructuredTaskRunner:
                     "job.acquired", queue_kind="job_lock", wait_seconds=time.monotonic() - queued
                 )
                 prior = self.project.analysis.jobs.get(kind + ":" + key)
-                correction = "_validation_retry" in payload
+                correction = "_validation_retry" in payload or not correct
                 if not (
                     not correction
                     and prior
@@ -877,8 +938,8 @@ class StructuredTaskRunner:
                     raise IncompleteTaskError(
                         "Ein unvollständiger gespeicherter Auftrag darf nicht wiederverwendet werden."
                     )
-                if validator:
-                    validator(result)
+                if validator and isinstance(validator(result), CitationRepairPlan):
+                    raise ValueError("Gespeicherte Einträge enthalten ungültige Quellenbelege.")
             except BaseException as error:
                 rejected = error
                 if isinstance(error, ValueError) and not isinstance(
@@ -1137,7 +1198,9 @@ class StructuredTaskRunner:
                 )
             if validator:
                 try:
-                    validator(result)
+                    repair = validator(result)
+                    if isinstance(repair, CitationRepairPlan):
+                        job.citation_repair = repair
                 except (IncompleteTaskError, StaleTaskError, ProviderTaskError):
                     raise
                 except ValueError as error:

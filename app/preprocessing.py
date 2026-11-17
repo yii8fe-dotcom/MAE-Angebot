@@ -7,12 +7,13 @@ from .extractor_adapter import (
     stored_extraction_current,
 )
 from .models import Section
-from .pdf_assets import PageRenderError
-from .processing_issues import issue_key, note_issue, resolve_issue
+from .processing_issues import note_issue, resolve_issue
 from .retrieval import fingerprint
 from .structured_tasks import StructuredTaskRunner
 from .vision_reader import read_page, read_word_image, word_image_fingerprint
+from .work_pool import PauseRequested
 
+VISION_CONCURRENCY = 4
 VISION_WARNING = (
     "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei qualifiziert; "
     "unsichere Angaben am Original prüfen."
@@ -26,6 +27,7 @@ def _page_order(section):
 async def prepare_word_images(project, document, client, guard):
     model = project.run.reader_model or project.run.model
     options = session_options(project.run, reader=True)
+    pending = []
     for image in document.images:
         unit = f"{document.id}:{image.id}"
         if image.status == "unsupported":
@@ -52,46 +54,50 @@ async def prepare_word_images(project, document, client, guard):
             and image.metadata.get("output_sha256") == fingerprint(saved)
         ):
             continue
+        image.status = "pending"
+        pending.append((image, identity))
+
+    async def read_and_save(entry):
+        item, identity = entry
+        try:
+            reading, metadata = await read_word_image(
+                client, document, item, model, guard.store.directory, **options
+            )
+        except (ValueError, TimeoutError) as error:
+            item.metadata = {
+                "model": model,
+                **options,
+                "attempts": getattr(error, "reading_attempts", []),
+            }
+            guard.save()
+            raise
+        _save_word_reading(
+            project,
+            document,
+            item,
+            reading,
+            metadata,
+            model,
+            options,
+            identity,
+            guard,
+        )
+        guard.provider_successes += 1
+
+    if pending:
         document.read_complete = False
         guard.save()
-        guard.check_pause()
-
-        async def read_and_save(item):
-            try:
-                reading, metadata = await read_word_image(
-                    client, document, item, model, guard.store.directory, **options
-                )
-            except (ValueError, TimeoutError) as error:
-                item.metadata = {
-                    "model": model,
-                    **options,
-                    "attempts": getattr(error, "reading_attempts", []),
-                }
-                guard.save()
-                raise
-            _save_word_reading(
-                project,
-                document,
-                item,
-                reading,
-                metadata,
-                model,
-                options,
-                word_image_fingerprint(document, item, model, options),
-                guard,
-            )
-
         await guard.collect(
-            [image],
+            pending,
             read_and_save,
             phase="document_reading",
-            key=lambda item: f"{document.id}:{item.id}",
+            limit=VISION_CONCURRENCY,
+            key=lambda entry: f"{document.id}:{entry[0].id}",
             target=lambda item: {"document_id": document.id},
         )
     document.read_complete = not document.unprocessed_objects and all(
         i.status == "completed" for i in document.images
     )
-    guard.save()
     if document.unprocessed_objects:
         note_issue(
             project,
@@ -159,6 +165,39 @@ def _save_word_reading(
     guard.save()
 
 
+async def _read_pdf_pages(project, document, client, guard):
+    done = {s.id for s in document.sections}
+    pending = [n for n in range(1, document.page_count + 1) if f"p{n}" not in done]
+    model = project.run.reader_model or project.run.model
+    options = session_options(project.run, reader=True)
+
+    async def read_and_save_page(page):
+        project.run.current_page = page
+        guard.save()
+        section, warnings = await read_page(
+            client, document, page, model, guard.store.directory, **options
+        )
+        guard.assert_current()
+        # Pages read on a later start keep their original document position.
+        document.sections = sorted([*document.sections, section], key=_page_order)
+        prefix = f"Seite {page}: "
+        document.warnings = [w for w in document.warnings if not w.startswith(prefix)] + [
+            prefix + w for w in warnings
+        ]
+        document.reader_model = model
+        guard.save()
+        guard.provider_successes += 1
+
+    await guard.collect(
+        pending,
+        read_and_save_page,
+        phase="document_reading",
+        limit=VISION_CONCURRENCY,
+        key=lambda page: f"{document.id}:p{page}",
+        target=lambda page: {"document_id": document.id},
+    )
+
+
 async def prepare_documents(project, client, store):
     guard = StructuredTaskRunner(project, client, store)
     project.run.stage = "reading"
@@ -173,8 +212,6 @@ async def prepare_documents(project, client, store):
         # The importer version identifies Word documents even when a long file name
         # was shortened before the ".docx" suffix was kept (older uploads).
         if document.importer_version or document.name.lower().endswith(".docx"):
-            from .work_pool import PauseRequested
-
             try:
                 await prepare_word_images(project, document, client, guard)
             except PauseRequested:
@@ -213,55 +250,12 @@ async def prepare_documents(project, client, store):
         if document.page_count < 1:
             # Not a page document: an empty page range must never count as complete capture.
             continue
-        done = {s.id for s in document.sections}
-        render_failures = {}
-        for number in range(1, document.page_count + 1):
-            if f"p{number}" in done:
-                continue
-            if project.run.pause_requested:
-                project.run.status = "paused"
-                return False
-            project.run.current_page = number
-            store.save(project)
-
-            async def read_and_save_page(page, document=document, render_failures=render_failures):
-                try:
-                    section, warnings = await read_page(
-                        client,
-                        document,
-                        page,
-                        project.run.reader_model or project.run.model,
-                        store.directory,
-                        **session_options(project.run, reader=True),
-                    )
-                except PageRenderError as error:
-                    render_failures[page] = str(error)
-                    raise
-                guard.assert_current()
-                # Pages read on a later start keep their original document position.
-                document.sections = sorted([*document.sections, section], key=_page_order)
-                prefix = f"Seite {page}: "
-                document.warnings = [w for w in document.warnings if not w.startswith(prefix)] + [
-                    prefix + w for w in warnings
-                ]
-                document.reader_model = project.run.reader_model or project.run.model
-                guard.save()
-
-            await guard.collect(
-                [number],
-                read_and_save_page,
-                phase="document_reading",
-                key=lambda page, document=document: f"{document.id}:p{page}",
-                target=lambda page, document=document: {"document_id": document.id},
-            )
-            if number in render_failures:
-                # The page stays an open point with its own code-owned reason.
-                issue = project.analysis.processing_issues.get(
-                    issue_key("document_reading", f"{document.id}:p{number}")
-                )
-                if issue:
-                    issue.reason = render_failures[number]
-                    guard.save()
+        try:
+            await _read_pdf_pages(project, document, client, guard)
+        except PauseRequested:
+            project.run.status = "paused"
+            guard.save()
+            return False
         document.read_complete = {s.id for s in document.sections} >= {
             f"p{n}" for n in range(1, document.page_count + 1)
         }

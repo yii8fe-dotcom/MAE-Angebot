@@ -22,7 +22,7 @@ PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_TOKEN_NEVER_EXPORT"
 
 
 def fixture_job(kind="mapping", model=CriteriaMappingResponse):
-    data = {"requirement": {"text": PRIVATE}, "criteria": [{"id": "allowed"}]}
+    data = {"requirements": [{"id": "r", "text": PRIVATE}], "criteria": [{"id": "allowed"}]}
     prompt = make_prompt(
         kind, "Check original packet.", data, model, TaskBudget(32000, 16000, 4096)
     )
@@ -326,7 +326,7 @@ def test_offline_validation_preserves_safe_details_and_original_database(
     text = json.dumps(
         {
             "complete": True,
-            "matches": [{"criterion_id": "allowed", "rationale": 2}],
+            "rows": "not an array",
             PRIVATE: PRIVATE,
         }
     )
@@ -393,7 +393,12 @@ def install_client(monkeypatch, response, calls, *, busy=False):
             json.dumps(
                 {
                     "complete": True,
-                    "matches": [{"criterion_id": "allowed", "rationale": "Checked."}],
+                    "rows": [
+                        {
+                            "id": "r",
+                            "matches": [{"criterion_id": "allowed", "rationale": "Checked."}],
+                        }
+                    ],
                 }
             ),
             "completed",
@@ -402,7 +407,12 @@ def install_client(monkeypatch, response, calls, *, busy=False):
             json.dumps(
                 {
                     "complete": True,
-                    "matches": [{"criterion_id": "foreign", "rationale": "Checked."}],
+                    "rows": [
+                        {
+                            "id": "r",
+                            "matches": [{"criterion_id": "foreign", "rationale": "Checked."}],
+                        }
+                    ],
                 }
             ),
             "validation_failed",

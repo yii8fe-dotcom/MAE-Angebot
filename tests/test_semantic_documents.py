@@ -55,11 +55,12 @@ def p(text, props=""):
     return f"<w:p>{props}<w:r><w:t xml:space='preserve'>{text}</w:t></w:r></w:p>"
 
 
-def image_word():
+def image_word(count=1):
     binary = io.BytesIO()
     Image.new("RGB", (20, 20), "white").save(binary, format="PNG")
     return word(
-        p("Bildbezug") + '<w:p><w:r><w:drawing><a:blip r:embed="img"/></w:drawing></w:r></w:p>',
+        p("Bildbezug")
+        + '<w:p><w:r><w:drawing><a:blip r:embed="img"/></w:drawing></w:r></w:p>' * count,
         {
             "word/media/picture.png": binary.getvalue(),
             "word/_rels/document.xml.rels": '<Relationships><Relationship Id="img" Target="media/picture.png"/></Relationships>',
@@ -171,6 +172,54 @@ def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path,
     asyncio.run(prepare_documents(project, object(), store))
     assert len(calls) == 2
     assert len([s for s in document.sections if s.kind == "visual_description"]) == 1
+
+
+def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_path, monkeypatch):
+    from app.vision_reader import WordImageReading
+
+    async def scenario():
+        project = project_fixture()
+        document = read_document("Bilder.docx", image_word(6), "reference")
+        project.documents = [document]
+        project.run.text_concurrency = 1
+        store = ProjectStore(tmp_path)
+        calls, release = [], asyncio.Event()
+        ids = [image.id for image in document.images]
+
+        async def read(client, doc, image, *_args, **_kwargs):
+            calls.append(image.id)
+            if len(calls) == 4:
+                project.run.pause_requested = True
+                release.set()
+            await asyncio.wait_for(release.wait(), 2)
+            return WordImageReading(
+                complete=True,
+                transcription=image.id,
+                description="Bild",
+                uncertainties=[],
+                is_blank=False,
+            ), {}
+
+        monkeypatch.setattr("app.preprocessing.read_word_image", read)
+        assert not await prepare_documents(project, None, store)
+        assert calls == ids[:4]
+        assert not document.read_complete
+        assert [i.status for i in document.images] == ["completed"] * 4 + ["pending"] * 2
+        store = ProjectStore(tmp_path)
+        project = store.get(project.id)
+        project.run.pause_requested = False
+        assert await prepare_documents(project, None, store)
+        assert calls == ids
+        document = project.documents[0]
+        assert document.read_complete
+        assert [s.text for s in document.sections if s.kind == "image"] == ids
+        images = [s for s in document.sections if s.kind in {"image", "visual_description"}]
+        assert all(
+            description.parent_id == image.id
+            for image, description in zip(images[::2], images[1::2], strict=True)
+        )
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize(
@@ -370,7 +419,13 @@ class SemanticModel:
         if kind == "mapping":
             return {
                 "complete": True,
-                "matches": [{"criterion_id": "c-montage", "rationale": "Montage"}],
+                "rows": [
+                    {
+                        "id": r["id"],
+                        "matches": [{"criterion_id": "c-montage", "rationale": "Montage"}],
+                    }
+                    for r in payload["requirements"]
+                ],
             }
         if kind == "requirement_conditions":
             return {"complete": True, "segments": [payload["requirement"]["text"]]}
@@ -606,18 +661,29 @@ def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_stat
         class Model:
             async def run_structured_task(self, task, payload, *_):
                 observed.append(payload)
-                return answer(context if len(observed) == 1 else primary)
+                if task == "citation_correction":
+                    return {
+                        "complete": True,
+                        "rows": [
+                            {
+                                "id": payload["items"][0]["id"],
+                                "evidence": answer(primary)[field][0]["evidence"],
+                            }
+                        ],
+                    }
+                return answer(context)
 
         runner = StructuredTaskRunner(project, Model(), ProjectStore(tmp_path))
         values = await bundle_source_task(
             runner, bundle, kind, EXTRACT if kind == "reference" else CLAIMS, response_model
         )
         assert len(observed) == 2
-        assert observed[1]["_validation_retry"]["errors"][0]["rule"] == "primary_source_anchor"
+        assert "primary_fragment_ids" in observed[1]["items"][0]["reasons"][0]
         assert observed[0]["source_fragments"] == observed[1]["source_fragments"]
         assert any(f["text"] == context.text for f in observed[1]["source_fragments"])
         accepted = getattr(values[0][1], field)
-        assert len(accepted) == 1 and accepted[0].evidence[0].quote == "Montage"
+        assert len(accepted) == 1
+        assert {e.quote for e in accepted[0].evidence} == {context.text, primary.text}
         # The same original is valid in its OWN primary extraction task.
         _validate_source_response(response_model.model_validate(answer(context)), units, [context])
 

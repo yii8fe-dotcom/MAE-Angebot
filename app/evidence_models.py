@@ -1,8 +1,9 @@
 """Versioned evidence checkpoints; independent of the project models to avoid cycles."""
 
+from collections import Counter
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, OnErrorOmit, field_validator
 
 from .response_validation import RequiredText
 
@@ -76,10 +77,46 @@ class CriterionMatch(StrictEvidenceModel):
     rationale: RequiredText
 
 
-class CriteriaMappingResponse(StrictEvidenceModel):
-    complete: bool
+class MappingRow(StrictEvidenceModel):
+    id: str
     matches: list[CriterionMatch]
     unmapped_reason: str = ""
+
+
+class RowResponse(StrictEvidenceModel):
+    complete: bool
+
+    @field_validator("rows", mode="before", check_fields=False)
+    @classmethod
+    def unique_rows(cls, rows):
+        if not isinstance(rows, list):
+            return rows
+        rows = [r.model_dump() if isinstance(r, BaseModel) else r for r in rows]
+        identified = [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)]
+        counts = Counter(r["id"] for r in identified)
+        return [r for r in identified if counts[r["id"]] == 1]
+
+    def retain(self, requested, valid):
+        self.rows = [row for row in self.rows if row.id in requested and valid(row)]
+
+
+class CriteriaMappingResponse(RowResponse):
+    rows: list[OnErrorOmit[MappingRow]]
+
+
+class CitationRow(StrictEvidenceModel):
+    id: str
+    evidence: list[SourceCitation]
+
+
+class CitationCorrectionResponse(RowResponse):
+    rows: list[OnErrorOmit[CitationRow]]
+
+
+class CitationRepairPlan(StrictEvidenceModel):
+    # Original positions retain catalogue order when accepted and repaired items are merged.
+    drafts: dict[int, dict[str, Any]]
+    reasons: dict[int, list[str]]
 
 
 class MappingRecord(StrictEvidenceModel):
@@ -204,6 +241,7 @@ class ComparisonResolution(PacketAssessment):
 
 
 class EvidenceJob(StrictEvidenceModel):
+    citation_repair: CitationRepairPlan | None = None
     correction_job_id: str | None = None
     id: str
     kind: str

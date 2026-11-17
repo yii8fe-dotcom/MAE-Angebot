@@ -248,7 +248,7 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
 
     async def pause_after_page(*args, **kwargs):
         result = await read_page(*args, **kwargs)
-        if len(fake.calls) == 1:
+        if args[1].id == reference.id and args[2] == 1:
             project.run.pause_requested = True
         return result
 
@@ -281,8 +281,8 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
         engine = Engine(ProjectStore(tmp_path))
         engine.start(project, StartRequest(mode="copilot", model="test-vision", consent=True))
         await engine.tasks[project.id]
-        assert project.run.status == "paused" and len(fake.calls) == 1
-        assert not project.results and len(reference.sections) == 1
+        assert project.run.status == "paused" and len(fake.calls) == 2
+        assert not project.results and len(reference.sections) == 2
         engine.start(project, StartRequest(mode="copilot", model="test-vision", consent=True))
         await engine.tasks[project.id]
 
@@ -322,3 +322,55 @@ def test_provider_vision_value_error_is_sanitized(scan_pdf, tmp_path):
         asyncio.run(read_page(BrokenClient(), document, 1, "test", tmp_path))
     assert "secret_token" not in str(error.value)
     assert not document.read_complete and not document.sections
+
+
+def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypatch):
+    from test_evidence_pipeline import fixture_project
+
+    from app.models import Section
+    from app.pdf_assets import PageRenderError
+    from app.preprocessing import prepare_documents
+    from app.processing_issues import open_issues
+
+    async def scenario():
+        project, store = fixture_project(), ProjectStore(tmp_path)
+        document = project.documents[0]
+        project.documents = [document]
+        document.reader = "copilot_vision"
+        document.read_complete = False
+        document.sections = []
+        document.page_count = 8
+        project.run.text_concurrency = 1
+        active = peak = 0
+        calls, release = [], asyncio.Event()
+
+        async def read(client, doc, page, *_args, **_kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(active, peak)
+            calls.append(page)
+            if active == 4:
+                release.set()
+            await asyncio.wait_for(release.wait(), 2)
+            if page == 1:
+                await asyncio.sleep(0.02)
+            active -= 1
+            if page == 2 and calls.count(2) == 1:
+                raise PageRenderError("Seite 2 überschreitet das Bildlimit.")
+            return Section(id=f"p{page}", label=str(page), text="Text", page_number=page), []
+
+        monkeypatch.setattr("app.preprocessing.read_page", read)
+        assert await prepare_documents(project, None, store)
+        assert peak == 4 and sorted(calls) == list(range(1, 9))
+        assert [s.page_number for s in document.sections] == [1, 3, 4, 5, 6, 7, 8]
+        [issue] = open_issues(project)
+        assert issue.unit_key == f"{document.id}:p2" and "Bildlimit" in issue.reason
+        assert not document.read_complete
+        store = ProjectStore(tmp_path)
+        project = store.get(project.id)
+        assert await prepare_documents(project, None, store)
+        assert calls[8:] == [2] and not open_issues(project)
+        assert project.documents[0].read_complete
+        assert [s.page_number for s in project.documents[0].sections] == list(range(1, 9))
+
+    asyncio.run(scenario())
