@@ -66,13 +66,35 @@ def test_weighted_scores_and_linear_malus_rank_technical_scores_without_costs():
     assert [r.rank for r in result.rows] == [1, 2, 3]
 
 
-@pytest.mark.parametrize("points", [(8,), (0,), (0, 0), (10, 10)])
+@pytest.mark.parametrize("points", [(10,), (10, 10)])
 def test_one_equal_and_zero_scores_have_no_division_or_arbitrary_malus(points):
     matrix = configuration()
     suppliers = populate(matrix, points)
     result = calculate_decision(matrix, suppliers, [], [])
     assert result.complete
     assert all(r.malus == 0 and r.rank == 1 for r in result.rows)
+
+
+@pytest.mark.parametrize("points", [(8,), (0,), (0, 0), (8, 7, 6), (9.9999, 8)])
+def test_criterion_rows_without_a_ten_keep_the_result_open(points):
+    matrix = configuration()
+    suppliers = populate(matrix, points)
+    result = calculate_decision(matrix, suppliers, [], [])
+    assert not result.complete and result.provisional
+    assert result.criteria_without_best == [c.id for c in matrix.criteria]
+    assert any("Keine 10" in warning for warning in result.warnings)
+    assert all(r.rank is not None for r in result.rows)
+
+
+def test_analysis_points_count_without_manual_confirmation():
+    matrix = configuration()
+    suppliers = populate(matrix)
+    for review in matrix.scores:
+        review.confirmed = False
+    result = calculate_decision(matrix, suppliers, [], [])
+    assert result.complete and not result.provisional
+    assert [r.rank for r in result.rows] == [1, 2, 3]
+    assert not any(r.warnings for r in result.rows)
 
 
 def test_score_ties_keep_distinct_suppliers_and_competition_rank():
@@ -121,24 +143,42 @@ def test_mandatory_exclusion_removes_supplier_but_unknown_keeps_provisional_rank
     assert decision.rows[1].malus == 0.05
     results[2]["status"] = "not_evidenced"
     decision = calculate_decision(matrix, suppliers, results, [requirement])
-    assert decision.rows[2].eligibility == "unclear"
-    assert not decision.complete
+    # Not explicitly confirmed is a single aggregated note, not a blocker.
+    assert decision.rows[2].eligibility == "eligible"
+    assert decision.complete
+    assert decision.rows[2].warnings == ["Muss im Angebot nicht ausdrücklich bestätigt (1): r1"]
     assert [r.rank for r in decision.rows] == [1, 2, 3]
 
 
 @pytest.mark.parametrize("status", ["fulfilled", "not_fulfilled"])
-def test_unreviewed_atomic_must_judgment_cannot_decide_final_eligibility(status):
+def test_analysis_must_result_counts_and_only_a_person_excludes(status):
     matrix = configuration()
     suppliers = populate(matrix, (10,))
-    requirements = [{"id": "r1", "priority": "Muss"}]
+    requirements = [{"id": "r1", "title": "Not-Halt", "priority": "Muss"}]
     results = [{"supplier_id": "0", "requirement_id": "r1", "status": status}]
     result = calculate_decision(matrix, suppliers, results, requirements)
-    assert result.rows[0].eligibility == "unclear"
-    assert result.rows[0].rank == 1 and not result.complete
-    assert result.rows[0].provisional
+    assert result.rows[0].eligibility == ("eligible" if status == "fulfilled" else "flagged")
+    assert result.rows[0].rank == 1 and result.complete
+    assert result.rows[0].warnings == (
+        [] if status == "fulfilled" else ["Muss laut Angebot nicht erfüllt: Not-Halt"]
+    )
     results[0]["reviewed_at"] = "2026-09-12T12:00:00+00:00"
     reviewed = calculate_decision(matrix, suppliers, results, requirements)
     assert reviewed.rows[0].eligibility == ("eligible" if status == "fulfilled" else "excluded")
+
+
+def test_many_must_notes_are_aggregated_into_one_line_per_supplier():
+    matrix = configuration()
+    suppliers = populate(matrix, (10,))
+    requirements = [{"id": f"r{i}", "priority": "Muss"} for i in range(7)]
+    results = [
+        {"supplier_id": "0", "requirement_id": f"r{i}", "status": "not_evidenced"} for i in range(7)
+    ]
+    result = calculate_decision(matrix, suppliers, results, requirements)
+    assert result.complete
+    assert result.rows[0].warnings == [
+        "Muss im Angebot nicht ausdrücklich bestätigt (7): r0, r1, r2, r3 und 3 weitere"
+    ]
 
 
 def test_saved_manual_must_requirement_keeps_decision_open_before_reanalysis():
@@ -154,15 +194,9 @@ def test_saved_manual_must_requirement_keeps_decision_open_before_reanalysis():
         )
     ]
     decision = calculate_decision(matrix, suppliers, [], [])
-    assert not decision.complete and decision.rows[0].eligibility == "unclear"
-    results = [
-        {
-            "supplier_id": "0",
-            "requirement_id": "manual-estop",
-            "status": "fulfilled",
-            "reviewed_at": "2026-11-17T12:00:00+00:00",
-        }
-    ]
+    assert not decision.complete and decision.rows[0].eligibility == "eligible"
+    assert decision.rows[0].warnings == ["Muss-Prüfung noch nicht analysiert (1): Not-Halt"]
+    results = [{"supplier_id": "0", "requirement_id": "manual-estop", "status": "fulfilled"}]
     assert calculate_decision(matrix, suppliers, results, []).complete
     matrix.manual_requirements[0].priority = "Soll"
     assert calculate_decision(matrix, suppliers, [], []).complete
@@ -202,6 +236,12 @@ def test_explicit_zero_weight_is_not_missing_and_reweighting_reuses_scores():
     suppliers = populate(matrix)
     matrix.scenarios[0].main = {"quality": 0, "performance": 0.5, "service": 0.25, "supplier": 0.25}
     matrix.scores[0].points = None
+    # The visible zero-weight row still follows "best solution = 10".
+    result = calculate_decision(matrix, suppliers, [], [])
+    assert not result.complete and result.criteria_without_best == ["quality"]
+    for review in matrix.scores:
+        if review.criterion_id == "quality":
+            review.points = None
     result = calculate_decision(matrix, suppliers, [], [])
     assert result.complete and result.rows[0].score == 1000
     del matrix.scenarios[0].main["quality"]
@@ -294,8 +334,8 @@ def test_no_scores_are_open_instead_of_zero_and_do_not_hide_other_suppliers():
     assert all(r.provisional for r in result.rows)
 
 
-@pytest.mark.parametrize("status", ["open", "warning", "blocked", "failed"])
-def test_processing_issues_warn_without_suppressing_numeric_results(status):
+@pytest.mark.parametrize("status", ["open", "blocked", "failed"])
+def test_processing_failures_warn_without_suppressing_numeric_results(status):
     matrix = configuration()
     suppliers = populate(matrix)
     result = calculate_decision(matrix, suppliers, [], [], processing_issues=[{"status": status}])
@@ -303,14 +343,24 @@ def test_processing_issues_warn_without_suppressing_numeric_results(status):
     assert [r.score for r in result.rows] == [1000, 800, 600]
     assert [r.rank for r in result.rows] == [1, 2, 3]
     assert result.comparison_coverage == 1
-    assert all(r.warnings and r.provisional for r in result.rows)
+    assert result.warnings[0] == "1 Verarbeitungsfehler; der Gesamtvergleich bleibt vorläufig."
+    assert all(r.provisional for r in result.rows)
 
 
-def test_scoring_warnings_remain_visible_and_provisional_without_removing_points():
+@pytest.mark.parametrize("status", ["warning", "resolved"])
+def test_advisory_processing_notes_do_not_block_the_result(status):
+    matrix = configuration()
+    suppliers = populate(matrix)
+    result = calculate_decision(matrix, suppliers, [], [], processing_issues=[{"status": status}])
+    assert result.complete and not result.warnings
+
+
+def test_scoring_warnings_stay_on_the_score_without_blocking_the_result():
     matrix = configuration()
     suppliers = populate(matrix)
     matrix.scores[0].warnings = ["Reaktionszeit ist nicht verbindlich bestätigt."]
     result = calculate_decision(matrix, suppliers, [], [])
     assert result.rows[0].score == 1000 and result.rows[0].rank == 1
-    assert not result.complete and result.rows[0].provisional
-    assert any("Reaktionszeit" in warning for warning in result.rows[0].warnings)
+    assert result.complete and not result.rows[0].provisional
+    assert result.rows[0].warnings == []
+    assert matrix.scores[0].warnings == ["Reaktionszeit ist nicht verbindlich bestätigt."]

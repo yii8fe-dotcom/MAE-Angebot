@@ -1,11 +1,27 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { api } from "../api";
-import { compatibleModelOptions, defaultModelOptions } from "../modelOptions";
-import type { Connection, HistoryItem, Project, View } from "../types";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, ApiError } from "../api";
+import { compatibleModelOptions, startModelProblem } from "../modelOptions";
+import type { Connection, HistoryItem, ModelOptions, Project, View } from "../types";
 import type { WeightScenario } from "../matrixTypes";
 import { withValidMandatoryReviews } from "../matrixLogic";
 import { writeSession } from "../sessionState";
-import { loadWorkspaceProject, restoreWorkspace } from "../workspaceSession";
+import { loadWorkspaceProject, restoreWorkspace, runDefaults, workspaceDefaults, type AnalysisDefaults } from "../workspaceSession";
+
+export type ConsentScope = "once" | "remember" | "profile";
+
+export function startBody(mode: "demo" | "copilot", options: AnalysisDefaults, consentScope?: ConsentScope) {
+  const { readerModel, mappingModel, modelOptions } = options;
+  const reader = readerModel ? options.readerOptions : modelOptions;
+  return JSON.stringify({
+    mode, model: options.model, reader_model: readerModel || undefined, ...modelOptions,
+    reader_reasoning_effort: reader.reasoning_effort, reader_context_tier: reader.context_tier,
+    analysis_mode: options.analysisMode, mapping_model: mappingModel || null,
+    mapping_reasoning_effort: mappingModel ? options.mappingOptions.reasoning_effort : null,
+    mapping_context_tier: mappingModel ? options.mappingOptions.context_tier : "default",
+    text_concurrency: options.textConcurrency, consent: mode === "copilot" && !!consentScope,
+    consent_scope: consentScope ?? "once",
+  });
+}
 
 export function useComparison() {
   const [savedWorkspace] = useState(restoreWorkspace);
@@ -19,16 +35,12 @@ export function useComparison() {
     message: "Verbindung noch nicht geprüft.",
   });
   const [mode, setMode] = useState<"demo" | "copilot">("demo");
-  const [model, setModel] = useState("");
-  const [readerModel, setReaderModel] = useState("");
-  const [mappingModel, setMappingModel] = useState("");
-  const [mappingOptions, setMappingOptions] = useState(defaultModelOptions);
-  const [textConcurrency, setTextConcurrency] = useState(1);
-  const [modelOptions, setModelOptions] = useState(defaultModelOptions);
-  const [readerOptions, setReaderOptions] = useState(defaultModelOptions);
-  const [analysisMode, setAnalysisMode] = useState<"targeted" | "exhaustive" | "catalogue_batched">(
-    "catalogue_batched",
-  );
+  const profileDefaults = useRef<AnalysisDefaults | null>(null);
+  const savingDefaults = useRef<Promise<void>>(Promise.resolve());
+  const starting = useRef(false);
+  const [options, setOptions] = useState(() => runDefaults());
+  const [profileConsent, setProfileConsent] = useState(false);
+  const { model, readerModel, mappingModel, modelOptions, readerOptions, mappingOptions, analysisMode, textConcurrency } = options;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [confirmLive, setConfirmLive] = useState(false);
@@ -39,7 +51,7 @@ export function useComparison() {
   /** A late response never replaces another selected comparison or a newer saved state. */
   function applyProject(next: Project, onlyNewer = false) {
     setProject((current) =>
-      current && current.id !== next.id
+      current && (current.id !== next.id || (next.revision ?? 1) < (current.revision ?? 1))
         ? current
         : current && onlyNewer && next.run.updated_at < current.run.updated_at
           ? current
@@ -59,14 +71,8 @@ export function useComparison() {
   function selectProject(next: Project) {
     setProject(next);
     setMode(next.run.mode ?? (next.is_demo ? "demo" : "copilot"));
-    setModel(next.run.mode === "copilot" ? (next.run.model ?? "") : "");
-    setReaderModel(next.run.reader_uses_evaluation_settings ? "" : next.run.reader_model ?? "");
-    setMappingModel(next.run.mapping_model ?? "");
-    setMappingOptions({ reasoning_effort: next.run.mapping_reasoning_effort ?? null, context_tier: next.run.mapping_context_tier ?? "default" });
-    setTextConcurrency(next.run.text_concurrency ?? 1);
-    setModelOptions({ reasoning_effort: next.run.reasoning_effort ?? null, context_tier: next.run.context_tier ?? "default" });
-    setReaderOptions({ reasoning_effort: next.run.reader_reasoning_effort ?? null, context_tier: next.run.reader_context_tier ?? "default" });
-    setAnalysisMode(next.run.mode ? (next.run.analysis_mode ?? "targeted") : "catalogue_batched");
+    setOptions(next.run.mode === "copilot" ? runDefaults(next.run) : profileDefaults.current ?? runDefaults());
+    setConfirmLive(false);
     setView("matrix");
     setError("");
     setPollError("");
@@ -76,22 +82,24 @@ export function useComparison() {
     Promise.all([
       loadWorkspaceProject(savedWorkspace),
       api<HistoryItem[]>("/api/projects"),
-      api<Connection>("/api/copilot/status"),
+      api<Connection & { start_defaults?: AnalysisDefaults; profile_consent?: boolean }>("/api/copilot/status"),
     ])
       .then(([p, h, c]) => {
         if (mounted) {
+          profileDefaults.current = c.start_defaults ?? null;
+          if (!profileDefaults.current) {
+            if (savedWorkspace?.projectId === p.id && savedWorkspace.model) {
+              saveDefaults(workspaceDefaults(savedWorkspace));
+            } else if (p.run.mode === "copilot" && p.run.model) {
+              saveDefaults(runDefaults(p.run));
+            }
+          }
+          setProfileConsent(c.profile_consent === true);
           selectProject(p);
           if (savedWorkspace?.projectId === p.id) {
             setView(savedWorkspace.view);
             setMode(savedWorkspace.mode);
-            setModel(savedWorkspace.model);
-            setReaderModel(savedWorkspace.readerModel);
-            setModelOptions(savedWorkspace.modelOptions);
-            setReaderOptions(savedWorkspace.readerOptions);
-            setAnalysisMode(savedWorkspace.analysisMode);
-            setMappingModel(savedWorkspace.mappingModel ?? "");
-            setMappingOptions(savedWorkspace.mappingOptions ?? defaultModelOptions());
-            setTextConcurrency(savedWorkspace.textConcurrency ?? 1);
+            setOptions(workspaceDefaults(savedWorkspace));
           }
           setHistory(h);
           setConnection(c);
@@ -179,16 +187,34 @@ export function useComparison() {
         await api<Project>("/api/projects/" + id + "?summary=true"),
       ),
     );
-  async function run(consented = false, weights?: WeightScenario) {
-    if (!project) return;
-    if (mode === "copilot" && !consented) {
-      if (!connection.connected || !model) {
-        setView("connection");
+  function openStart(startMode = mode) {
+    setError("");
+    setConfirmLive(true);
+    if (startMode === "copilot" && !connection.connected && connection.configured) void checkConnection();
+  }
+  function importedProject(next: Project) {
+    selectProject(next);
+    openStart(next.run.mode ?? (next.is_demo ? "demo" : "copilot"));
+  }
+  const modelProblem = project ? startModelProblem(connection, options, project) : "";
+  async function run(consentScope?: ConsentScope, weights?: WeightScenario) {
+    // A ref, not the busy state: a handler from an earlier render would still see "busy".
+    if (!project || starting.current || project.run.status === "running") return;
+    if (mode === "copilot") {
+      if (!consentScope) {
+        openStart();
         return;
       }
-      setConfirmLive(true);
-      return;
+      if (!connection.connected || modelProblem || (consentScope === "profile" && !profileConsent)) return;
     }
+    starting.current = true;
+    try {
+      await startRun(project, consentScope, weights);
+    } finally {
+      starting.current = false;
+    }
+  }
+  async function startRun(project: Project, consentScope?: ConsentScope, weights?: WeightScenario) {
     await action("start", async () => {
       if (weights && project.matrix) {
         const saved = await api<Project>(`/api/projects/${project.id}/matrix`, {
@@ -200,26 +226,18 @@ export function useComparison() {
         });
         applyProject(saved);
       }
-      updateProject(
-        await api<Project>(`/api/projects/${project.id}/start`, {
+      try {
+        const started = await api<Project>(`/api/projects/${project.id}/start`, {
           method: "POST",
-          body: JSON.stringify({
-            mode,
-            model,
-            reader_model: readerModel || undefined,
-            ...modelOptions,
-            reader_reasoning_effort: readerModel ? readerOptions.reasoning_effort : modelOptions.reasoning_effort,
-            reader_context_tier: readerModel ? readerOptions.context_tier : modelOptions.context_tier,
-            analysis_mode: analysisMode,
-            mapping_model: mappingModel || null,
-            mapping_reasoning_effort: mappingModel ? mappingOptions.reasoning_effort : null,
-            mapping_context_tier: mappingModel ? mappingOptions.context_tier : "default",
-            text_concurrency: textConcurrency,
-            consent: consented,
-          }),
-        }),
-      );
-      setConfirmLive(false);
+          body: startBody(mode, options, consentScope),
+        });
+        if (mode === "copilot" && consentScope === "remember") setProfileConsent(true);
+        updateProject(started);
+        setConfirmLive(false);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 412) setProfileConsent(false);
+        throw error;
+      }
     });
   }
   const control = (command: "pause" | "cancel") =>
@@ -237,20 +255,27 @@ export function useComparison() {
       const next = await api<Connection>("/api/copilot/check", {
         method: "POST",
       });
-      const needsVision = project?.documents.some(
-        (d) => d.reader === "copilot_vision" && !d.read_complete,
-      );
-      const available = next.models;
       setConnection(next);
-      if (next.connected && !model && available.length) {
-        setModel(available[0].id);
-        setModelOptions(defaultModelOptions());
-      }
-      if (next.connected && needsVision && !readerModel) {
-        setReaderModel(next.models.find((m) => m.vision)?.id ?? "");
-        setReaderOptions(defaultModelOptions());
-      }
     });
+
+  function saveDefaults(next: AnalysisDefaults) {
+    profileDefaults.current = next;
+    // Keep quick edits in input order, even if a previous write failed.
+    savingDefaults.current = savingDefaults.current.then(async () => {
+      await api("/api/copilot/start-defaults", { method: "PUT", body: JSON.stringify(next), keepalive: true });
+    }).catch(e => setError("Startvoreinstellung konnte nicht gespeichert werden. " + e.message));
+  }
+  function changeOptions(patch: Partial<AnalysisDefaults>) {
+    const next = { ...options, ...patch };
+    setOptions(next);
+    saveDefaults(next);
+  }
+  const optionsFor = (id: string, current: ModelOptions) =>
+    compatibleModelOptions(current, connection.models.find(m => m.id === id));
+  const revokeConsent = () => action("consent", async () => {
+    await api("/api/copilot/start-consent", { method: "DELETE" });
+    setProfileConsent(false);
+  });
   return {
     project,
     history,
@@ -259,31 +284,20 @@ export function useComparison() {
     connection,
     mode,
     setMode,
-    model,
-    setModel: (id: string) => {
-      setModel(id);
-      setModelOptions(compatibleModelOptions(modelOptions, connection.models.find(m => m.id === id)));
-    },
-    readerModel,
-    setReaderModel: (id: string) => {
-      setReaderModel(id);
-      setReaderOptions(compatibleModelOptions(readerOptions, connection.models.find(m => m.id === id)));
-    },
-    modelOptions,
-    setModelOptions,
-    readerOptions,
-    setReaderOptions,
-    analysisMode,
-    mappingModel,
-    setMappingModel: (id: string) => {
-      setMappingModel(id);
-      setMappingOptions(compatibleModelOptions(mappingOptions, connection.models.find(m => m.id === id)));
-    },
-    mappingOptions,
-    setMappingOptions,
-    textConcurrency,
-    setTextConcurrency,
-    setAnalysisMode,
+    ...options,
+    setModel: (id: string) => changeOptions({ model: id, modelOptions: optionsFor(id, modelOptions) }),
+    setReaderModel: (id: string) => changeOptions({ readerModel: id, readerOptions: optionsFor(id, readerOptions) }),
+    setMappingModel: (id: string) => changeOptions({ mappingModel: id, mappingOptions: optionsFor(id, mappingOptions) }),
+    setModelOptions: (value: ModelOptions) => changeOptions({ modelOptions: value }),
+    setReaderOptions: (value: ModelOptions) => changeOptions({ readerOptions: value }),
+    setMappingOptions: (value: ModelOptions) => changeOptions({ mappingOptions: value }),
+    setTextConcurrency: (value: number) => changeOptions({ textConcurrency: value }),
+    setAnalysisMode: (value: AnalysisDefaults["analysisMode"]) => changeOptions({ analysisMode: value }),
+    modelProblem,
+    profileConsent,
+    revokeConsent,
+    importedProject,
+    openStart: () => openStart(),
     error,
     setError,
     busy,

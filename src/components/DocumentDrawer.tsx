@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useSessionState } from "../sessionState";
 import {
   ChevronLeft,
@@ -15,14 +16,25 @@ export function DocumentDrawer({
   projectId,
   onClose,
   initialPage = 1,
+  sectionId,
 }: {
   doc: Doc;
   projectId: string;
   onClose: () => void;
   initialPage?: number;
+  sectionId?: string;
 }) {
-  const [page, setPage] = useSessionState(`document:${projectId}:${doc.id}:${initialPage}:page`, initialPage);
+  const [savedPage, setSavedPage] = useSessionState(`document:${projectId}:${doc.id}:${initialPage}:page`, initialPage);
+  const [sourcePage, setSourcePage] = useState(() => {
+    const match = /^p(\d+)$/.exec(sectionId ?? "");
+    return match ? Math.min(doc.page_count, Math.max(1, Number(match[1]))) : initialPage;
+  });
+  const [page, setPage] = sectionId ? [sourcePage, setSourcePage] : [savedPage, setSavedPage];
   const pdf = doc.page_count > 0;
+  const target = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!pdf) target.current?.scrollIntoView({ block: "start" });
+  }, [pdf, sectionId]);
   const base = `/api/projects/${projectId}/documents/${doc.id}`;
   const sections = pdf
     ? doc.sections.filter((s) => s.id === `p${page}`)
@@ -45,8 +57,7 @@ export function DocumentDrawer({
           <div className="information-note">
             <FileText size={18} />
             <p>
-              Die Erfassung ist noch unvollständig. Ausstehende Bilder werden beim Start gelesen.
-              Nicht darstellbare Objekte sind unten aufgeführt.
+              Erfassung unvollständig. Ausstehende Bilder werden beim Analysestart gelesen.
             </p>
           </div>
         )}
@@ -91,7 +102,9 @@ export function DocumentDrawer({
           </>
         )}
         {sections.map((section) => (
-          <section className="source-section" key={section.id}>
+          <section className="source-section" key={section.id}
+            aria-current={section.id === sectionId ? "location" : undefined}
+            ref={section.id === sectionId ? target : undefined}>
             <h4>
               {pdf ? "Erfasster Inhalt · " : ""}
               {section.label}
@@ -115,7 +128,7 @@ export function DocumentDrawer({
         ))}
         {pdf && !sections.length && (
           <p className="muted">
-            Für diese Seite liegt noch kein erfasster Inhalt vor.
+            Noch kein erfasster Inhalt.
           </p>
         )}
         {doc.warnings.map((w, i) => (
@@ -127,13 +140,17 @@ export function DocumentDrawer({
         {doc.unprocessed_objects?.map((item, i) => (
           <p className="import-warning" key={`unprocessed-${i}`}><TriangleAlert size={16} />{item.reason}</p>
         ))}
-        {doc.reader === "pdf_extractor" && doc.read_complete && (
-          <a className="text-button" href={`${base}/canonical`}>
-            <Download size={14} />
-            Vollständiges Extractor-Ergebnis
-          </a>
-        )}
-        <p className="hash-line">SHA-256: {doc.sha256}</p>
+        <details className="coverage-details">
+          <summary>Technische Details</summary>
+          <p>{(doc.size / 1024).toLocaleString("de-DE", { maximumFractionDigits: 1 })} KB</p>
+          {doc.reader === "pdf_extractor" && doc.read_complete && (
+            <a className="text-button" href={`${base}/canonical`}>
+              <Download size={14} />
+              Vollständiges Extractor-Ergebnis
+            </a>
+          )}
+          <p className="hash-line">SHA-256: {doc.sha256}</p>
+        </details>
       </div>
     </Modal>
   );

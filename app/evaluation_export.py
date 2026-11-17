@@ -27,6 +27,15 @@ ET.register_namespace("x", NS)
 ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
 HEADERS = (6, 19, 32, 45)
 SUPPLIER_COLUMNS = ("B", "D", "F", "H", "K", "M", "O", "Q")
+# Compact cell values in the template's Muss block: 1 = met, X = not met.
+ELIGIBILITY_CELLS = {"eligible": 1, "flagged": "Hinweis", "excluded": "X", "unclear": "Offen"}
+GATE_CELLS = {
+    "fulfilled": 1,
+    "not_fulfilled": "X",
+    "partial": "teilw.",
+    "not_evidenced": "k. A.",
+    "contradictory": "?",
+}
 
 
 def tag(name):
@@ -157,7 +166,7 @@ def _general(sheet, matrix, scenario, project, summary):
     profile = next(p for p in matrix.template.profiles if p.id == matrix.profile_id)
     sheet.set("B52", profile.index)
     sheet.set("L7", profile.name)
-    status = "Fachlich bestätigt" if summary.complete else "Vorläufig – fachliche Prüfung offen"
+    status = "Vollständig bewertet" if summary.complete else "Vorläufig – Bewertung unvollständig"
     if project.is_demo:
         status = "DEMO / TESTDATEN · " + status
     note = f"{project.name} · {status} · {scenario.name} · Matrixversion {matrix.revision}"
@@ -170,6 +179,7 @@ def _general(sheet, matrix, scenario, project, summary):
     sheet.fit_row(32, [(note, 140)])
     gates = [m for m in matrix.mandatory if m.active]
     checks = {(m.supplier_id, m.mandatory_id): m for m in matrix.mandatory_reviews}
+    analysed = {(r.supplier_id, r.requirement_id): r.status for r in project.results}
     for address in sheet.cells:
         column, row = re.fullmatch(r"([A-Z]+)(\d+)", address).groups()
         if 15 <= int(row) <= 24 and column_index_from_string(column) >= 21:
@@ -182,9 +192,7 @@ def _general(sheet, matrix, scenario, project, summary):
         sheet.set(f"{column}16", supplier.name if supplier else None)
         sheet.set(
             f"{column}15",
-            {"eligible": 1, "excluded": "X", "unclear": "Offen"}[summary.rows[index].eligibility]
-            if supplier
-            else None,
+            ELIGIBILITY_CELLS.get(summary.rows[index].eligibility, "Offen") if supplier else None,
         )
         for offset in range(8):
             gate = gates[offset] if offset < len(gates) else None
@@ -192,11 +200,13 @@ def _general(sheet, matrix, scenario, project, summary):
             review = checks.get((supplier.id, gate.id)) if supplier and gate else None
             value = None
             if supplier and gate:
-                value = (
-                    {"fulfilled": 1, "not_fulfilled": "X", "unclear": "Offen"}.get(review.status)
-                    if review and review.confirmed
-                    else "Offen"
+                # A person's review is authoritative; otherwise the analysis result counts.
+                status = (
+                    review.status
+                    if review and review.confirmed and review.status != "unclear"
+                    else analysed.get((supplier.id, f"mandatory:{gate.id}"))
                 )
+                value = GATE_CELLS.get(status, "Offen")
             sheet.set(f"{column}{17 + offset}", value)
     sheet.fit_row(13, [(s.name, 14) for s in project.suppliers])
     sheet.fit_row(16, [(s.name, 7) for s in project.suppliers])
@@ -257,7 +267,7 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
         if project.is_demo
         else "Alternatives evaluated"
         if summary.complete
-        else "Vorläufig – fachliche Prüfung offen",
+        else "Vorläufig – Bewertung unvollständig",
     )
     if not summary.complete:
         sheet.set("C58", "Punkte / Teilsumme")
@@ -275,7 +285,9 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
         header = supplier.name if supplier else None
         if decision and decision.eligibility == "excluded":
             header += "\nAusgeschlossen (Muss-Prüfung)"
-        elif decision and decision.provisional:
+        elif decision and decision.eligibility == "flagged":
+            header += "\nMuss-Hinweis: laut Angebot nicht erfüllt"
+        if decision and decision.eligibility != "excluded" and decision.provisional:
             header += f"\nVorläufig · bewertet: {decision.scoring_coverage:.1%} des Gewichts"
             if decision.rank is not None:
                 header += (
@@ -320,8 +332,6 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
                 reason = review.rationale if review else ""
                 if review:
                     reason = "\n".join([reason, *getattr(review, "warnings", [])]).strip()
-                if supplier and criterion and (not review or not review.confirmed):
-                    reason = (reason + "\nFachliche Bestätigung offen.").strip()
                 sheet.set(f"{column}{row}", points)
                 sheet.set(f"{reason_column}{row}", reason or None)
                 if criterion and criterion.id in summary.comparison_criterion_ids:
@@ -402,12 +412,7 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
                 texts.append(
                     (
                         (review.rationale if review else "")
-                        + ("\n" + "\n".join(getattr(review, "warnings", [])) if review else "")
-                        + (
-                            "\nFachliche Bestätigung offen."
-                            if not review or not review.confirmed
-                            else ""
-                        ),
+                        + ("\n" + "\n".join(getattr(review, "warnings", [])) if review else ""),
                         38,
                     )
                 )
@@ -435,6 +440,7 @@ def evaluation_workbook(project):
         project.results,
         project.requirements,
         processing_issues=tuple(project.analysis.processing_issues.values()),
+        scores_outdated=project.analysis.scores_outdated,
     )
     scenario = next(s for s in matrix.scenarios if s.id == matrix.active_scenario_id)
     parts = _template_parts()

@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 from uuid import uuid4
 
 from .copilot_adapter import friendly_error, new_client, start_client, stop_client
@@ -27,6 +28,120 @@ from .retrieval import review_source_fingerprint
 from .scoring import propose_scores
 from .structured_tasks import ProviderTaskError
 from .work_pool import PauseRequested
+
+
+def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
+    """Which stored work a start with these settings would discard. No side effects."""
+    reader = request.reader_model or request.model
+    evaluation_options = session_options(request)
+    reader_options = session_options(request, reader=bool(request.reader_model))
+    reader_changed = (project.run.reader_model or project.run.model) != reader or session_options(
+        project.run, reader=True
+    ) != reader_options
+    pipeline_changed = (
+        bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
+    )
+    changed = bool(project.run.model) and (
+        project.run.model != request.model
+        or reader_changed
+        or session_options(project.run) != evaluation_options
+        or project.run.analysis_mode != request.analysis_mode
+        or project.run.comparison_policy != request.comparison_policy
+        or project.run.comparison_batch_size != request.comparison_batch_size
+        or project.run.comparison_session_limit != request.comparison_session_limit
+        or project.run.mapping_model != request.mapping_model
+        or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
+        or project.run.mapping_context_tier != request.mapping_context_tier
+        or project.run.budget_strategy != request.budget_strategy
+        or project.run.requested_input_tokens != request.job_input_tokens
+        or project.run.requested_output_tokens != request.output_tokens
+    )
+    return SimpleNamespace(
+        reader=reader,
+        evaluation_options=evaluation_options,
+        reader_options=reader_options,
+        reader_changed=reader_changed,
+        pipeline_changed=pipeline_changed,
+        changed=changed,
+    )
+
+
+def word_reimports(project: Project, pipeline_changed: bool):
+    from .word_reader import WORD_IMPORT_VERSION
+
+    return [
+        document
+        for document in project.documents
+        if document.active
+        and document.name.lower().endswith(".docx")
+        and (document.importer_version != WORD_IMPORT_VERSION or pipeline_changed)
+    ]
+
+
+def kept_after_reset(project: Project) -> list:
+    """Results that survive a pipeline reset: person-reviewed with unchanged sources."""
+    return [
+        result
+        for result in project.results
+        if result.reviewed_at
+        and result.reviewer.strip()
+        and result.review_source_fingerprint
+        == review_source_fingerprint(project, result.requirement_id, result.supplier_id)
+    ]
+
+
+def start_impact(project: Project, request: StartRequest) -> dict:
+    """Preview for the start dialog: what is kept and what will be assessed again."""
+    total_pairs = len(project.requirements) * len(project.suppliers)
+    if request.mode != "copilot":
+        kept = len(project.results)
+        return {
+            "settings_changed": False,
+            "results_total": kept,
+            "results_kept": kept,
+            "results_reset": 0,
+            "pending_pairs": max(0, total_pairs - kept),
+            "pages_to_read": 0,
+            "documents_to_read": 0,
+            "word_reimports": 0,
+            "scores_outdated": list(project.analysis.scores_outdated),
+        }
+    change = settings_change(project, request)
+    reimports = word_reimports(project, change.pipeline_changed)
+    resets = bool(change.changed or change.pipeline_changed or reimports)
+    if not resets:
+        kept = project.results
+    elif change.changed:
+        kept = []
+    else:
+        kept = kept_after_reset(project)
+    if request.analysis_mode == "catalogue_batched":
+        from .prompt_registry import prompt_version
+
+        # Machine results of an earlier comparison instruction are assessed again.
+        current = prompt_version("comparison_batch")
+        kept = [r for r in kept if r.reviewed_at or r.prompt_version in ("", None, current)]
+    rereads = [
+        d
+        for d in project.documents
+        if d.active
+        and d.reader == "copilot_vision"
+        and (
+            not d.read_complete
+            or (resets and (d.reader_model != change.reader or change.reader_changed))
+        )
+    ]
+    return {
+        "settings_changed": bool(change.changed),
+        "results_total": len(project.results),
+        "results_kept": len(kept),
+        "results_reset": len(project.results) - len(kept),
+        "pending_pairs": max(0, total_pairs - len(kept)),
+        "pages_to_read": sum(d.page_count or 0 for d in rereads),
+        "documents_to_read": len(rereads),
+        "word_reimports": len(reimports),
+        "scores_outdated": list(project.analysis.scores_outdated),
+    }
 
 
 class Engine:
@@ -90,49 +205,24 @@ class Engine:
         archive_reason = None
         if request.mode == "copilot":
             from .documents import read_document
-            from .word_reader import WORD_IMPORT_VERSION, original_word_bytes
+            from .word_reader import original_word_bytes
 
             reparsed = {}
-            pipeline_changed = (
-                bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
-            )
-            for document in project.documents:
-                if (
-                    document.active
-                    and document.name.lower().endswith(".docx")
-                    and (document.importer_version != WORD_IMPORT_VERSION or pipeline_changed)
-                ):
-                    data = original_word_bytes(document, self.store.directory)
-                    fresh = read_document(document.name, data, document.kind)
-                    fresh.id = document.id
-                    fresh.original_path = document.original_path
-                    fresh.revision = document.revision
-                    fresh.replaces_document_id = document.replaces_document_id
-                    reparsed[document.id] = fresh
-            reader = request.reader_model or request.model
-            evaluation_options = session_options(request)
-            reader_options = session_options(request, reader=bool(request.reader_model))
-            reader_changed = (
-                project.run.reader_model or project.run.model
-            ) != reader or session_options(project.run, reader=True) != reader_options
-            pipeline_changed = (
-                bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
-            )
-            changed = project.run.model and (
-                project.run.model != request.model
-                or reader_changed
-                or session_options(project.run) != evaluation_options
-                or project.run.analysis_mode != request.analysis_mode
-                or project.run.comparison_policy != request.comparison_policy
-                or project.run.comparison_batch_size != request.comparison_batch_size
-                or project.run.comparison_session_limit != request.comparison_session_limit
-                or project.run.mapping_model != request.mapping_model
-                or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
-                or project.run.mapping_context_tier != request.mapping_context_tier
-                or project.run.budget_strategy != request.budget_strategy
-                or project.run.requested_input_tokens != request.job_input_tokens
-                or project.run.requested_output_tokens != request.output_tokens
-            )
+            change = settings_change(project, request)
+            for document in word_reimports(project, change.pipeline_changed):
+                data = original_word_bytes(document, self.store.directory)
+                fresh = read_document(document.name, data, document.kind)
+                fresh.id = document.id
+                fresh.original_path = document.original_path
+                fresh.revision = document.revision
+                fresh.replaces_document_id = document.replaces_document_id
+                reparsed[document.id] = fresh
+            reader = change.reader
+            evaluation_options = change.evaluation_options
+            reader_options = change.reader_options
+            reader_changed = change.reader_changed
+            pipeline_changed = change.pipeline_changed
+            changed = change.changed
             if changed or pipeline_changed or reparsed:
                 reason = (
                     "Word-Importer geändert; Originale neu eingelesen"
@@ -149,20 +239,7 @@ class Engine:
                         "created_at": now(),
                     }
                 )
-                project.results = (
-                    []
-                    if changed
-                    else [
-                        result
-                        for result in project.results
-                        if result.reviewed_at
-                        and result.reviewer.strip()
-                        and result.review_source_fingerprint
-                        == review_source_fingerprint(
-                            project, result.requirement_id, result.supplier_id
-                        )
-                    ]
-                )
+                project.results = [] if changed else kept_after_reset(project)
                 if pipeline_changed:
                     project.analysis.version = EVIDENCE_VERSION
                 project.analysis.document_plans = {}
@@ -192,7 +269,7 @@ class Engine:
                         }
                     )
                     for score in project.matrix.scores:
-                        score.confirmed = False
+                        score.confirmed = score.manual = False
                 for document in project.documents:
                     if (
                         document.active

@@ -23,19 +23,19 @@ export function DesktopControls({ setupOnly = false }: { setupOnly?: boolean }) 
     try {
       if (command === "stop") {
         setStopping(true);
-        setNotice("MAE Agent wird beendet. Bei laufenden Aufgaben bitte im Anwendungsfenster bestätigen.");
+        setNotice("Bei laufenden Aufgaben das Beenden im MAE-Fenster bestätigen.");
         let result;
         do {
           result = await api<{ close_window: boolean; pending: boolean }>("/api/desktop/action/stop", { method: "POST" });
         } while (result.pending);
         if (result.close_window) {
-          setNotice("MAE Agent wurde beendet. Dieses Fenster kann geschlossen werden.");
+          setNotice("MAE beendet. Du kannst das Fenster schließen.");
           window.close();
-        } else setNotice("Beenden abgebrochen. Du kannst weiterarbeiten.");
+        } else setNotice("Beenden abgebrochen.");
         return;
       }
       await api(`/api/desktop/action/${command}`, { method: "POST" });
-      setNotice(command === "settings" ? "Die Einrichtung öffnet sich im MAE-Agent-Fenster."
+      setNotice(command === "settings" ? "Einrichtung im MAE-Fenster geöffnet."
         : "");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Bitte das MAE-Agent-Fenster öffnen.");

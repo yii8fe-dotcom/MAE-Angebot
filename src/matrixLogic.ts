@@ -1,4 +1,4 @@
-import { groupNames, type Criterion, type MatrixConfiguration, type WeightScenario } from "./matrixTypes";
+import { groupNames, type Criterion, type MatrixConfiguration, type ScoreReview, type WeightScenario } from "./matrixTypes";
 
 /** Same id set as the backend: overall must checks plus must criteria without mapped requirements. */
 export function withValidMandatoryReviews(config: MatrixConfiguration): MatrixConfiguration {
@@ -12,13 +12,39 @@ export function withValidMandatoryReviews(config: MatrixConfiguration): MatrixCo
   };
 }
 
-/** Readable checks for values the server would otherwise reject without a field name. */
-export function configurationProblems(config: MatrixConfiguration): string[] {
+export const missingBestHint = "Keine 10 in dieser Zeile – die beste Lösung muss 10 Punkte erhalten.";
+
+export function scoreLabel(confirmed?: boolean, manual?: boolean) {
+  return confirmed ? "Manuell geprüft" : manual ? "Manuell korrigiert" : "KI-Bewertung";
+}
+
+export function configurationProblems(config: MatrixConfiguration, saved?: MatrixConfiguration | null): string[] {
   const problems: string[] = [];
+  const cellKey = (score: ScoreReview) => JSON.stringify([score.criterion_id, score.supplier_id]);
+  const previous = new Map(saved?.scores.map(score => [cellKey(score), score]));
+  const changedRows = new Set<string>();
+  const maxima = new Map<string, number>();
   for (const score of config.scores) {
-    if (score.points != null && (!Number.isFinite(score.points) || score.points < 0 || score.points > 10)) {
+    const key = cellKey(score);
+    const oldPoints = previous.get(key)?.points ?? null;
+    previous.delete(key);
+    if (score.points != null) {
+      maxima.set(score.criterion_id, Math.max(maxima.get(score.criterion_id) ?? -Infinity, score.points));
+    }
+    if (saved && oldPoints === score.points) continue;
+    changedRows.add(score.criterion_id);
+    if (score.points != null && (!Number.isInteger(score.points) || score.points < 0 || score.points > 10)) {
       const title = config.criteria.find((c) => c.id === score.criterion_id)?.title ?? score.criterion_id;
-      problems.push(`Punkte für „${title}“ müssen zwischen 0 und 10 liegen.`);
+      problems.push(`Punkte für „${title}“ müssen ganze Zahlen zwischen 0 und 10 sein.`);
+    }
+  }
+  for (const removed of previous.values()) {
+    if (removed.points != null) changedRows.add(removed.criterion_id);
+  }
+  for (const criterion of config.criteria) {
+    const max = maxima.get(criterion.id);
+    if (criterion.active && changedRows.has(criterion.id) && max != null && max !== 10) {
+      problems.push(`Kriterium ${criterion.position} (${criterion.title}): Mindestens ein Lieferant muss 10 Punkte erhalten.`);
     }
   }
   if (!Number.isFinite(config.max_malus) || config.max_malus < 0 || config.max_malus > 1)

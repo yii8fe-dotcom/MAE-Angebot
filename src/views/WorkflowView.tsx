@@ -37,10 +37,9 @@ export function WorkflowView({
           <small>{project.results.length} bereits gespeichert</small>
         </span>
       </div>
-      <p className="field-hint">
-        PDFs werden zuerst Seite für Seite gelesen. Erst danach beginnt der
-        Anforderungsvergleich mit den vollständig erfassten Inhalten.
-      </p>
+      {project.documents.some(d => d.active !== false && d.page_count > 0 && !d.read_complete) && (
+        <p className="field-hint">Zuerst werden die PDF-Seiten erfasst, danach die Angebote geprüft.</p>
+      )}
       <div className="workflow-list">
         {project.requirements.map((req, i) => {
           const count = project.results.filter(
@@ -73,17 +72,18 @@ export function WorkflowView({
                 <strong>{req.title}</strong>
               </div>
               <div className="workflow-suppliers">
-                {project.suppliers.map((s, j) => (
+                {project.suppliers.map(s => (
                   <button
                     key={s.id}
                     aria-label={`${req.id} bei ${s.name} prüfen`}
                     title={s.name}
                     onClick={() => onDetail({ requirement: req, supplier: s })}
                   >
-                    <span className={"supplier-logo supplier-" + j}>
+                    <span className="supplier-logo">
                       {s.name[0]}
                     </span>
                     <StatusBadge
+                      running={project.run.status === "running" && project.run.current_requirement === req.id && project.run.current_supplier === s.id}
                       status={results.get(`${req.id}|${s.id}`)?.status}
                     />
                   </button>
@@ -99,11 +99,9 @@ export function WorkflowView({
       <div className="information-note">
         <Workflow size={20} />
         <div>
-          <strong>Fortsetzen, wo du aufgehört hast.</strong>
+          <strong>Pause und Stopp</strong>
           <p>
-            Jede abgeschlossene Bewertung wird gespeichert. Eine Pause beendet
-            den aktuellen Schritt; „Stoppen“ bricht die laufende Anfrage ab.
-            Bereits gespeicherte Ergebnisse bleiben erhalten.
+            Eine Pause beginnt nach dem aktuellen Schritt. „Stoppen“ bricht die laufende Anfrage ab. Gespeicherte Bewertungen bleiben erhalten.
           </p>
         </div>
       </div>

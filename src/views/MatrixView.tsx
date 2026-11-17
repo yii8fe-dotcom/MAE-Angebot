@@ -3,7 +3,6 @@ import { useSessionState } from "../sessionState";
 import {
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
   Download,
   LoaderCircle,
   Pause,
@@ -16,6 +15,7 @@ import { labels, type Detail, type Project } from "../types";
 import { MatrixTable } from "../components/MatrixTable";
 import { ProjectSummary } from "../components/ProjectSummary";
 import { RunProgress } from "../components/RunProgress";
+import { OutdatedScores } from "../components/OutdatedScores";
 
 const PAGE_SIZE = 6;
 export function MatrixView({
@@ -34,6 +34,8 @@ export function MatrixView({
   const setFilter = (value: string) => { updateFilter(value); setPage(0); };
   const { busy, mode, connection, run, control, setView } = state;
   const running = project.run.status === "running";
+  const retryable = Object.values(project.analysis?.processing_issues ?? {})
+    .some(issue => issue.status === "failed" || issue.status === "blocked");
   const filtered = useMemo(
     () =>
       project.requirements.filter((r) => {
@@ -61,76 +63,16 @@ export function MatrixView({
     <>
       <ProjectSummary
         project={project}
+        onDemo={() => void state.loadDemo()}
+        demoDisabled={!!busy || running}
+        demoMode={mode === "demo"}
         onDocuments={() => setView("documents")}
       />
-      <div className="section-heading">
-        <div>
-          <h2>Vergleichsmatrix</h2>
-          <p>Eine Zeile pro Anforderung. Eine Bewertung pro Angebot.</p>
-        </div>
-        <div className="action-group">
-          {project.results.length > 0 && (
-            <a
-              className="button secondary"
-              href={`/api/projects/${project.id}/export`}
-            >
-              <Download size={16} />
-              {project.matrix ? "Evaluationsmatrix herunterladen" : "Excel exportieren"}
-            </a>
-          )}
-          {running ? (
-            <>
-              <button
-                className="button secondary"
-                disabled={!!busy || project.run.pause_requested}
-                onClick={() => void control("pause")}
-              >
-                <Pause size={15} />
-                {project.run.pause_requested
-                  ? "Pause angefordert"
-                  : "Pausieren"}
-              </button>
-              <button
-                className="icon-button stop-button"
-                title="Analyse beenden; Ergebnisse behalten"
-                aria-label="Analyse stoppen"
-                onClick={() => void control("cancel")}
-                disabled={!!busy}
-              >
-                <Square size={16} />
-              </button>
-            </>
-          ) : (
-            (project.run.status !== "completed" || mode === "copilot") && (
-              <button
-                className="button primary"
-                onClick={() => void run()}
-                disabled={!!busy}
-              >
-                {busy === "start" ? (
-                  <LoaderCircle size={16} className="spin" />
-                ) : (
-                  <Play size={16} fill="currentColor" />
-                )}
-                {project.run.status === "completed_with_warnings"
-                  ? "Offene Punkte erneut versuchen"
-                  : project.run.status === "completed"
-                  ? "Erneut prüfen"
-                  : project.run.started_at
-                    ? "Analyse fortsetzen"
-                    : mode === "demo"
-                      ? "Demo-Analyse starten"
-                      : connection.connected
-                        ? "Mit Copilot analysieren"
-                        : "Copilot verbinden"}
-              </button>
-            )
-          )}
-        </div>
-      </div>
       <RunProgress project={project} />
+      <OutdatedScores reasons={project.analysis?.scores_outdated} disabled={running || !!busy} onStart={state.openStart} />
       <div className="matrix-panel">
         <div className="matrix-toolbar">
+          <h2>Vergleichsmatrix</h2>
           <label className="search-field">
             <Search size={16} />
             <input
@@ -147,13 +89,72 @@ export function MatrixView({
           >
             <option value="all">Alle Anforderungen</option>
             <option value="open">Mit Klärungsbedarf</option>
-            <option value="pending">Noch ausstehend</option>
+            <option value="pending">Ausstehend</option>
             {Object.entries(labels).map(([key, value]) => (
               <option key={key} value={key}>
                 {value}
               </option>
             ))}
           </select>
+          <div className="action-group">
+            {project.results.length > 0 && (
+              <a
+                className="button secondary"
+                href={`/api/projects/${project.id}/export`}
+              >
+                <Download size={16} />
+                Excel exportieren
+              </a>
+            )}
+            {running ? (
+              <>
+                <button
+                  className="button secondary"
+                  disabled={!!busy || project.run.pause_requested}
+                  onClick={() => void control("pause")}
+                >
+                  <Pause size={15} />
+                  {project.run.pause_requested
+                    ? "Pause angefordert"
+                    : "Pausieren"}
+                </button>
+                <button
+                  className="icon-button stop-button"
+                  title="Analyse stoppen und Ergebnisse behalten"
+                  aria-label="Analyse stoppen"
+                  onClick={() => void control("cancel")}
+                  disabled={!!busy}
+                >
+                  <Square size={16} />
+                </button>
+              </>
+            ) : (
+              (project.run.status === "completed_with_warnings" ? retryable : project.run.status !== "completed" || mode === "copilot") && (
+                <button
+                  className="button primary"
+                  onClick={() => void run()}
+                  disabled={!!busy}
+                >
+                  {busy === "start" ? (
+                    <LoaderCircle size={16} className="spin" />
+                  ) : (
+                    <Play size={16} fill="currentColor" />
+                  )}
+                  {project.run.status === "completed_with_warnings"
+                    ? "Offene Punkte erneut prüfen"
+                    : project.run.status === "completed"
+                    ? "Erneut prüfen"
+                    : project.run.started_at
+                      ? "Analyse fortsetzen"
+                      : mode === "demo"
+                        ? "Demo-Analyse starten"
+                        : connection.connected
+                          ? "Mit Copilot analysieren"
+                          : "Copilot verbinden"}
+                </button>
+              )
+            )}
+          </div>
         </div>
         <MatrixTable
           project={project}
@@ -196,22 +197,6 @@ export function MatrixView({
             </button>
           </div>
         </div>
-        <div className="matrix-footer">
-          <CircleHelp size={15} />
-          Ein Klick auf eine Bewertung öffnet Begründung und Quellenstellen.
-        </div>
-      </div>
-      <div className="status-legend">
-        {Object.entries(labels).map(([key, label]) => (
-          <button
-            className={filter === key ? "selected" : ""}
-            key={key}
-            onClick={() => setFilter(filter === key ? "all" : key)}
-          >
-            <span className={"legend-square " + key} />
-            {label}
-          </button>
-        ))}
       </div>
     </>
   );

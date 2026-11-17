@@ -129,7 +129,7 @@ def test_missing_points_stay_blank_with_partial_totals_and_provisional_common_ma
     sheet = read(evaluation_workbook(project))["06_Evaluation"]
     assert sheet["E8"].value is None
     assert sheet["E18"].value > 0 and sheet["E58"].value < 1000
-    assert "Bestätigung offen" in sheet["F8"].value
+    assert "Bestätigung offen" not in (sheet["F8"].value or "")
     assert "Vorläufig" in sheet["E4"].value and "gemeinsame Basis" in sheet["E4"].value
     assert [sheet[f"{c}60"].value for c in "EGI"] == pytest.approx([0, 0.025, 0.05])
     assert sheet["C58"].value == "Punkte / Teilsumme"
@@ -173,7 +173,9 @@ def test_open_must_checks_keep_points_and_provisional_malus():
     project = evaluated_project()
     project.matrix.mandatory_reviews.clear()
     book = read(evaluation_workbook(project))
-    assert book["01_General_Data"]["K15"].value == "Offen"
+    # Not analysed yet: the supplier stays eligible, the gate itself is open.
+    assert book["01_General_Data"]["K15"].value == 1
+    assert book["01_General_Data"]["K17"].value == "Offen"
     sheet = book["06_Evaluation"]
     assert "Vorläufig" in sheet["E4"].value
     assert sheet["E58"].value == 1000
@@ -186,7 +188,34 @@ def test_score_warnings_are_exported_alongside_numeric_points():
     sheet = read(evaluation_workbook(project))["06_Evaluation"]
     assert sheet["E8"].value == 10
     assert "Servicefrist muss geklärt werden." in sheet["F8"].value
-    assert "Vorläufig" in sheet["E4"].value
+    # A note on a score is information, not a reason to keep the result provisional.
+    assert "Vorläufig" not in sheet["E4"].value
+
+
+def test_analysis_must_results_fill_the_template_without_a_manual_release():
+    from app.models import Result
+
+    project = evaluated_project()
+    project.matrix.mandatory_reviews.clear()
+    gate = next(m for m in project.matrix.mandatory if m.active)
+    statuses = ("fulfilled", "not_fulfilled", "not_evidenced")
+    project.results = [
+        Result(
+            requirement_id="mandatory:" + gate.id,
+            supplier_id=supplier.id,
+            status=status,
+            rationale="Analyse",
+            evidence=[],
+            mode="copilot",
+            model="test",
+        )
+        for supplier, status in zip(project.suppliers, statuses, strict=True)
+    ]
+    book = read(evaluation_workbook(project))
+    general = book["01_General_Data"]
+    assert [general[f"{c}17"].value for c in "KLM"] == [1, "X", "k. A."]
+    assert general["L15"].value == "Hinweis"
+    assert "Muss-Hinweis" in book["06_Evaluation"]["G4"].value
 
 
 @pytest.mark.parametrize("points", [0, 10])
@@ -254,3 +283,36 @@ def test_default_download_returns_original_layout_and_report_remains_available(c
     report = client.get(f"/api/projects/{project.id}/report")
     assert report.status_code == 200
     assert "Kriterien und Beiträge" in read(report.content).sheetnames
+
+
+def test_report_names_long_criterion_texts_once_and_skips_restated_conditions():
+    from app.evidence_models import ConditionResult
+    from app.exports import export_workbook
+    from app.matrix_export import repeats_result
+    from app.models import Result
+    from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+
+    project = evaluated_project()
+    report = read(export_workbook(project))
+    rows = list(report["Kriterien und Beiträge"].iter_rows(min_row=2, values_only=True))
+    first, second = rows[0], rows[1]
+    assert first[2] == second[2] and first[7] != second[7]
+    assert first[6] == f"Standardregel {DEFAULT_RUBRIC_VERSION}" and not second[6]
+    versions = [r for r in report["Versionen und offene Punkte"].iter_rows(values_only=True)]
+    assert any(r[0] == "Standardregel" and r[2] == DEFAULT_SCORING_RUBRIC for r in versions)
+
+    shared = {"status": "fulfilled", "rationale": "Belegt.", "evidence": []}
+    whole = ConditionResult(condition_id="r1:whole", complete=True, **shared)
+    result = Result(
+        requirement_id="r1",
+        supplier_id="s0",
+        mode="copilot",
+        model="m",
+        condition_results=[whole],
+        **shared,
+    )
+    assert repeats_result(result, whole)
+    different = whole.model_copy(update={"rationale": "Abweichende Teilbegründung."})
+    assert not repeats_result(
+        result.model_copy(update={"condition_results": [different]}), different
+    )

@@ -4,7 +4,6 @@ import {
   Files,
   GitCompareArrows,
   PlugZap,
-  ShieldCheck,
   Workflow,
   Scale,
   MessageSquare,
@@ -14,25 +13,17 @@ import { DesktopControls } from "./DesktopControls";
 
 export function Sidebar({ state }: { state: ComparisonController }) {
   const { project, history, view, setView, connection, loadProject, busy } = state;
-  const complete = project?.results.length ?? 0;
-  const total =
-    (project?.requirements.length ?? 0) * (project?.suppliers.length ?? 0);
-  const filled = total && complete ? (complete / total) * 20 : 13;
   return (
     <aside className="sidebar">
       <div className="sidebar-content">
         <a className="brand" href="/" aria-label="MAE Agent Startseite">
-          <span className="brand-mark">M</span>
-          <span>
-            MAE<span className="brand-suffix"> / agent</span>
-          </span>
+          MAE
         </a>
         <div className="workspace-switch">
-          <span className="workspace-avatar">M</span>
           <div>
-            <span>Mein Arbeitsbereich</span>
+            <label htmlFor="project-switch">Vergleich auswählen</label>
             <select
-              aria-label="Vergleich auswählen"
+              id="project-switch"
               value={project?.id ?? ""}
               disabled={!!busy}
               onChange={(e) => void loadProject(e.target.value)}
@@ -50,7 +41,6 @@ export function Sidebar({ state }: { state: ComparisonController }) {
           </div>
           <ChevronDown size={14} />
         </div>
-        <div className="nav-label">ARBEITSBEREICH</div>
         <nav>
           {(
             [
@@ -77,21 +67,6 @@ export function Sidebar({ state }: { state: ComparisonController }) {
             </button>
           ))}
         </nav>
-        <div className="sidebar-note">
-          <span className="small-eyebrow">SYSTEMATISCH ENTSCHEIDEN</span>
-          <p>
-            Jede Anforderung.
-            <br />
-            Jedes Angebot.
-            <br />
-            <strong>Ein klarer Vergleich.</strong>
-          </p>
-          <div className="mini-grid" aria-hidden="true">
-            {Array.from({ length: 20 }, (_, i) => (
-              <span key={i} className={i < filled ? "filled" : ""} />
-            ))}
-          </div>
-        </div>
       </div>
       <div className="sidebar-bottom">
         <DesktopControls />
@@ -104,10 +79,6 @@ export function Sidebar({ state }: { state: ComparisonController }) {
           {connection.connected ? "Copilot verbunden" : "Copilot verbinden"}
           <ArrowUpRight size={15} />
         </button>
-        <div className="local-note">
-          <ShieldCheck size={15} />
-          Läuft auf diesem Computer
-        </div>
       </div>
     </aside>
   );

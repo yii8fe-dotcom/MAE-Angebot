@@ -1,4 +1,42 @@
-import type { CopilotModel, ModelOptions } from "./types";
+import type { Connection, CopilotModel, ModelOptions, Project } from "./types";
+import type { AnalysisDefaults } from "./workspaceSession";
+
+export function usesDocumentImages(project: Project) {
+  return project.documents.some(doc => doc.active !== false && (
+    doc.reader === "copilot_vision" || doc.images?.some(image => image.status !== "unsupported")
+  ));
+}
+
+export function startModelProblem(connection: Connection, options: AnalysisDefaults, project: Project): string {
+  if (!connection.connected) return "Bitte den Copilot-Zugang verbinden.";
+  if (!options.model) return "Bitte ein Bewertungsmodell wählen.";
+  function problem(id: string, values: ModelOptions, label: string) {
+    const model = connection.models.find(m => m.id === id);
+    if (!model) return `${label} „${id}“ ist nicht mehr verfügbar. Bitte die Auswahl ändern.`;
+    const supported = compatibleModelOptions(values, model);
+    return supported.reasoning_effort !== values.reasoning_effort || supported.context_tier !== values.context_tier
+      ? `Bitte Denkaufwand und Kontext für ${label} „${id}“ aktualisieren.` : "";
+  }
+  const evaluation = problem(options.model, options.modelOptions, "Bewertungsmodell");
+  if (evaluation) return evaluation;
+  const reader = options.readerModel || options.model;
+  const readerOptions = options.readerModel ? options.readerOptions : options.modelOptions;
+  const sameReaderOptions = readerOptions.reasoning_effort === (project.run.reader_reasoning_effort ?? null)
+    && readerOptions.context_tier === (project.run.reader_context_tier ?? "default");
+  const needsReader = project.documents.some(doc => doc.active !== false && (
+    (doc.reader === "copilot_vision" && (!doc.read_complete || doc.reader_model !== reader || !sameReaderOptions))
+    || doc.images?.some(image => image.status !== "unsupported")
+  ));
+  if (needsReader) {
+    if (!connection.models.find(m => m.id === reader)?.vision)
+      return "Bitte ein Lesemodell mit Bildverständnis für die Dokumentbilder wählen.";
+    if (options.readerModel) {
+      const issue = problem(reader, options.readerOptions, "Lesemodell");
+      if (issue) return issue;
+    }
+  }
+  return options.mappingModel ? problem(options.mappingModel, options.mappingOptions, "Zuordnungsmodell") : "";
+}
 
 export const defaultModelOptions = (): ModelOptions => ({
   reasoning_effort: null,

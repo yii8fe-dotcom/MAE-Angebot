@@ -9,6 +9,7 @@ from test_catalogue_comparison import FakeClient, execute, project_fixture
 from app.catalogue_comparison import offer_projection, requirement_payload
 from app.comparison_sessions import SupplierConversation
 from app.models import StartRequest
+from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
 from app.routes.downloads import diagnostics
@@ -160,9 +161,10 @@ def test_newly_incomplete_offer_cannot_keep_stale_valid_results(tmp_path):
     execute(project, client, store)
     assert len(client.calls) == 1
     assert len(project.results) == 20
-    assert all(
-        "unvollständig" in r.clarification for r in project.results if r.supplier_id == "supplier-0"
-    )
+    # The incomplete package is noted once for the supplier instead of in every result.
+    notes = [i for i in open_issues(project) if i.supplier_id == "supplier-0"]
+    assert len(notes) == 1 and "unvollständig" in notes[0].reason
+    assert not any("unvollständig" in r.clarification for r in project.results)
 
 
 def test_excel_export_contains_packet_session_and_call_provenance(tmp_path):

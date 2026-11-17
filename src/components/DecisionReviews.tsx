@@ -1,5 +1,5 @@
 import { useSessionState } from "../sessionState";
-import { ArrowUpRight } from "lucide-react";
+import { RequirementLinks } from "./RequirementLinks";
 import type { Detail, Project } from "../types";
 import { labels } from "../types";
 import type {
@@ -8,16 +8,22 @@ import type {
   MandatoryReview,
 } from "../matrixTypes";
 import { NumericField } from "./MatrixConfigEditor";
+import { SupplierNotes } from "./SupplierNotes";
+import { missingBestHint, scoreLabel } from "../matrixLogic";
 
 export function DecisionReviews({
   project,
   config,
   onChange,
+  onProjectUpdate,
+  onStart,
   onDetail,
 }: {
   project: Project;
   config: MatrixConfiguration;
   onChange: (next: MatrixConfiguration) => void;
+  onProjectUpdate: (project: Project) => void;
+  onStart: () => void;
   onDetail: (detail: Detail) => void;
 }) {
   const [supplierId, setSupplierId] = useSessionState(`reviews:${project.id}:supplier`, project.suppliers[0]?.id ?? "");
@@ -34,7 +40,7 @@ export function DecisionReviews({
         ...config.scores.filter(
           (s) =>
             !(
-              s.supplier_id === supplier.id &&
+              s.supplier_id === score.supplier_id &&
               s.criterion_id === score.criterion_id
             ),
         ),
@@ -68,17 +74,73 @@ export function DecisionReviews({
   return (
     <div className="decision-stack">
       <section className="decision-panel">
-        <div className="section-heading">
-          <div>
-            <h2>Fachliche Bewertung</h2>
-            <p>
-              Mit festgelegter Bewertungsregel kann die Analyse begründete
-              Punktevorschläge liefern. Sie fließen bereits vor der fachlichen
-              Bestätigung in den vorläufigen Vergleich ein. Klärpunkte werden
-              gekennzeichnet; Erfüllungsstatus werden nicht in Punkte umgerechnet.
-            </p>
-          </div>
+        <h2>Punkte je Kriterium</h2>
+        <p className="field-hint">Die beste Lösung erhält 10 Punkte, bei Gleichstand auch mehrere Lieferanten.</p>
+        <div className="decision-table-scroll">
+          <table className="decision-table criteria-table">
+            <thead><tr>
+              <th scope="col">Kriterium</th>
+              {project.suppliers.map(s => <th scope="col" key={s.id}>{s.name}</th>)}
+            </tr></thead>
+            <tbody>{config.criteria.filter(c => c.active).map(c => {
+              const scores = config.scores.filter(s => s.criterion_id === c.id);
+              const requirements = project.requirements.filter(r => c.requirement_ids.includes(r.id));
+              return <tr key={c.id}>
+                <th scope="row">
+                  {c.position} · {c.title}
+                  {!scores.some(s => s.points === 10) && <small className="criterion-warning">{missingBestHint}</small>}
+                  <details className="decision-details">
+                    <summary>Bewertungsregel</summary>
+                    {c.explanation && <p>{c.explanation}</p>}
+                    <p>{c.rubric || "Regel fehlt."}</p>
+                  </details>
+                </th>
+                {project.suppliers.map(s => {
+                  const score: ScoreReview = scores.find(v => v.supplier_id === s.id) ?? {
+                    supplier_id: s.id, criterion_id: c.id, points: null, rationale: "", confirmed: false,
+                  };
+                  const results = project.results.filter(r => r.supplier_id === s.id && c.requirement_ids.includes(r.requirement_id));
+                  return <td key={s.id}>
+                    <NumericField label="Punkte (0–10)" value={score.points} max={10} step={1}
+                      onChange={points => setScore({ ...score, points, manual: points != null, confirmed: false })} />
+                    <small>{score.points == null ? "Punkte offen" : scoreLabel(score.confirmed, score.manual)}</small>
+                    <details className="decision-details">
+                      <summary>Begründung</summary>
+                      <label className="compact-field">
+                        <span>Begründung, Bewertungsanker und Quellen</span>
+                        <textarea rows={3} value={score.rationale} onChange={e =>
+                          setScore({ ...score, rationale: e.target.value, manual: score.points != null, confirmed: false })} />
+                      </label>
+                      <label className="check-field">
+                        <input type="checkbox" checked={score.confirmed}
+                          disabled={score.points == null || !score.rationale.trim()}
+                          onChange={e => setScore({ ...score, confirmed: e.target.checked })} />
+                        Manuell geprüft (optional)
+                      </label>
+                      <div className="status-counts">
+                        {Object.entries(labels).map(([status, label]) => {
+                          const count = results.filter(r => r.status === status).length;
+                          return count ? <span key={status}>{count} {label}</span> : null;
+                        })}
+                        <span>{Math.max(0, requirements.length - results.length)} ausstehend</span>
+                      </div>
+                      {!requirements.length && <p className="field-hint">Keine Referenz zugeordnet. Nenne interne Quellen in der Begründung.</p>}
+                      {c.must && !!requirements.length && <p className="field-hint">Grundlage der Muss-Prüfung sind die zugeordneten Einzelurteile.</p>}
+                    </details>
+                    {!!score.warnings?.length && <ul className="decision-warnings" aria-label="Hinweise zur Punktebewertung">
+                      {score.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+                    </ul>}
+                    {!!requirements.length && <RequirementLinks requirements={requirements} supplier={s}
+                      results={results} showTitles onDetail={onDetail} />}
+                  </td>;
+                })}
+              </tr>;
+            })}</tbody>
+          </table>
         </div>
+      </section>
+      <section className="decision-panel">
+        <h2>Lieferanteninformationen &amp; Muss-Prüfung</h2>
         <label className="compact-field">
           <span>Lieferant</span>
           <select
@@ -92,143 +154,10 @@ export function DecisionReviews({
             ))}
           </select>
         </label>
-        {config.criteria
-          .filter((c) => c.active)
-          .map((c) => {
-            const score = config.scores.find(
-              (s) => s.supplier_id === supplier.id && s.criterion_id === c.id,
-            ) ?? {
-              supplier_id: supplier.id,
-              criterion_id: c.id,
-              points: null,
-              rationale: "",
-              confirmed: false,
-            };
-            const requirements = project.requirements.filter((r) =>
-              c.requirement_ids.includes(r.id),
-            );
-            const results = project.results.filter(
-              (r) =>
-                r.supplier_id === supplier.id &&
-                c.requirement_ids.includes(r.requirement_id),
-            );
-            return (
-              <details key={c.id} className="criterion-editor">
-                <summary>
-                  <span>
-                    {c.position} · {c.title}
-                  </span>
-                  <span>
-                    {score.points == null
-                      ? "Punkte offen"
-                      : `${score.points} / 10`}{" "}
-                    · {score.confirmed ? "Bestätigt" : "Zu prüfen"}
-                  </span>
-                </summary>
-                <p>{c.explanation || "Erklärung noch nicht festgelegt."}</p>
-                <p className="field-hint">
-                  <strong>Bewertungsregel:</strong>{" "}
-                  {c.rubric ||
-                    "Noch offen. Vor einer Punktefreigabe festlegen."}
-                </p>
-                {!!score.warnings?.length && (
-                  <ul className="decision-warnings" aria-label="Hinweise zur Punktebewertung">
-                    {score.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-                  </ul>
-                )}
-                <div className="status-counts">
-                  {Object.entries(labels).map(([status, label]) => {
-                    const n = results.filter((r) => r.status === status).length;
-                    return n ? (
-                      <span key={status}>
-                        {n} {label}
-                      </span>
-                    ) : null;
-                  })}
-                  <span>
-                    {Math.max(0, requirements.length - results.length)}{" "}
-                    ausstehend
-                  </span>
-                </div>
-                {requirements.length ? (
-                  <div className="source-links">
-                    {requirements.map((r) => (
-                      <button
-                        className="text-button"
-                        key={r.id}
-                        onClick={() => onDetail({ requirement: r, supplier })}
-                      >
-                        {r.id} · {r.title} ·{" "}
-                        {results.some(
-                          (result) =>
-                            result.requirement_id === r.id &&
-                            result.reviewed_at,
-                        )
-                          ? "fachlich geprüft"
-                          : "fachliche Prüfung offen"}
-                        <ArrowUpRight size={13} />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="field-hint">
-                    Noch keine belegte Referenzanforderung zugeordnet.
-                    Zusätzliche interne Quellen müssen in der Begründung benannt
-                    werden.
-                  </p>
-                )}
-                {c.must && requirements.length > 0 && (
-                  <p className="field-hint">
-                    Die Muss-Freigabe folgt aus fachlich bestätigten
-                    Einzelurteilen. Öffne die zugeordneten Anforderungen und
-                    prüfe Status und Belege.
-                  </p>
-                )}
-                <NumericField
-                  label="Punkte (0–10)"
-                  value={score.points}
-                  max={10}
-                  onChange={(points) =>
-                    setScore({ ...score, points, confirmed: false })
-                  }
-                />
-                <label className="compact-field">
-                  <span>
-                    Begründung, Bewertungsanker und zusätzliche Quellen
-                  </span>
-                  <textarea
-                    rows={3}
-                    value={score.rationale}
-                    onChange={(e) =>
-                      setScore({
-                        ...score,
-                        rationale: e.target.value,
-                        confirmed: false,
-                      })
-                    }
-                  />
-                </label>
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    checked={score.confirmed}
-                    disabled={score.points == null || !score.rationale.trim()}
-                    onChange={(e) =>
-                      setScore({ ...score, confirmed: e.target.checked })
-                    }
-                  />
-                  Punkte und Herleitung fachlich geprüft
-                </label>
-              </details>
-            );
-          })}
-      </section>
-      <section className="decision-panel">
-        <h2>Muss-Prüfung für {supplier.name}</h2>
+        <SupplierNotes key={supplier.id} project={project} supplier={supplier} onProjectUpdate={onProjectUpdate} onStart={onStart} />
+        <h3>Muss-Prüfung für {supplier.name}</h3>
         <p className="field-hint">
-          Ein ungeklärtes Muss-Kriterium bleibt offen. Ein bestätigter Verstoß
-          verhindert die Zulassung. Vorläufige Punkte bleiben sichtbar;
-          ungeklärte Muss-Kriterien stoppen den Vergleich nicht.
+          Die KI markiert Muss-Verstöße in der Rangfolge. Ein manuell bestätigter Verstoß schließt den Lieferanten aus.
         </p>
         {must.map((m) => {
           const review = config.mandatory_reviews.find(
@@ -283,7 +212,7 @@ export function DecisionReviews({
                     setMandatory({ ...review, confirmed: e.target.checked })
                   }
                 />
-                Muss-Prüfung fachlich bestätigt
+                Muss-Prüfung manuell bestätigt
               </label>
             </div>
           );
@@ -293,10 +222,7 @@ export function DecisionReviews({
       <section className="decision-panel">
         <h2>Technischer Malus</h2>
         <p className="field-hint">
-          Der Malus aus der Bewertungsmatrix beschreibt den technischen Abstand
-          zwischen den berücksichtigten Lieferanten. Er wird auf einer gemeinsamen
-          bewerteten Kriterienbasis berechnet und bleibt bei offenen Prüfungen
-          vorläufig.
+          Der Malus zeigt den technischen Abstand auf gemeinsam bewerteten Kriterien.
         </p>
         <NumericField
           label="Maximaler Malus für den Vergleich (%)"

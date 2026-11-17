@@ -15,6 +15,13 @@ function openDatabase() {
   })).catch(error => { database = undefined; throw error; });
 }
 
+/** Forget the opened store so the next use selects the current or legacy name again. */
+export async function resetDraftDatabase() {
+  const db = await database?.catch(() => undefined);
+  db?.close();
+  database = undefined;
+}
+
 function fileKey(key: string) {
   const session = readSession("file-session", "") || crypto.randomUUID();
   writeSession("file-session", session);

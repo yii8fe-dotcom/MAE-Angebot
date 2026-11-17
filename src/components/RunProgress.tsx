@@ -1,13 +1,78 @@
 import { Check, LoaderCircle, Pause } from "lucide-react";
+import { useState } from "react";
 import { runLabels, type Project } from "../types";
 import { DiagnosticDownload } from "./DiagnosticDownload";
+
+const issueLabels = {
+  failed: ["Fehler", "Fehler"],
+  blocked: ["Blockierung", "Blockierungen"],
+  warning: ["Hinweis", "Hinweise"],
+} as const;
+
+function AnalysisWarnings({ warnings }: { warnings: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <ul>{(expanded ? warnings : warnings.slice(0, 5)).map(w => <li key={w}>{w}</li>)}</ul>
+      {warnings.length > 5 && (
+        <button type="button" className="text-button" aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Weniger anzeigen" : `${warnings.length - 5} weitere anzeigen`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function ProcessingIssues({ project, finished }: { project: Project; finished: boolean }) {
+  const issues = Object.values(project.analysis?.processing_issues ?? {});
+  const supplierNames = new Map(project.suppliers.map(s => [s.id, s.name]));
+  const documentNames = new Map(project.documents.map(d => [d.id, d.name]));
+  const sections = (["failed", "blocked", "warning"] as const).map(status => {
+    const matching = issues.filter(issue => issue.status === status);
+    const groups = new Map<string, string[]>();
+    for (const issue of matching) {
+      const target = [
+        issue.requirement_id, issue.criterion_id,
+        issue.document_id && (documentNames.get(issue.document_id) ?? issue.document_id),
+      ].filter(Boolean).join(" · ") || issue.phase;
+      const supplier = issue.supplier_id && (supplierNames.get(issue.supplier_id) ?? issue.supplier_id);
+      const attempts = issue.attempts === 1 ? " (1 Modellversuch)"
+        : issue.attempts > 1 ? ` (${issue.attempts} Modellversuche)` : "";
+      const targets = groups.get(issue.reason) ?? [];
+      targets.push((supplier ? `${target} · ${supplier}` : target) + attempts);
+      groups.set(issue.reason, targets);
+    }
+    const label = (n: number) => issueLabels[status][n === 1 ? 0 : 1];
+    return { status, count: matching.length, groups, label };
+  }).filter(section => section.count > 0);
+  if (!sections.length) return null;
+  return (
+    <details className="coverage-details" open={finished && sections.some(s => s.status !== "warning")}>
+      <summary>{sections.map(s => `${s.count} ${s.label(s.count)}`).join(" · ")}</summary>
+      <p>Bei Hinweisen läuft die Prüfung weiter. Beim Fortsetzen werden Fehler erneut bearbeitet.</p>
+      <ul>{sections.map(({ status, groups, label }) => Array.from(groups, ([reason, targets]) => (
+        <li key={status + ":" + reason}>
+          <strong>{targets.length} {label(targets.length)} · {reason}</strong>
+          {targets.length > 3 ? (
+            <details>
+              <summary>{targets.length} betroffene Ziele</summary>
+              {targets.join(", ")}
+            </details>
+          ) : <> · {targets.join(", ")}</>}
+        </li>
+      )))}</ul>
+    </details>
+  );
+}
 
 export function RunProgress({ project }: { project: Project }) {
   const { run, results, requirements, suppliers, documents } = project;
   const running = run.status === "running";
   if (run.status === "idle") return null;
   const finished = ["completed", "completed_with_warnings"].includes(run.status);
-  const issues = Object.values(project.analysis?.processing_issues ?? {}).filter(i => i.status !== "resolved");
+  const warnings = [...new Set(project.analysis?.warnings)];
+  const openPoints = project.analysis?.review_required?.length ?? 0;
   const reading = run.stage === "reading";
   const structuring = run.stage === "document_structuring";
   const deduplicating = run.stage === "requirement_deduplication";
@@ -94,14 +159,14 @@ export function RunProgress({ project }: { project: Project }) {
       </div>
       <div className="run-caption">
         {run.pause_requested
-          ? "Der aktuelle Schritt wird abgeschlossen. Danach pausiert die Analyse."
+          ? "Pause nach dem aktuellen Schritt."
           : running
             ? ((reading
                 ? document?.name
                 : structuring ? document?.name
                 : deduplicating ? "Nur der Anforderungskatalog wird geprüft. Der Referenztext wird nicht erneut gelesen."
                 : preparing
-                  ? "Bearbeitete Abschnitte werden gespeichert. Der Prüfumfang wächst mit den gefundenen Anforderungen."
+                  ? "Bearbeitete Abschnitte werden gespeichert. Weitere Anforderungen können hinzukommen."
                   : requirement?.title) ?? "Weitere Belege werden geprüft …")
             : reading
               ? "Gespeicherte Seiten bleiben beim Fortsetzen erhalten."
@@ -119,7 +184,7 @@ export function RunProgress({ project }: { project: Project }) {
             {" "}{run.output_tokens == null ? "Grenze noch unbekannt" : `${run.output_tokens.toLocaleString("de-DE")} Token Obergrenze`} · Reserve:
             {" "}{run.context_reserve_tokens?.toLocaleString("de-DE") ?? "–"} Token.</p>
           <p>{run.limits_source === "copilot-model-metadata" ? "Grenzen aus den Copilot-Modellinformationen." : "Vorläufige Grenzen; Modellinformationen noch nicht bestätigt."}
-            {" "}Promptgrößen werden konservativ geschätzt. Pro Auftrag gilt zusätzlich der nach Eingabe und Reserve verbleibende Kontext.</p>
+            {" "}Promptgrößen sind Schätzwerte. Eingabe und Reserve begrenzen den Antwortumfang.</p>
           {!!project.analysis?.effective_job_output_limits?.length && <p>Wirksame Antwortgrenzen der Aufträge: {project.analysis.effective_job_output_limits.map(n => n.toLocaleString("de-DE")).join(", ")} Token.</p>}
         </details>
       )}
@@ -133,17 +198,16 @@ export function RunProgress({ project }: { project: Project }) {
         <p>{comparison.packets_processed} von {comparison.packets_planned} Paketen bearbeitet.</p>
         <p>Vergleich in dieser Ausführung: {comparison.sessions_this_run} Sessions · {comparison.calls_this_run} Modellaufrufe, davon {comparison.corrections_this_run} Korrekturen.</p>
         <p>Provider-Cache: {comparison.cache_read_tokens == null ? "Verbrauch unbekannt" : `${comparison.cache_read_tokens.toLocaleString("de-DE")} gelesene Token`} · {comparison.cache_unknown_calls} Aufrufe ohne Cache-Angabe.</p>
-        <p>Gespeicherte Bewertungen werden beim Fortsetzen übernommen. Ein Cache-Treffer belegt keine fachliche Richtigkeit.</p>
+        <p>Beim Fortsetzen werden gespeicherte Bewertungen übernommen.</p>
       </details>}
-      {(jobCount > 0 || coverage.length > 0 || coveredSections > 0) && (
+      {(jobCount > 0 || coverage.length > 0 || coveredSections > 0 || warnings.length > 0 || openPoints > 0) && (
         <details className="coverage-details">
           <summary>
             {coveredSections} Quellenabschnitte bearbeitet · {completedJobs}{" "}
             Teilprüfungen abgeschlossen
           </summary>
           <p>
-            Bearbeitungsabdeckung beschreibt verarbeitete Quellen. Sie beweist
-            nicht, dass jede fachlich relevante Aussage erkannt wurde.
+            Die Abdeckung zählt verarbeitete Quellenabschnitte. Fachliche Aussagen können fehlen.
           </p>
           <div className="status-counts">
             <span>
@@ -159,10 +223,7 @@ export function RunProgress({ project }: { project: Project }) {
                 : running ? "In Bearbeitung" : "Unvollständig"}
             </span>
             <span>{failedJobs} fehlgeschlagene Teilprüfungen</span>
-            <span>
-              {project.analysis?.review_required?.length ?? 0} Ergebnisse mit
-              Prüfbedarf
-            </span>
+            {openPoints > 0 && <span>{openPoints} {openPoints === 1 ? "offener Punkt" : "offene Punkte"}</span>}
           </div>
           {!!project.analysis?.unassigned_requirement_ids?.length && (
             <p>
@@ -171,25 +232,10 @@ export function RunProgress({ project }: { project: Project }) {
               Anforderungen bleiben in der Anforderungsmatrix erhalten.
             </p>
           )}
-          {!!project.analysis?.warnings?.length && (
-            <ul>
-              {project.analysis.warnings.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          )}
+          {warnings.length > 0 && <AnalysisWarnings key={run.id ?? project.id} warnings={warnings} />}
         </details>
       )}
-      {issues.length > 0 && <details className="coverage-details" open={finished}>
-        <summary>{issues.filter(i => i.status === "warning").length} fachliche Hinweise · {issues.filter(i => i.status === "failed").length} Verarbeitungspunkte fehlgeschlagen · {issues.filter(i => i.status === "blocked").length} warten auf Vorarbeiten</summary>
-        <p>Fachliche Hinweise markieren Lücken und stoppen weitere Bewertungen nicht. Diese Lücken sind keine nachgewiesenen Lieferantenabweichungen. Gültige Ergebnisse bleiben gespeichert. Beim Fortsetzen werden offene Aufträge und davon betroffene Folgeschritte bearbeitet.</p>
-        <ul>{issues.map(issue => <li key={issue.id}>
-          <strong>{issue.criterion_id ?? issue.requirement_id ?? documents.find(d => d.id === issue.document_id)?.name ?? issue.phase}</strong>
-          {issue.status === "warning" ? " · Hinweis" : ""}
-          {issue.supplier_id ? ` · ${suppliers.find(s => s.id === issue.supplier_id)?.name ?? issue.supplier_id}` : ""}: {issue.reason}
-          {issue.attempts > 0 ? ` (${issue.attempts} Modellversuche)` : ""}
-        </li>)}</ul>
-      </details>}
+      <ProcessingIssues project={project} finished={finished || run.status === "failed"} />
       {run.error && (
         <p className="run-error" role="alert">
           {run.error}

@@ -4,7 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, File, Request, UploadFile
 from pydantic import BaseModel
 
-from ..decision import calculate_decision, validate_weights, weights_from_pairwise
+from ..decision import (
+    calculate_decision,
+    criteria_without_best,
+    validate_weights,
+    weights_from_pairwise,
+)
 from ..matrix_import import create_configuration, import_matrix
 from ..matrix_models import GROUPS, Criterion, MatrixConfiguration, WeightScenario
 from ..matrix_standard import standard_configuration, validate_standard_basis
@@ -83,6 +88,7 @@ def decision(project_id: str, request: Request):
         project.results,
         project.requirements,
         processing_issues=tuple(project.analysis.processing_issues.values()),
+        scores_outdated=project.analysis.scores_outdated,
     )
 
 
@@ -213,6 +219,36 @@ def validate_configuration(matrix, project):
             raise ValueError(
                 "Bestätigte Punkte benötigen einen Wert und eine nachvollziehbare Begründung."
             )
+    # Template rule (06_Evaluation): whole points 0-10, the best solution of every
+    # criterion receives 10. Checked for edited rows only, so older stored values
+    # never block unrelated edits such as weights.
+    before = (
+        {(s.supplier_id, s.criterion_id): s.points for s in project.matrix.scores}
+        if project.matrix
+        else {}
+    )
+    changed_rows = set()
+    for score in matrix.scores:
+        key = (score.supplier_id, score.criterion_id)
+        unchanged = before[key] == score.points if key in before else score.points is None
+        if unchanged:
+            continue
+        changed_rows.add(score.criterion_id)
+        if score.points is not None and score.points != int(score.points):
+            raise ValueError("Punkte bitte als ganze Zahl von 0 bis 10 angeben.")
+    current = {(s.supplier_id, s.criterion_id) for s in matrix.scores}
+    changed_rows.update(
+        criterion_id
+        for (supplier_id, criterion_id), points in before.items()
+        if points is not None and (supplier_id, criterion_id) not in current
+    )
+    without_best = set(criteria_without_best(matrix, list(supplier_ids)))
+    for criterion in matrix.criteria:
+        if criterion.id in changed_rows and criterion.id in without_best:
+            raise ValueError(
+                f"Kriterium {criterion.position} ({criterion.title}): "
+                "Mindestens ein Lieferant muss 10 Punkte erhalten."
+            )
     for review in matrix.mandatory_reviews:
         if review.confirmed and not review.rationale.strip():
             raise ValueError("Eine bestätigte Muss-Prüfung benötigt eine Begründung.")
@@ -263,5 +299,5 @@ def update_matrix(project_id: str, body: MatrixConfiguration, request: Request):
     elif changed_rubrics:
         for score in updated.matrix.scores:
             if score.criterion_id in changed_rubrics:
-                score.confirmed = False
+                score.confirmed = score.manual = False
     return record_change(store, previous, updated, reason)

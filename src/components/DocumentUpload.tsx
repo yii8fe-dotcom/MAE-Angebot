@@ -10,10 +10,12 @@ export function DocumentUpload({
   project,
   onUpdate,
   onClose,
+  onStart,
 }: {
   project: Project;
   onUpdate: (p: Project) => void;
   onClose: () => void;
+  onStart: () => void;
 }) {
   const draftKey = `document-upload:${project.id}`;
   const [kind, setKind] = useSessionState<"reference" | "offer">(draftKey + ":kind", "offer");
@@ -21,6 +23,12 @@ export function DocumentUpload({
   const [files, setFiles, filesReady] = useSessionFiles(draftKey);
   const file = files[0] ?? null;
   const [name, setName] = useSessionState(draftKey + ":name", "");
+  const newSupplier = kind === "offer" && !supplierId;
+  const [supplierName, setSupplierName] = useSessionState<string | null>(
+    draftKey + ":new-name", newSupplier && name ? name : null,
+  );
+  const suggestedName = file ? (file.name.replace(/\.[^.]+$/, "") || file.name).slice(0, 120) : "";
+  const displayName = newSupplier ? supplierName ?? suggestedName : name;
   const [replaces, setReplaces] = useSessionState(draftKey + ":replaces", "");
   const [reader, setReader] = useSessionState(draftKey + ":reader",
     project.documents.find((d) => d.active !== false && d.reader !== "text")
@@ -28,6 +36,7 @@ export function DocumentUpload({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [uploaded, setUploaded] = useState("");
   const supplier = project.suppliers.find((s) => s.id === supplierId);
   const eligible = project.documents.filter(
     (d) =>
@@ -54,18 +63,22 @@ export function DocumentUpload({
       data.set("kind", kind);
       data.set("pdf_reader", reader);
       if (kind === "offer" && supplierId) data.set("supplier_id", supplierId);
-      if (name.trim()) data.set("name", name.trim());
+      if (displayName.trim()) data.set("name", displayName.trim());
       if (replaces) data.set("replaces_document_id", replaces);
-      onUpdate(
-        await api<Project>(`/api/projects/${project.id}/documents`, {
-          method: "POST",
-          body: data,
-        }),
-      );
+      const updated = await api<Project>(`/api/projects/${project.id}/documents`, {
+        method: "POST",
+        body: data,
+      });
+      onUpdate(updated);
+      if (newSupplier) {
+        const added = updated.suppliers.find(s => !project.suppliers.some(previous => previous.id === s.id));
+        if (added) setSupplierId(added.id);
+      }
       setFiles([]);
       setName("");
+      setSupplierName(null);
       setReplaces("");
-      onClose();
+      setUploaded(file.name);
     } catch (e) {
       setError(
         e instanceof Error
@@ -78,12 +91,18 @@ export function DocumentUpload({
   }
   return (
     <Modal
-      title="Anlage oder neue Dokumentversion hinzufügen"
+      title="Dokument hinzufügen"
       onClose={() => {
         if (!busy) onClose();
       }}
     >
-      <form
+      {uploaded ? <div className="modal-body">
+        <p role="status"><strong>{uploaded}</strong> übernommen.</p>
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose}>Fertig</button>
+          <button type="button" className="button primary" onClick={onStart}>Analyse vorbereiten</button>
+        </div>
+      </div> : <form
         className="modal-body"
         onSubmit={(e) => {
           e.preventDefault();
@@ -91,9 +110,9 @@ export function DocumentUpload({
         }}
       >
         <p className="field-hint">
-          Ergänzungen bleiben dem richtigen Lieferanten zugeordnet. Eine
-          ersetzte Datei bleibt in der Historie; betroffene Bewertungen werden
-          erneut geprüft.
+          {kind === "reference" ? "Neu zu prüfen: alle Einzelurteile." : newSupplier
+            ? "Neu zu prüfen: die Einzelurteile des neuen Lieferanten."
+            : `Neu zu prüfen: die Einzelurteile von ${supplier?.name ?? "diesem Lieferanten"}.`}
         </p>
         <label className="compact-field">
           <span>Dokumentrolle</span>
@@ -136,10 +155,10 @@ export function DocumentUpload({
               : "Bezeichnung (optional)"}
           </span>
           <input
-            value={name}
+            value={displayName}
             maxLength={120}
             required={kind === "offer" && !supplierId}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => newSupplier ? setSupplierName(e.target.value) : setName(e.target.value)}
           />
         </label>
         <label className="compact-field">
@@ -148,7 +167,7 @@ export function DocumentUpload({
             value={replaces}
             onChange={(e) => setReplaces(e.target.value)}
           >
-            <option value="">Ergänzt die vorhandenen Unterlagen</option>
+            <option value="">Nachtrag</option>
             {eligible.map((d) => (
               <option value={d.id} key={d.id}>
                 Ersetzt vollständig: {d.name}
@@ -157,9 +176,7 @@ export function DocumentUpload({
           </select>
         </label>
         <p className="field-hint">
-          „Ersetzt vollständig“ nur wählen, wenn die alte Datei insgesamt ihre
-          Gültigkeit verliert. Abschnittsbezogene Änderungen als Nachtrag
-          ergänzen.
+          Wähle bei Teiländerungen „Nachtrag“. Ersetzte Dateien bleiben in der Historie.
         </p>
         <label className="compact-field">
           <span>Datei (PDF, MD, TXT, Word (.docx) · max. 10 MB)</span>
@@ -184,10 +201,9 @@ export function DocumentUpload({
             <option value="pdf_extractor">Lokaler PDF-Extraktor</option>
           </select>
         </label>
-        <p className="field-hint">
-          Markdown-, Text- und Word-Dateien werden direkt als Text eingelesen. PDFs werden mit dem
-          gewählten Verfahren erfasst.
-        </p>
+        {file?.name.toLowerCase().endsWith(".pdf") && <p className="field-hint">
+          {reader === "copilot_vision" ? "Bei Analysestart erhält Copilot die PDF-Seiten als Bilder." : "Der lokale PDF-Extractor liest die Datei. Copilot bewertet den erfassten Inhalt."}
+        </p>}
         {error && (
           <p className="run-error" role="alert">
             {error}
@@ -196,14 +212,14 @@ export function DocumentUpload({
         <div className="modal-actions">
           <button
             className="button primary"
-            disabled={busy || !file}
+            disabled={busy || !file || (newSupplier && !displayName.trim())}
             type="submit"
           >
             {busy && <LoaderCircle className="spin" size={15} />}Dokument
             übernehmen
           </button>
         </div>
-      </form>
+      </form>}
     </Modal>
   );
 }

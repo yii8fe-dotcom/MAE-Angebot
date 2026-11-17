@@ -1,7 +1,7 @@
 import { ArrowRight, ArrowUpRight, LoaderCircle, PlugZap } from "lucide-react";
 import type { ComparisonController } from "../hooks/useComparison";
 import type { Project } from "../types";
-import { ModelOptionsFields } from "../components/ModelOptionsFields";
+import { AnalysisOptionsFields } from "../components/ModelOptionsFields";
 import { DesktopControls, useDesktop } from "../components/DesktopControls";
 import { DiagnosticDownload } from "../components/DiagnosticDownload";
 export function ConnectionView({
@@ -16,10 +16,6 @@ export function ConnectionView({
     connection,
     mode,
     setMode,
-    model,
-    setModel,
-    readerModel,
-    setReaderModel,
     busy,
     checkConnection,
     setView,
@@ -36,11 +32,10 @@ export function ConnectionView({
         </div>
         <div>
           <h2>GitHub Copilot</h2>
-          <p>Offizielles Python SDK · Freigegebener GitHub-Zugang</p>
         </div>
         <span
           className={
-            "ready-pill " + (!connection.connected ? "disconnected" : "")
+            "ready-pill " + (connection.connected ? "connected" : "disconnected")
           }
         >
           {connection.connected ? (connection.catalogue_available === false ? "Verbunden · Auto" : "Verbunden") : "Nicht verbunden"}
@@ -57,16 +52,15 @@ export function ConnectionView({
           onChange={(e) => setMode(e.target.value as "demo" | "copilot")}
         >
           <option value="demo" disabled={!project.is_demo}>
-            Demo · vorbereitete Beispielbewertungen
+            Demo · vorbereitete Bewertungen
           </option>
           <option value="copilot">
-            GitHub Copilot · echte Dokumentanalyse
+            GitHub Copilot · Dokumentanalyse
           </option>
         </select>
         {locked && (
           <p className="field-hint">
-            Für diesen Vergleich ist der Modus festgelegt, damit echte und
-            simulierte Bewertungen getrennt bleiben.
+            Der Analysemodus für diesen Vergleich ist festgelegt.
           </p>
         )}
         <div className="connection-status">
@@ -89,79 +83,23 @@ export function ConnectionView({
           )}
           Verbindung prüfen
         </button>
-        {connection.connected && (
-          <>
-            <label className="field-label model-label" htmlFor="model">
-              Modell für Anforderungs-, Angebotsprüfung und Chat
-            </label>
-            <select
-              id="model"
-              value={model}
-              disabled={project.run.status === "running"}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              <option value="">Modell wählen</option>
-              {model && !connection.models.some(m => m.id === model) && <option value={model}>{model} · derzeit nicht verfügbar</option>}
-              {connection.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.id === "auto" ? " · Automatische Modellwahl" : m.vision ? " · Bildverständnis" : m.vision === false ? " · Text" : ""}
-                </option>
-              ))}
-            </select>
-            <ModelOptionsFields prefix="evaluation" model={connection.models.find(m => m.id === model)}
-              options={state.modelOptions} onChange={state.setModelOptions} disabled={project.run.status === "running"} />
-            <p className="field-hint">Diese Einstellungen gelten auch für neue Fragen im Analyse-Chat. Bereits abgeschlossene Bewertungen bleiben dabei erhalten.</p>
-            {project.documents.some(
-              (d) => d.active !== false && d.reader === "copilot_vision",
-            ) && (
-              <>
-                <label
-                  className="field-label model-label"
-                  htmlFor="reader-model"
-                >
-                  Modell zum Lesen der PDF-Seiten
-                </label>
-                <select
-                  id="reader-model"
-                  value={readerModel}
-                  disabled={project.run.status === "running"}
-                  onChange={(e) => setReaderModel(e.target.value)}
-                >
-                  <option value="">
-                    Bewertungsmodell verwenden (Bildverständnis erforderlich)
-                  </option>
-                  {readerModel && !connection.models.some(m => m.id === readerModel && m.vision) && <option value={readerModel}>{readerModel} · derzeit nicht verfügbar</option>}
-                  {connection.models
-                    .filter((m) => m.vision)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                </select>
-                {readerModel ? <ModelOptionsFields prefix="reader" model={connection.models.find(m => m.id === readerModel)}
-                  options={state.readerOptions} onChange={state.setReaderOptions} disabled={project.run.status === "running"} />
-                  : <p className="field-hint">Modell, Effort und Kontextfenster werden von der Angebotsprüfung übernommen.</p>}
-              </>
-            )}
-            <p className="field-hint">
-              Lese- und Bewertungsmodell können getrennt gewählt werden. Ein
-              Wechsel von Modell, Effort oder Kontext startet beim nächsten Analysestart eine neue Prüfversion; betroffene Seiten
-              oder Bewertungen werden erneut bearbeitet.
-            </p>
-            <p className="field-hint">Das Kontextfenster begrenzt eine einzelne Copilot-Anfrage. Die Dokumente werden weiterhin vollständig in Arbeitspaketen erschlossen; es ist kein Seitenlimit.</p>
-          </>
-        )}
+        {connection.connected && !state.confirmLive && <AnalysisOptionsFields state={state} project={project} />}
+        {state.profileConsent && <div className="setup-steps">
+          <h3>Dokumentübertragung an GitHub Copilot</h3>
+          <p>Für dieses lokale Profil und diesen Zugang ist die Übertragung bei einem Analysestart freigegeben.</p>
+          <button className="button secondary" disabled={!!busy} onClick={() => void state.revokeConsent()}>
+            Freigabe widerrufen
+          </button>
+        </div>}
         <div className="setup-steps">
-          <h3>Den Firmenzugang einrichten</h3>
+          <h3>Firmenzugang einrichten</h3>
           {desktop ? <>
-            <p>Öffne die Einrichtung, erstelle deinen freigegebenen GitHub-Zugang und speichere ihn dort.
-              Danach hier die Verbindung prüfen und ein Modell auswählen. Ein Neustart ist nicht nötig.</p>
+            <p>Speichere deinen freigegebenen GitHub-Zugang in den Einstellungen. Prüfe anschließend die Verbindung und wähle ein Modell.</p>
             <DesktopControls setupOnly />
             <p>Der Zugang wird in deinem Windows-Konto verschlüsselt gespeichert.
               Die Anmeldung in VS Code wird nicht automatisch übernommen.</p>
           </> : <>
+          <details><summary>Serverbetrieb einrichten</summary>
           <ol>
             <li>
               Für den Zugang müssen GitHub Copilot CLI/SDK und die verwendeten
@@ -179,8 +117,9 @@ export function ConnectionView({
           </ol>
           <p>
             Die Anmeldung im VS-Code-Chat wird nicht automatisch übernommen.
-            Zugangsdaten werden nicht im Browser abgefragt oder angezeigt.
+            Zugangsdaten werden serverseitig eingerichtet.
           </p>
+          </details>
           </>}
           <a
             className="text-button"
@@ -192,9 +131,8 @@ export function ConnectionView({
           </a>
         </div>
         <div className="setup-steps">
-          <h3>Optional: vorhandener PDF-Extractor</h3>
-          {desktop ? <p>Die lokale Adresse und das Modell lassen sich unter „Zugang und Einstellungen“ eintragen.
-            Der PDF-Extractor läuft separat. Für das Lesen über Copilot ist er nicht erforderlich.</p> :
+          <h3>Lokaler PDF-Extractor (optional)</h3>
+          {desktop ? <p>Trage Adresse und Modell unter „Zugang und Einstellungen“ ein. Starte den PDF-Extractor separat.</p> :
           <p>
             Beim Anlegen eines Vergleichs auswählbar. Setze serverseitig{" "}
             <code>PDF_EXTRACTOR_URL</code> auf seine lokale Adresse, z. B.{" "}
@@ -204,16 +142,17 @@ export function ConnectionView({
           </p>
           }
         </div>
-        <button className="button primary" onClick={() => setView("matrix")}>
+        <button className="button primary" disabled={!!busy} onClick={() => {
+          setView("matrix");
+          if (mode === "copilot" && project.run.status !== "running") state.openStart();
+        }}>
           <ArrowRight size={16} />
-          Zum Vergleich
+          {mode === "copilot" && project.run.status !== "running" ? "Analyse vorbereiten" : "Zum Vergleich"}
         </button>
         <div className="setup-steps">
           <h3>Technische Diagnose</h3>
           <p>
-            Die letzten Analyseläufe werden automatisch lokal protokolliert.
-            Der Bericht hilft bei der Fehlersuche und enthält keine Dokumenttexte,
-            Modellantworten oder Zugangsdaten. Er wird nur beim Herunterladen exportiert.
+            Lokales Laufprotokoll ohne Dokumenttexte, Modellantworten oder Zugangsdaten. Export per Download.
           </p>
           <DiagnosticDownload projectId={project.id} />
         </div>
