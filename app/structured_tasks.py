@@ -661,8 +661,6 @@ class StructuredTaskRunner:
         members=lambda item: (item,),
     ):
         """Consume valid independent units; record rejected units without inventing results."""
-        from .pdf_assets import PageRenderError
-
         items = list(items)
 
         def recoverable(error):
@@ -686,9 +684,8 @@ class StructuredTaskRunner:
                             phase,
                             str(key(member)),
                             error=error,
-                            reason=str(error)
-                            if isinstance(error, PageRenderError)
-                            else "Das vollständige Arbeitspaket passt nicht ins Eingabebudget."
+                            reason=getattr(error, "issue_reason", None)
+                            or "Das vollständige Arbeitspaket passt nicht ins Eingabebudget."
                             if isinstance(error, BudgetExceededError)
                             else None,
                             **target(member),

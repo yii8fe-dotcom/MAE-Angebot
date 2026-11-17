@@ -23,6 +23,7 @@ from .diagnostics import (
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
+from .prompt_registry import prompt_version
 from .prompts import validate_assessment
 from .retrieval import review_source_fingerprint
 from .scoring import propose_scores
@@ -57,6 +58,10 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
         kept = []
     elif pipeline_changed:
         kept = kept_after_reset(project)
+    if request.analysis_mode == "catalogue_batched":
+        # Machine results of an earlier comparison instruction are assessed again.
+        current = prompt_version("comparison_batch")
+        kept = [r for r in kept if r.reviewed_at or r.prompt_version in ("", None, current)]
     reread = [
         d
         for d in project.documents
@@ -232,7 +237,6 @@ class Engine:
                     }
                 )
                 if reset:
-                    project.results = change.kept
                     if change.pipeline_changed:
                         project.analysis.version = EVIDENCE_VERSION
                     project.analysis.document_plans = {}
@@ -263,10 +267,14 @@ class Engine:
                     )
                     for score in project.matrix.scores:
                         score.confirmed = score.manual = False
+            # The preview counts exactly these results; the comparison would drop the rest.
+            project.results = change.kept
             for document in change.reread:
                 document.sections = []
                 document.read_complete = False
                 document.reader_model = None
+            if change.reread:
+                project.analysis.reference_complete = project.analysis.offers_complete = False
             if reparsed:
                 project.documents = [reparsed.get(d.id, d) for d in project.documents]
                 project.analysis.reference_complete = project.analysis.offers_complete = False

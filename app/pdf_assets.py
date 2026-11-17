@@ -20,6 +20,11 @@ _PDFIUM_LOCK = threading.Lock()  # PDFium must not run on concurrent threads.
 class PageRenderError(BudgetExceededError):
     """One page cannot become a page image; only that page remains an open point."""
 
+    @property
+    def issue_reason(self):
+        # The message is code-owned and names the cause for this page.
+        return str(self)
+
 
 def page_pixels(width: float, height: float) -> float:
     return width * height * (RENDER_DPI / 72) ** 2

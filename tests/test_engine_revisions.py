@@ -7,6 +7,7 @@ from app.demo import create_demo
 from app.engine import Engine, start_impact
 from app.models import StartRequest
 from app.project_changes import record_change
+from app.prompt_registry import prompt_version
 from app.store import ProjectStore
 
 
@@ -152,7 +153,13 @@ def test_start_matches_preview_for_comparison_and_reader_settings(
         offer.reader = "copilot_vision"
         offer.reader_model = "reader"
         offer.page_count = 1
+        for row in project.results:
+            row.prompt_version = prompt_version("comparison_batch")
+        outdated = project.results[0].model_copy(
+            update={"requirement_id": "earlier-instruction", "prompt_version": "comparison_batch:1"}
+        )
         rows = project.results.copy()
+        project.results.append(outdated)
         receipts = {
             "stored": ComparisonReceipt(
                 input_fingerprint="input", output_fingerprint="output", job_id="job"
@@ -173,7 +180,8 @@ def test_start_matches_preview_for_comparison_and_reader_settings(
         assert project.results == ([] if discard else rows)
         assert project.analysis.comparison_receipts == ({} if discard else receipts)
         assert impact["results_kept"] == len(project.results)
-        assert impact["results_reset"] == len(rows) - len(project.results)
+        # A machine result of an earlier comparison instruction is predicted and dropped.
+        assert impact["results_reset"] == len(rows) + 1 - len(project.results)
         assert impact["settings_changed"] == discard
         assert impact["pages_to_read"] == int(reread)
         assert offer.read_complete != reread
