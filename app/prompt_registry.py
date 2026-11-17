@@ -157,7 +157,8 @@ points=null. The best comparable solution receives 10. Give equivalent solutions
 Lower scores require an actual project-relevant disadvantage. An undescribed property earns
 no advantage; silence alone never warrants zero. If there is no relevant difference, all
 comparable suppliers receive 10. Mandatory compliance is assessed independently: the relatively
-best offer may still fail a requirement. Preserve fixed_points and calibrate the others to them.
+best offer may still fail a requirement. Preserve fixed_points and calibrate the others to them;
+at least one supplier must still receive 10.
 
 For criteria based on buyer experience, use internal_information where supplied and relevant
 offer evidence otherwise. Missing internal information is never a disadvantage.

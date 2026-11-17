@@ -10,6 +10,9 @@ from .prompt_registry import MAP, MAP_CORRECTION
 from .retrieval import fingerprint
 from .structured_tasks import ProviderTaskError, can_split, make_prompt
 
+# Requirements per call; the budget may still force smaller packets.
+MAPPING_PACKET_SIZE = 15
+
 
 def valid_mapping(row, allowed):
     ids = [match.criterion_id for match in row.matches]
@@ -161,7 +164,7 @@ async def map_requirements(runner, requirements, candidates, profile_id=""):
         return records, failures
 
     completed = await runner.collect(
-        batched(requirements, 15),
+        batched(requirements, MAPPING_PACKET_SIZE),
         classify,
         phase=phase,
         members=lambda packet: packet,
