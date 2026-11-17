@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.copilot_adapter import friendly_error, new_client, stop_client
 from app.copilot_models import available_models, model_limits, validate_options
-from app.criterion_mapping import map_atomic
+from app.criterion_mapping import map_requirements
 from app.evidence_models import AtomicRequirementRecord
 from app.models import Project, Run
 from app.retrieval import fingerprint
@@ -161,8 +161,8 @@ async def live_evaluation(args, fixtures):
                     ),
                 )
                 runner = StructuredTaskRunner(project, client, ProjectStore(Path(directory)))
-                for case in fixtures["cases"]:
-                    requirement = AtomicRequirementRecord(
+                requirements = [
+                    AtomicRequirementRecord(
                         id=case["id"],
                         title=case["id"],
                         text=case["text"],
@@ -174,24 +174,25 @@ async def live_evaluation(args, fixtures):
                             }
                         ],
                     )
-                    started = time.perf_counter()
-                    try:
-                        records = await map_atomic(
-                            runner, requirement, fixtures["criteria"], "synthetic-eval"
-                        )
-                        predictions[case["id"]] = [
-                            r.criterion_id for r in records if r.criterion_id
-                        ]
-                        details.append(
-                            {
-                                "id": case["id"],
-                                "latency_seconds": time.perf_counter() - started,
-                                "mappings": [r.model_dump() for r in records],
-                            }
-                        )
-                    except (ValueError, OSError) as error:
-                        predictions[case["id"]] = []
-                        errors.append({"id": case["id"], "error": friendly_error(error)})
+                    for case in fixtures["cases"]
+                ]
+                started = time.perf_counter()
+                failure_reason = "Zuordnung unvollständig."
+                try:
+                    records, valid_ids = await map_requirements(
+                        runner, requirements, fixtures["criteria"], "synthetic-eval"
+                    )
+                except (ValueError, OSError) as error:
+                    records, valid_ids = [], set()
+                    failure_reason = friendly_error(error)
+                latency = time.perf_counter() - started
+                for requirement in requirements:
+                    identifier = requirement.id
+                    mapped = [r for r in records if r.requirement_id == identifier]
+                    predictions[identifier] = [r.criterion_id for r in mapped if r.criterion_id]
+                    details.append({"id": identifier, "mappings": [r.model_dump() for r in mapped]})
+                    if identifier not in valid_ids:
+                        errors.append({"id": identifier, "error": failure_reason})
                 jobs = list(project.analysis.jobs.values())
                 in_tokens = (
                     sum(j.input_tokens or 0 for j in jobs)
@@ -224,7 +225,7 @@ async def live_evaluation(args, fixtures):
                         "output_tokens": out_tokens,
                         "input_budget_estimates": sum(j.input_tokens_bound for j in jobs),
                         "output_budget_estimates": sum(j.output_tokens_bound for j in jobs),
-                        "latency_seconds": sum(d["latency_seconds"] for d in details),
+                        "latency_seconds": latency,
                         "job_usage": [
                             {
                                 "id": j.id,

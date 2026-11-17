@@ -35,6 +35,8 @@ _KINDS = {
     "reference",
     "reference_context",
     "mapping",
+    "mapping_correction",
+    "citation_correction",
     "claim_extraction",
     "claim_routing",
     "offer",
@@ -51,6 +53,7 @@ _RESPONSES = (
     "ReferenceContextResponse",
     "MappingResponse",
     "CriteriaMappingResponse",
+    "CitationCorrectionResponse",
     "ClaimExtractionResponse",
     "ClaimRoutingResponse",
     "OfferResponse",
@@ -164,8 +167,12 @@ def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
     from .claim_pipeline import validate_routes
     from .conditions import validate_plan
-    from .criterion_mapping import validate_mapping
-    from .evidence_pipeline import _validate_condition_packet, _validate_source_response
+    from .criterion_mapping import valid_mapping
+    from .evidence_pipeline import (
+        _source_evidence,
+        _validate_condition_packet,
+        _validate_source_response,
+    )
     from .positive_safety import validate_safety
 
     data, kind = body["source_data"], body["task"]
@@ -188,7 +195,8 @@ def _semantic(result, body, model):
             if data.get("extraction_scope") == "primary_with_context"
             else None
         )
-        _validate_source_response(result, fragments, primary)
+        if _validate_source_response(result, fragments, primary):
+            raise ValueError("Einträge benötigen eine Zitatkorrektur.")
     elif (
         kind in {"document_structuring", "document_structure_boundary"}
         and model is evidence_models.DocumentStructureResponse
@@ -196,8 +204,26 @@ def _semantic(result, body, model):
         from .document_structure import validate_structure
 
         validate_structure(result, data["primary_ids"], [e["id"] for e in data["elements"]])
-    elif kind == "mapping" and model is evidence_models.CriteriaMappingResponse:
-        validate_mapping(result, data["criteria"])
+    elif (kind, model) in {
+        ("mapping", evidence_models.CriteriaMappingResponse),
+        ("mapping_correction", evidence_models.CriteriaMappingResponse),
+        ("citation_correction", evidence_models.CitationCorrectionResponse),
+    }:
+        if kind == "citation_correction":
+            fragments = [
+                evidence_models.SourceFragment.model_validate(f) for f in data["source_fragments"]
+            ]
+            primary = [f for f in fragments if f.id in data["primary_fragment_ids"]]
+            requested = {i["id"] for i in data["items"]}
+            result.retain(
+                requested, lambda row: not _source_evidence(row.evidence, fragments, primary)[1]
+            )
+        else:
+            allowed = {c["id"] for c in data["criteria"]}
+            requested = {r["id"] for r in data["requirements"]}
+            result.retain(requested, lambda row: valid_mapping(row, allowed))
+        if len(result.rows) != len(requested):
+            raise ValueError("Gültige Antworten fehlen für angeforderte Zeilen.")
     elif kind == "requirement_conditions" and model is evidence_models.ConditionPlanResponse:
         validate_plan(result, data["requirement"]["text"])
     elif kind == "claim_routing" and model is evidence_models.ClaimRoutingResponse:

@@ -104,12 +104,19 @@ context for EVERY condition. Do not turn OR alternatives into additional AND obl
 Judge each condition from the supplied evidence; identify unsupported components as
 not_evidenced in the explanation of the whole-unit judgment."""
 
-MAP = """Map this reference requirement to ALL applicable criteria in this packet; multiple
-matches are allowed. Use only supplied criterion IDs. Read each definition and explanation;
-position or similar wording alone is insufficient. Examples explain criteria but are not source
-evidence. Return criterion_id and a specific rationale for each match, with no duplicate IDs.
-If none applies, return matches=[] and a specific unmapped_reason. complete=true confirms
-assessment of all criteria in this packet, not other packets."""
+MAP = """Return one row per supplied requirement id, mapping it to ALL applicable criteria
+in this packet. Multiple matches are allowed. Use only supplied IDs. Read each definition and
+explanation. Position or similar wording alone is insufficient. Examples explain criteria but
+are not source evidence. For matches return criterion_id and a specific rationale, without duplicates, and
+leave unmapped_reason empty. If none applies, return matches=[] and a specific unmapped_reason.
+complete=true confirms assessment of all criteria in this packet."""
+
+MAP_CORRECTION = MAP + "\nCorrect only the supplied missing or invalid requirement rows."
+
+CITATION_CORRECTION = """For each listed item return its id and supporting original citations.
+Copy contiguous verbatim quotes with their supplied document_id and section_id. At least one
+quote must come from a primary_fragment_id. Context may only support that primary statement.
+Keep the item's meaning unchanged. If unsupported, return empty evidence. Do not invent quotes."""
 
 CLAIMS = """Extract ALL factual statements from the supplied offer topic block independently
 of a requirement catalogue. Preserve values, units, scope, options, exclusions, limitations,
@@ -321,7 +328,9 @@ PROMPTS = {
     "reference_context": ("3", REFERENCE_CONTEXT),
     "reference": ("7", EXTRACT),
     "requirement_deduplication": ("2", DEDUPLICATE),
-    "mapping": ("3", MAP),
+    "mapping": ("4", MAP),
+    "mapping_correction": ("1", MAP_CORRECTION),
+    "citation_correction": ("1", CITATION_CORRECTION),
     "claim_extraction": ("5", CLAIMS),
     "claim_routing": ("2", ROUTE),
     "comparison": ("6", COMPARE),

@@ -86,7 +86,7 @@ def test_oversize_stored_page_is_an_open_point_and_later_pages_are_read(tmp_path
     project = project_with(document)
     calls = fake_pages(monkeypatch)
     assert asyncio.run(prepare_documents(project, object(), ProjectStore(tmp_path)))
-    assert calls == [1, 3] and [s.id for s in document.sections] == ["p1", "p3"]
+    assert sorted(calls) == [1, 3] and [s.id for s in document.sections] == ["p1", "p3"]
     assert not document.read_complete
     issue = project.analysis.processing_issues[issue_key("document_reading", f"{document.id}:p2")]
     assert "Bildlimit" in issue.reason and issue.status == "failed"

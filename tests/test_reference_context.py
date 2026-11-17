@@ -26,7 +26,13 @@ def test_context_only_reference_is_covered_without_becoming_supplier_obligation(
     class Model:
         async def run_structured_task(self, kind, payload, *_):
             if kind == "mapping":
-                return {"complete": True, "matches": [], "unmapped_reason": "No fitting criterion."}
+                return {
+                    "complete": True,
+                    "rows": [
+                        {"id": r["id"], "matches": [], "unmapped_reason": "No fitting criterion."}
+                        for r in payload["requirements"]
+                    ],
+                }
             assert kind == "reference"
             source = payload["source_fragments"][0]
             return {

@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.evidence_pipeline import run_evidence_pipeline
@@ -90,7 +91,15 @@ def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):
                 if kind == "mapping":
                     return {
                         "complete": True,
-                        "matches": [{"criterion_id": "c-takt", "rationale": "Offline-Zuordnung"}],
+                        "rows": [
+                            {
+                                "id": r["id"],
+                                "matches": [
+                                    {"criterion_id": "c-takt", "rationale": "Offline-Zuordnung"}
+                                ],
+                            }
+                            for r in payload["requirements"]
+                        ],
                     }
                 if kind == "claim_extraction":
                     return {
@@ -163,5 +172,102 @@ def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):
         assert len(calls) == count
         assert restored.requirements[0].model_dump() == requirement.model_dump()
         assert restored.results[0].model_dump() == project.results[0].model_dump()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["reference", "claim_extraction"])
+@pytest.mark.parametrize("needs_correction", [False, True])
+def test_extraction_keeps_valid_quotes_and_repairs_only_unanchored_items(
+    tmp_path, kind, needs_correction
+):
+    from app.document_structure import SourceBundle
+    from app.evidence_models import ClaimExtractionResponse, ReferenceResponse
+    from app.evidence_pipeline import extract_bundle
+    from app.prompt_registry import CLAIMS
+    from app.retrieval import document_fragments
+    from app.structured_tasks import StructuredTaskRunner
+
+    async def scenario():
+        project, store = fixture_project(), ProjectStore(tmp_path)
+        source = document_fragments(project.documents[0], 1000)[0]
+        bundle = SourceBundle("block", "Block", "content", [source])
+        quote = {
+            "document_id": source.document_id,
+            "section_id": source.section_id,
+            "quote": source.text,
+        }
+        bad = {**quote, "quote": "Foreign quote!"}
+        field = "requirements" if kind == "reference" else "claims"
+        model = ReferenceResponse if kind == "reference" else ClaimExtractionResponse
+        instruction = EXTRACT if kind == "reference" else CLAIMS
+        calls = []
+        repair_last = False
+
+        class Model:
+            async def run_structured_task(self, task, payload, *_):
+                calls.append((task, payload))
+                if task == kind:
+                    items = [
+                        {
+                            "text": text,
+                            "evidence": [bad] if needs_correction and i in (0, 2) else [quote, bad],
+                        }
+                        for i, text in enumerate(("First", "Second", "Third"))
+                    ]
+                    if kind == "reference":
+                        for item in items:
+                            item["title"] = item["text"]
+                    return {"complete": True, field: items}
+                assert task == "citation_correction"
+                assert payload["source_fragments"] == calls[0][1]["source_fragments"]
+                assert "_validation_retry" not in payload
+                assert all(
+                    set(item)
+                    == {"id", "text", "reasons"} | ({"title"} if kind == "reference" else set())
+                    and item["reasons"]
+                    for item in payload["items"]
+                )
+                return {
+                    "complete": True,
+                    "rows": [
+                        {
+                            "id": item["id"],
+                            "evidence": [bad]
+                            if item["id"] == "2" and not repair_last
+                            else [quote, bad],
+                        }
+                        for item in payload["items"]
+                    ],
+                }
+
+        async def extract():
+            return await extract_bundle(
+                StructuredTaskRunner(project, Model(), store), bundle, kind, instruction, model
+            )
+
+        results, failures = await extract()
+        assert len(calls) == 1 + needs_correction and bool(failures) == needs_correction
+        accepted = getattr(results[0][1], field)
+        assert [item.text for item in accepted] == (
+            ["First", "Second"] if needs_correction else ["First", "Second", "Third"]
+        )
+        assert all([c.model_dump() for c in item.evidence] == [quote] for item in accepted)
+        assert all(
+            "Foreign quote!" not in json.dumps(job.result) for job in project.analysis.jobs.values()
+        )
+        if needs_correction:
+            assert [item["text"] for item in calls[1][1]["items"]] == ["First", "Third"]
+            store = ProjectStore(tmp_path)
+            project = store.get(project.id)
+            repair_last = True
+            results, failures = await extract()
+            assert not failures and len(calls) == 3
+            assert [item["text"] for item in calls[2][1]["items"]] == ["Third"]
+            assert [item.text for item in getattr(results[0][1], field)] == [
+                "First",
+                "Second",
+                "Third",
+            ]
 
     asyncio.run(scenario())

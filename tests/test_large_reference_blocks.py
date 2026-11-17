@@ -8,6 +8,7 @@ specifications then yielded only the handful of requirements from small sections
 import asyncio
 import re
 
+import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.evidence_models import SourceCitation, SourceFragment
@@ -49,10 +50,10 @@ def large_specification():
 class SpecificationModel(FakeModel):
     """Groups all table pages into one topic and extracts one requirement per row."""
 
-    def __init__(self, *, bad_rows=(), persistent_rows=(), incomplete_above=None):
+    def __init__(self, *, bad_rows=(), persistent_rows=(), rejected_block=None):
         super().__init__()
         self.bad_rows, self.persistent_rows = set(bad_rows), set(persistent_rows)
-        self.incomplete_above = incomplete_above
+        self.rejected_block = rejected_block
         self.reference_payloads = []
 
     async def run_structured_task(self, kind, payload, schema, model):
@@ -69,6 +70,29 @@ class SpecificationModel(FakeModel):
                 + [{"topic": "Technische Anforderungen", "role": "content", "primary_ids": table}],
                 "global_context_ids": [],
             }
+        if kind == "citation_correction":
+            self.reference_payloads.append(payload)
+            rows = []
+            for item in payload["items"]:
+                for fragment in payload["source_fragments"]:
+                    for line in fragment["text"].splitlines():
+                        row = ROW.match(line)
+                        if row and row.group(2).strip() == item["title"]:
+                            rows.append(
+                                {
+                                    "id": item["id"],
+                                    "evidence": [
+                                        {
+                                            "document_id": fragment["document_id"],
+                                            "section_id": fragment["section_id"],
+                                            "quote": "foreign"
+                                            if int(row.group(1)) in self.persistent_rows
+                                            else line,
+                                        }
+                                    ],
+                                }
+                            )
+            return {"complete": True, "rows": rows}
         if kind == "reference":
             self.reference_payloads.append(payload)
             return self.extract(payload)
@@ -78,13 +102,8 @@ class SpecificationModel(FakeModel):
         primary = [
             f for f in payload["source_fragments"] if f["id"] in payload["primary_fragment_ids"]
         ]
-        reported = {
-            e["field"][1]
-            for e in (payload.get("_validation_retry") or {}).get("errors") or []
-            if e["field"][0] == "requirements"
-        }
-        if self.incomplete_above and len(primary) > self.incomplete_above:
-            return {"complete": False, "requirements": []}
+        if self.rejected_block is not None and len(primary) > 1:
+            return self.rejected_block
         requirements = []
         for fragment in primary:
             for line in fragment["text"].splitlines():
@@ -92,10 +111,7 @@ class SpecificationModel(FakeModel):
                 if not row and line.startswith("|"):
                     continue
                 quote, number = line, int(row.group(1)) if row else None
-                index = len(requirements)
-                if number in self.persistent_rows or (
-                    number in self.bad_rows and index not in reported
-                ):
+                if number in self.persistent_rows or number in self.bad_rows:
                     quote = " ".join(c.strip() for c in line.strip("|").split("|"))
                 requirements.append(
                     {
@@ -129,13 +145,20 @@ def test_every_bad_quote_is_reported_so_one_correction_keeps_the_whole_block(tmp
     project = run(tmp_path, model)
     assert len(project.analysis.extracted_requirements) == 44
     assert project.analysis.reference_complete
-    correction = next(p for p in model.reference_payloads if "_validation_retry" in p)
-    rules = [e["rule"] for e in correction["_validation_retry"]["errors"]]
-    assert rules == ["nonempty_exact_source_quote", "nonempty_exact_source_quote"]
+    [correction] = [p for p in model.reference_payloads if "items" in p]
+    assert [item["title"] for item in correction["items"]] == ["Parameter 7", "Parameter 23"]
+    assert all(item["reasons"] for item in correction["items"])
 
 
-def test_block_reported_incomplete_is_split_instead_of_dropped(tmp_path):
-    project = run(tmp_path, SpecificationModel(incomplete_above=1))
+@pytest.mark.parametrize(
+    "answer", [{"complete": False, "requirements": []}, {"complete": True}, "{"]
+)
+def test_rejected_envelope_is_corrected_then_split_without_losing_items(tmp_path, answer):
+    model = SpecificationModel(rejected_block=answer)
+    project = run(tmp_path, model)
+    root = [p for p in model.reference_payloads if len(p["primary_fragment_ids"]) == 4]
+    assert len(root) == 2 and "_validation_retry" in root[1]
+    assert root[0]["source_fragments"] == root[1]["source_fragments"]
     assert len(project.analysis.extracted_requirements) == 44
     assert project.analysis.reference_complete
     assert not open_issues(project, "reference_extraction")
@@ -145,9 +168,9 @@ def test_persistently_rejected_part_keeps_its_validated_siblings_and_stays_visib
     project = run(tmp_path, SpecificationModel(persistent_rows={23}))
     titles = extracted_titles(project)
     assert "Parameter 23" not in titles
-    # Small sections and every other table page survive the rejected part.
+    # Even the other rows of the SAME table page survive.
     assert {t[:40] for t in SMALL} <= titles
-    assert {f"Parameter {n}" for n in [*range(1, 21), *range(31, 41)]} <= titles
+    assert {f"Parameter {n}" for n in range(1, 41) if n != 23} <= titles
     assert not project.analysis.reference_complete
     assert project.analysis.stages["reference_extraction"].status == "partial"
     [issue] = open_issues(project, "reference_extraction")
