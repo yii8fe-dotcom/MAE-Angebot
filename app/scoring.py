@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from .budgeting import BudgetExceededError
 from .document_structure import expand_context, source_units
 from .matrix_models import ScoreReview
-from .model_view import compact_fragment, section_aliases
 from .processing_issues import advisory_upgrade_ids, open_issues, resolve_issue
 from .prompt_registry import SCORE_INSTRUCTION
 from .response_validation import RequiredText
@@ -65,7 +64,7 @@ def _review_required(project, store, criterion, reason):
 
 
 def _payload(project, criterion):
-    from .catalogue_comparison import EXCERPT_NOTE, offer_excerpt_projection, offer_projection
+    from .catalogue_comparison import offer_projection
 
     batched = project.run.analysis_mode == "catalogue_batched"
     documents = {d.id: d for d in project.documents if d.active}
@@ -137,11 +136,6 @@ def _payload(project, criterion):
         offered_documents = [
             d for d in documents.values() if d.id in offer_ids and d.kind == "offer"
         ]
-        offer_alias = {
-            (d.id, identifier): alias
-            for d in offered_documents
-            for identifier, alias in section_aliases(d).items()
-        }
         gaps = []
         if not relevant:
             gaps.append(
@@ -163,7 +157,6 @@ def _payload(project, criterion):
                         f"Angebotsdokument {document.name}: Bildinhalt {image.id} ist offen."
                     )
         results = []
-        cited = set()
         for requirement in relevant:
             if requirement.comparison_uncertainty:
                 gaps.append(f"Referenz {requirement.id}: {requirement.comparison_uncertainty}")
@@ -175,19 +168,6 @@ def _payload(project, criterion):
                 results.append({"requirement_id": requirement.id, "status": "not_processed"})
                 continue
             quoted = evidence(result.evidence, allowed)
-            cited.update(
-                (c["document_id"], c["section_id"]) for c in quoted if c["document_id"] in offer_ids
-            )
-            # Offer citations use the same short section aliases as the offer view.
-            shown = [
-                {
-                    **c,
-                    "section_id": offer_alias.get(
-                        (c["document_id"], c["section_id"]), c["section_id"]
-                    ),
-                }
-                for c in quoted
-            ]
             has_offer = any(c["document_id"] in offer_ids for c in quoted)
             if result.status in ("not_evidenced", "contradictory"):
                 label = "nicht belegt" if result.status == "not_evidenced" else "widersprüchlich"
@@ -211,7 +191,7 @@ def _payload(project, criterion):
                     "status": result.status,
                     "rationale": result.rationale,
                     "clarification": result.clarification,
-                    "evidence": shown,
+                    "evidence": quoted,
                     "condition_results": [c.model_dump() for c in result.condition_results],
                 }
             )
@@ -219,12 +199,7 @@ def _payload(project, criterion):
             {
                 "supplier_id": supplier.id,
                 "name": supplier.name,
-                # Requirement comparisons already read the complete offers; scoring reads
-                # their cited sections in context. Without assigned requirements the
-                # criterion can only be judged against the complete offers.
-                "documents": offer_excerpt_projection(offered_documents, cited)
-                if relevant
-                else offer_projection(offered_documents),
+                "documents": offer_projection(offered_documents),
                 "unavailable_document_ids": sorted(offer_ids - available_ids),
                 "evidence_available": any(
                     section.text.strip() for d in offered_documents for section in d.sections
@@ -253,13 +228,13 @@ def _payload(project, criterion):
         document = documents[fragment.document_id]
         section = next(s for s in document.sections if s.id == fragment.section_id)
         sources[(document.id, section.id)] = {
-            **compact_fragment(fragment),
+            **fragment.model_dump(),
             "text": section.text,
             "revision": document.revision,
             "sha256": document.sha256,
+            "reader_metadata": section.reader_metadata,
         }
     return {
-        **({"offer_scope": EXCERPT_NOTE} if relevant else {}),
         "criterion": {
             "id": criterion.id,
             "title": criterion.title,

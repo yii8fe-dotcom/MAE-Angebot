@@ -194,7 +194,6 @@ def test_rubric_proposals_are_unconfirmed_and_include_every_supplier_original_ev
     assert len(payload["source_fragments"]) == 3
     assert "including loading and unloading" in payload["source_fragments"][0]["text"]
     assert set(payload) == {
-        "offer_scope",
         "criterion",
         "requirements",
         "suppliers",
@@ -367,18 +366,12 @@ def test_batched_scoring_receives_original_offer_order_tables_and_annexes_withou
     payload = _payload(project, project.matrix.criteria[0])
 
     suppliers = {s["supplier_id"]: s for s in payload["suppliers"]}
-    # The cited section and its neighbour reach the model in original order; the annex
-    # without citations for this criterion is left to the completed comparison.
-    assert [d["document_id"] for d in suppliers["a"]["documents"]] == [offer.id]
-    assert suppliers["a"]["documents"][0]["excerpt"] is True
-    assert [s["id"] for s in suppliers["a"]["documents"][0]["sections"]] == ["e1", "e2"]
-    # Original text reaches the model with short aliases; labels and raw formatting stay stored.
-    assert suppliers["a"]["documents"][0]["sections"][1] == {
-        "id": "e2",
-        "kind": "table",
-        "text": "Operation | Duration\nLoading | 2 s",
-    }
-    assert "complete offer" in payload["offer_scope"]
+    assert [d["document_id"] for d in suppliers["a"]["documents"]] == [offer.id, annex.id]
+    assert [s["id"] for s in suppliers["a"]["documents"][0]["sections"]] == ["s1", "timing-table"]
+    assert suppliers["a"]["documents"][0]["sections"][1] == offer.sections[1].model_dump(
+        exclude={"reading_attempts"}, exclude_none=True
+    )
+    assert suppliers["a"]["documents"][1]["sections"][0]["text"] == annex.sections[0].text
     assert [d["document_id"] for d in suppliers["b"]["documents"]] == ["offer-b"]
     assert "evidence" not in payload["requirements"][0]
     assert all(source["kind"] == "offer" for source in payload["source_fragments"])
@@ -554,62 +547,3 @@ def test_scoring_archives_and_migrates_only_known_historical_factual_gates():
             project.analysis.processing_issues[identifier].model_dump() == prior_issues[identifier]
         )
     assert [s.points for s in project.matrix.scores] == [10, 7]
-
-
-def test_scoring_excerpts_cited_sections_with_neighbours_and_preceding_heading():
-    from app.scoring import _payload
-
-    project = project_fixture()
-    offer = project.documents[1]
-    heading = Section(
-        id="h",
-        label="Heading",
-        text="Leistungsdaten",
-        kind="paragraph",
-        blocks=[
-            {
-                "type": "paragraph",
-                "formatting": [
-                    {
-                        "tag": "pPr",
-                        "attributes": {},
-                        "children": [
-                            {"tag": "outlineLvl", "attributes": {"val": "0"}, "children": []}
-                        ],
-                    }
-                ],
-            }
-        ],
-    )
-    filler = [Section(id=f"f{i}", label=f"F{i}", text=f"Unrelated clause {i}.") for i in range(6)]
-    cited = offer.sections[0]
-    offer.sections = [
-        heading,
-        *filler,
-        cited,
-        *[s.model_copy(update={"id": "after-" + s.id}) for s in filler],
-    ]
-    payload = _payload(project, project.matrix.criteria[0])
-    documents = next(s for s in payload["suppliers"] if s["supplier_id"] == "a")["documents"]
-    # Aliases follow the original order: h=e1, f0..f5=e2..e7, s1=e8, after-f0..=e9..
-    assert [s["id"] for s in documents[0]["sections"]] == ["e1", "e6", "e7", "e8", "e9", "e10"]
-    assert [s["text"] for s in documents[0]["sections"]][:3] == [
-        "Leistungsdaten",
-        "Unrelated clause 4.",
-        "Unrelated clause 5.",
-    ]
-    assert documents[0]["omitted_sections"] == len(offer.sections) - 6
-
-
-def test_criterion_without_requirements_is_scored_against_complete_offers():
-    from app.scoring import _payload
-
-    project = project_fixture()
-    project.matrix.criteria[0].requirement_ids = []
-    project.requirements[0].criterion_ids = []
-    project.documents[1].sections.append(Section(id="s2", label="Page 2", text="More details."))
-    payload = _payload(project, project.matrix.criteria[0])
-    documents = next(s for s in payload["suppliers"] if s["supplier_id"] == "a")["documents"]
-    assert "offer_scope" not in payload
-    assert "excerpt" not in documents[0]
-    assert [s["id"] for s in documents[0]["sections"]] == ["e1", "e2"]

@@ -3,6 +3,7 @@
 from .budgeting import BudgetExceededError
 from .claim_pipeline import extract_claims, route_batches, route_claims
 from .conditions import aggregate_conditions, plan_conditions
+from .criterion_mapping import map_atomic
 from .diagnostics import diagnostic_context, operation, record
 from .document_structure import (
     SourceBundle,
@@ -24,7 +25,6 @@ from .evidence_models import (
     RequirementDeduplicationResponse,
     SafetyResponse,
 )
-from .model_view import compact_fragment
 from .positive_safety import GUARD, high_risk, scan_remaining
 from .processing_issues import note_issue, open_issues, resolve_issue
 from .prompt_registry import COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
@@ -355,34 +355,18 @@ async def _map_requirements(project, runner):
             {"id": c.id, "title": c.title, "explanation": c.text, "example": ""} for c in catalog
         ]
 
-    from .criterion_mapping import MAPPING_BATCH_SIZE, map_batch
-
-    async def classify(batch):
-        return await map_batch(
-            runner,
-            [a.model_copy(deep=True) for a in batch],
-            candidates,
-            matrix.profile_id if matrix else "",
+    async def classify(atomic):
+        return await map_atomic(
+            runner, atomic.model_copy(deep=True), candidates, matrix.profile_id if matrix else ""
         )
 
-    atomics = project.analysis.requirements
-    batches = [
-        atomics[i : i + MAPPING_BATCH_SIZE] for i in range(0, len(atomics), MAPPING_BATCH_SIZE)
-    ]
-    mapped = await runner.collect(
-        batches,
+    classifications = await runner.collect(
+        project.analysis.requirements,
         classify,
         phase="criterion_mapping",
-        key=lambda b: "batch:" + fingerprint([a.id for a in b]),
-        target=lambda b: {"fragment_ids": [a.id for a in b]},
+        key=lambda a: a.id,
+        target=lambda a: {"requirement_id": a.id},
     )
-    by_id = {a.id: a for a in atomics}
-    classifications = [
-        (by_id[identifier], records)
-        for _, result in mapped
-        for identifier, records in result.items()
-        if identifier in by_id
-    ]
     runner.assert_current()
     active_ids = {a.id for a in project.analysis.requirements}
     valid_ids = {a.id for a, _ in classifications}
@@ -652,7 +636,7 @@ def comparison_payload(request, supplier_id, reference, bundle, themes=()):
         **bundle.payload(),
         "requirement": request,
         "supplier_id": supplier_id,
-        "source_fragments": [compact_fragment(f) for f in scope],
+        "source_fragments": [f.model_dump() for f in scope],
     }
     if themes:
         payload["theme_blocks"] = [
@@ -1066,9 +1050,8 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
         ]
     )
     from .claim_pipeline import CLAIMS, ROUTE
-    from .criterion_mapping import MAP, MAP_BATCH
+    from .criterion_mapping import MAP
     from .evidence_models import (
-        BatchMappingResponse,
         ClaimExtractionResponse,
         ClaimRoutingResponse,
         CriteriaMappingResponse,
@@ -1210,7 +1193,6 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
         "criterion_mapping",
         [
             signature(mapping_runner, "mapping", MAP, CriteriaMappingResponse),
-            signature(mapping_runner, "mapping_batch", MAP_BATCH, BatchMappingResponse),
             factual_catalog,
             getattr(matrix, "profile_id", ""),
             [r.model_dump(exclude={"criterion_ids"}) for r in project.analysis.requirements],

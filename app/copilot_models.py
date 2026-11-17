@@ -30,22 +30,6 @@ def model_limits(model, context_tier="default"):
     return {"context_tokens": context, "max_prompt_tokens": prompt, "max_output_tokens": output}
 
 
-AUTO_MODEL = "auto"
-# Copilot's Auto routing (the only choice on Student plans) reports no limits. It may
-# route to smaller models, so these bounds stay well below their context windows.
-# Oversized work is split by the regular budget logic; nothing is truncated.
-AUTO_LIMITS = {"context_tokens": 80_000, "max_prompt_tokens": 64_000, "max_output_tokens": 8_192}
-AUTO_LIMITS_SOURCE = "conservative-auto-defaults"
-
-
-def work_limits(model, context_tier="default"):
-    """Limits for actual work: provider metadata, or conservative bounds for bare Auto."""
-    limits = model_limits(model, context_tier)
-    if getattr(model, "id", None) == AUTO_MODEL and not any(limits.values()):
-        return {**AUTO_LIMITS, "source": AUTO_LIMITS_SOURCE}
-    return limits
-
-
 def model_choice(model):
     supports = getattr(getattr(model, "capabilities", None), "supports", None)
     prices = getattr(getattr(model, "billing", None), "token_prices", None)
@@ -123,38 +107,9 @@ def output_budget(limits, requested=None):
     return maximum if requested is None else requested
 
 
-# Answer space every call keeps free when the provider maximum applies. Measured
-# comparison packets of ten requirements needed about 1-3k output tokens including
-# reasoning; 32k leaves room for high reasoning effort without starving the input.
-DEFAULT_OUTPUT_RESERVE = 32_768
-
-
-def output_reserve(output, requested=None):
-    """An explicit output budget is reserved in full; otherwise up to 32k of the maximum."""
-    return output if requested is not None else min(output, DEFAULT_OUTPUT_RESERVE)
-
-
-def output_capabilities(max_output_tokens):
-    """Session options that pass the answer limit to the provider runtime."""
-    if not positive(max_output_tokens):
-        return {}
-    from copilot import ModelCapabilitiesOverride, ModelLimitsOverride
-
-    return {
-        "model_capabilities": ModelCapabilitiesOverride(
-            limits=ModelLimitsOverride(max_output_tokens=max_output_tokens)
-        )
-    }
-
-
 def resolve_budgets(limits, requested_input=250_000, requested_output=None, reserve=8192):
-    """Resolve requested ceilings without changing the chosen model/effort/tier.
-
-    The input ceiling leaves both the context reserve and an explicit answer reserve
-    free, so a full prompt can never squeeze the response below that reserve.
-    """
+    """Resolve requested ceilings without changing the chosen model/effort/tier."""
     output = output_budget(limits, requested_output)
-    answer = output_reserve(output, requested_output)
     context = positive(limits.get("context_tokens"))
     if context is None:
         raise ValueError(
@@ -164,7 +119,7 @@ def resolve_budgets(limits, requested_input=250_000, requested_output=None, rese
     maximum = min(
         requested_input,
         250_000,
-        context - reserve - answer - 1,
+        context - reserve - 1,
         positive(limits.get("max_prompt_tokens")) or context,
     )
     if maximum <= 0:
@@ -173,11 +128,10 @@ def resolve_budgets(limits, requested_input=250_000, requested_output=None, rese
         "context_tokens": context,
         "job_input_tokens": maximum,
         "output_tokens": output,
-        "output_reserve_tokens": answer,
         "context_reserve_tokens": reserve,
         "provider_input_tokens": limits.get("max_prompt_tokens"),
         "provider_output_tokens": limits["max_output_tokens"],
-        "limits_source": limits.get("source", "copilot-model-metadata"),
+        "limits_source": "copilot-model-metadata",
     }
 
 

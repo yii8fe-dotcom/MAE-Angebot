@@ -4,10 +4,10 @@ from uuid import uuid4
 from .copilot_adapter import friendly_error, new_client, start_client, stop_client
 from .copilot_models import (
     available_models,
+    model_limits,
     resolve_budgets,
     session_options,
     validate_options,
-    work_limits,
 )
 from .demo import demo_assessment
 from .diagnostics import (
@@ -107,6 +107,7 @@ class Engine:
                 or project.run.mapping_model != request.mapping_model
                 or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
                 or project.run.mapping_context_tier != request.mapping_context_tier
+                or project.run.budget_strategy != request.budget_strategy
                 or project.run.requested_input_tokens != request.job_input_tokens
                 or project.run.requested_output_tokens != request.output_tokens
             )
@@ -286,7 +287,7 @@ class Engine:
                     validate_options(
                         allowed[reader_model], session_options(project.run, reader=True)
                     )
-                limits = work_limits(allowed[project.run.model], project.run.context_tier)
+                limits = model_limits(allowed[project.run.model], project.run.context_tier)
                 for key, value in resolve_budgets(
                     limits, project.run.requested_input_tokens, project.run.requested_output_tokens
                 ).items():
@@ -318,7 +319,7 @@ class Engine:
                             "context_tier": project.run.mapping_context_tier,
                         },
                     )
-                    mapping_limits = work_limits(mapping_model, project.run.mapping_context_tier)
+                    mapping_limits = model_limits(mapping_model, project.run.mapping_context_tier)
                     mapping_budget = resolve_budgets(
                         mapping_limits,
                         project.run.requested_input_tokens,

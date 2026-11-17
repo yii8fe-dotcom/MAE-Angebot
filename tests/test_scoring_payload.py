@@ -8,7 +8,7 @@ import pytest
 from test_scoring import Client, Store, project_fixture
 
 from app.budgeting import BudgetExceededError
-from app.models import Evidence, Section
+from app.models import Section
 from app.prompt_registry import SCORE_INSTRUCTION
 from app.scoring import PointResponse, _payload, _scoring_input, propose_scores
 from app.scoring_payload import (
@@ -114,14 +114,6 @@ def repeated_offer_project():
                 blocks=[{"row": 1, "column": 1, "text": text, "span": 1}],
             )
             for index in range(40)
-        )
-    # Every fifth table is cited; with two neighbours each, the excerpt still spans all
-    # 41 sections, so the scoring input remains large.
-    for result in project.results:
-        offer = next(d for d in project.documents if d.id == f"offer-{result.supplier_id}")
-        result.evidence.extend(
-            Evidence(document_id=offer.id, section_id=f"table-{index}", quote=text[:60])
-            for index in range(2, 40, 5)
         )
     return project
 

@@ -1,11 +1,11 @@
 """Complete multi-label classification; batching changes context, never candidate coverage."""
 
 from .budgeting import BudgetExceededError
-from .evidence_models import BatchMappingResponse, CriteriaMappingResponse, MappingRecord
+from .evidence_models import CriteriaMappingResponse, MappingRecord
 from .matrix_models import GROUPS
-from .prompt_registry import MAP, MAP_BATCH
+from .prompt_registry import MAP
 from .retrieval import fingerprint
-from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
+from .structured_tasks import IncompleteTaskError, make_prompt
 from .validation_feedback import invalid_field
 
 
@@ -139,108 +139,3 @@ async def map_atomic(runner, atomic, candidates, profile_id=""):
             )
         )
     return records
-
-
-# Requirements per mapping call. One call per requirement made a 400-entry catalogue
-# cost 400 calls; the criteria list is short and identical for every requirement.
-MAPPING_BATCH_SIZE = 25
-
-
-def validate_batch_mapping(response, atomics, candidates):
-    expected = [a.id for a in atomics]
-    returned = [r.requirement_id for r in response.requirements]
-    if sorted(returned) != sorted(expected):
-        raise invalid_field(
-            "Jede übergebene Anforderung braucht genau einen Zuordnungseintrag.",
-            "requirements",
-            "requirement_id",
-            rule="exact_partition",
-            model_reason="Return exactly one entry for every supplied requirement_id.",
-        )
-    for index, entry in enumerate(response.requirements):
-        try:
-            validate_mapping(entry, candidates)
-        except ValueError as error:
-            for item in getattr(error, "validation_feedback", []):
-                item["field"] = ["requirements", index, *item["field"]]
-            raise
-
-
-def batch_payload(atomics, candidates, candidate_fingerprint):
-    return {
-        "requirements": [a.model_dump(exclude={"criterion_ids"}) for a in atomics],
-        "criteria": candidates,
-        "candidate_fingerprint": candidate_fingerprint,
-    }
-
-
-def _records(requirement_id, response, job_id, catalog_hash):
-    records = [
-        MappingRecord(
-            requirement_id=requirement_id,
-            criterion_id=match.criterion_id,
-            rationale=match.rationale,
-            job_id=job_id,
-            candidate_fingerprint=catalog_hash,
-        )
-        for match in response.matches
-    ]
-    if not records:
-        records.append(
-            MappingRecord(
-                requirement_id=requirement_id,
-                rationale=response.unmapped_reason,
-                job_id=job_id,
-                candidate_fingerprint=catalog_hash,
-            )
-        )
-    return records
-
-
-async def map_batch(runner, atomics, candidates, profile_id=""):
-    """Records for several requirements from as few calls as the budget allows.
-
-    A batch that does not fit is halved; a single requirement that does not fit with
-    all criteria falls back to map_atomic, which splits the criteria instead. A batch
-    whose answer stays invalid after its correction is halved too, so one bad answer
-    never leaves a whole batch unmapped; at one requirement this is the former
-    per-requirement mapping.
-    """
-    catalog_hash = fingerprint([profile_id, candidates])
-    if not candidates:
-        return {
-            a.id: [
-                MappingRecord(
-                    requirement_id=a.id,
-                    rationale="Keine aktiven Kriterien.",
-                    job_id="",
-                    candidate_fingerprint=catalog_hash,
-                )
-            ]
-            for a in atomics
-        }
-    if len(atomics) == 1:
-        return {atomics[0].id: await map_atomic(runner, atomics[0], candidates, profile_id)}
-    try:
-        response, job_id = await runner.run(
-            "mapping_batch",
-            MAP_BATCH,
-            batch_payload(atomics, candidates, catalog_hash),
-            BatchMappingResponse,
-            lambda value: validate_batch_mapping(value, atomics, candidates),
-        )
-    except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
-        from .structured_tasks import can_split
-
-        rejected = isinstance(error, TaskValidationError) and error.recoverable_for_item
-        if not (rejected or can_split(error)):
-            raise
-        middle = len(atomics) // 2
-        return {
-            **await map_batch(runner, atomics[:middle], candidates, profile_id),
-            **await map_batch(runner, atomics[middle:], candidates, profile_id),
-        }
-    return {
-        entry.requirement_id: _records(entry.requirement_id, entry, job_id, catalog_hash)
-        for entry in response.requirements
-    }

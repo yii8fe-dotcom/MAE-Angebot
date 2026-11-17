@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from .budgeting import BudgetExceededError
 from .copilot_adapter import friendly_error
-from .copilot_models import AUTO_MODEL, output_capabilities
 from .diagnostics import job_scope, operation, record, record_failure
 from .evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from .prompt_registry import (
@@ -110,9 +109,6 @@ class SupplierConversation:
                 self.runner.budget.output_tokens,
                 self.runner.budget.context_tokens - tokens - self.runner.budget.reserve,
             )
-            # The session passes this answer limit to the provider; never promise more.
-            if self.runner.budget.session_output_limit:
-                available = min(available, self.runner.budget.session_output_limit)
             if available < max(1, demand):
                 raise BudgetExceededError("Für das Paket und die Antwort fehlt Sessionkontext.")
             if body["max_output_tokens"] <= available:
@@ -181,7 +177,6 @@ class SupplierConversation:
             enable_file_hooks=False,
             enable_host_git_operations=False,
             on_event=on_event,
-            **output_capabilities(self.runner.budget.session_output_limit),
         )
         try:
             self.session = await self.runner.client.create_session(**options)
@@ -338,12 +333,7 @@ class SupplierConversation:
                     getattr(data, "reasoning_effort", None) or job.reported_reasoning_effort
                 )
                 configuration_mismatch |= bool(
-                    # Auto routes to a concrete model by design; that is no mismatch.
-                    (
-                        job.reported_model
-                        and self.runner.model != AUTO_MODEL
-                        and job.reported_model != self.runner.model
-                    )
+                    (job.reported_model and job.reported_model != self.runner.model)
                     or (
                         job.reported_reasoning_effort
                         and self.runner.options.get("reasoning_effort")

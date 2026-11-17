@@ -132,7 +132,7 @@ def test_sdk_shutdown_cannot_overwrite_review_after_pause(tmp_path, monkeypatch)
 
         monkeypatch.setattr("app.engine.new_client", Client)
         monkeypatch.setattr(
-            "app.engine.work_limits",
+            "app.engine.model_limits",
             lambda *_: {
                 "context_tokens": 32000,
                 "max_prompt_tokens": None,

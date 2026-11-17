@@ -14,11 +14,11 @@ from .chat_context import AnalysisContext, ChatAnswer, source_key
 from .copilot_adapter import friendly_error, new_client, stop_client
 from .copilot_models import (
     available_models,
+    model_limits,
     output_budget,
     positive,
     session_options,
     validate_options,
-    work_limits,
 )
 from .models import now
 from .retrieval import token_upper_bound
@@ -314,7 +314,7 @@ class AnalysisChat:
                 raise ChatError(str(error)) from error
             context = AnalysisContext(project)
             answer, citations = await generate_answer(
-                client, context, message, history, work_limits(model, message["context_tier"])
+                client, context, message, history, model_limits(model, message["context_tier"])
             )
             message.update(status="completed", answer=answer.answer, citations=citations)
         except asyncio.CancelledError:

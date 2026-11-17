@@ -314,15 +314,6 @@ Do not repeat previously accepted IDs, invent missing evidence, clamp values or 
 components. Return the same JSON schema. An unclear catalogue requirement is a separate issue,
 not supplier noncompliance."""
 
-MAP_BATCH = """Map EACH supplied reference requirement to ALL applicable criteria; multiple
-matches are allowed. Judge every requirement on its own; neighbouring requirements in the list
-are no context for it. Use only supplied criterion IDs. Read each definition and explanation;
-position or similar wording alone is insufficient. Examples explain criteria but are not source
-evidence. Return exactly one entry per supplied requirement_id, each with criterion_id and a
-specific rationale for every match and no duplicate criterion IDs. If none applies to a
-requirement, return matches=[] and a specific unmapped_reason for it. complete=true confirms
-assessment of every supplied requirement against all supplied criteria."""
-
 PROMPTS = {
     "comparison_planning": ("1", COMPARISON_PLANNING),
     "comparison_batch": ("2", COMPARE_BATCH),
@@ -335,7 +326,6 @@ PROMPTS = {
     "reference": ("7", EXTRACT),
     "requirement_deduplication": ("2", DEDUPLICATE),
     "mapping": ("3", MAP),
-    "mapping_batch": ("1", MAP_BATCH),
     "claim_extraction": ("5", CLAIMS),
     "claim_routing": ("2", ROUTE),
     "comparison": ("6", COMPARE),

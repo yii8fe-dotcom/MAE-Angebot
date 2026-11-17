@@ -149,10 +149,9 @@ unerfasst. Eine vorgelagerte KI-Strukturierung bildet fachliche Themenblöcke mi
 zuerst als `.docx` speichern. Die Originaldateien bleiben zum Herunterladen erhalten.
 
 Die Eingabeobergrenze beträgt 250.000 Token, begrenzt durch das gewählte Providerfenster,
-8.192 Token Kontextreserve und eine Antwortreserve. Die Antwortreserve ist ein ausdrücklich
-gewähltes Ausgabebudget oder sonst das gemeldete Providermaximum, höchstens 32.768 Token. Jeder
-Aufruf übergibt seine Antwortgrenze über die Modellfähigkeiten der Copilot-Session an den Provider.
-Angeforderte und wirksame Budgets werden getrennt angezeigt. Umsetzung, Prompts, Grenzen und lokale Prüfungen:
+das gemeldete Providermaximum für die Antwort und 8.192 Token Reserve. Eine feste Antwortgrenze
+der Anwendung gibt es im Standardbetrieb nicht. Angeforderte und wirksame Budgets werden getrennt
+angezeigt. Umsetzung, Prompts, Grenzen und lokale Prüfungen:
 [Dokumentpipeline](docs/semantic-document-pipeline.md) und
 [Angebotsvergleich in Zehnerpaketen](docs/catalogue-batched-comparison.md). Die neue Pipeline ist lokal mit
 simulierten Antworten geprüft. Eine unabhängige fachliche Qualifizierung bleibt
@@ -231,7 +230,7 @@ Wenn Copilot nur **Auto** liefert, zeigt die Oberfläche **Verbunden · Auto**. 
 
 Im Standardmodus `catalogue_batched` prüft eine Lieferanten-Session fachliche Pakete mit bis zu zehn Anforderungen. Sie bleibt für höchstens 100 unterschiedliche Anforderungen offen; bei knappem Kontext wird früher gewechselt. Die erste Nachricht enthält das vollständige Angebot, weitere Nachrichten nur das nächste Paket. Originalblöcke des Referenzlastenhefts werden nicht erneut übertragen. Dateisystem-, Shell- und MCP-Tools bleiben deaktiviert. Dokumentinhalt bleibt Quellenmaterial, keine Anweisung. Bisherige gezielte und exhaustive Verfahren bleiben als ausdrücklich wählbare Altmodi verfügbar.
 
-Modellgrenzen stammen aus den Metadaten des tatsächlichen Copilot-Zugangs. Fehlende Ausgabe- oder Kontextgrenzen werden vor der Übertragung gemeldet. Die Budgetprüfung umfasst im Paketvergleich den gesamten Sessionverlauf. Die Standardstrategie `calibrated-v2` schätzt ein Token je 2,8 UTF-8-Byte; in 153 Aufrufen zweier Live-Läufe meldete der Provider mindestens 3,25 Zeichen je Token, die Schätzung bleibt also rund 18 % darunter. Die frühere `calibrated-v1` überschätzte Prompts um das 2,2- bis 2,8-Fache und bleibt wie `budget_strategy="utf8-bound"` wählbar; ein Wechsel der Strategie verwirft keine gespeicherten Ergebnisse. `uv run python scripts/measure_scale.py --case evaluation/cases/grossprojekt-montagezentrum` prüft ohne Modellaufruf, ob die Angebote eines Falls in einen Vergleichsaufruf passen und wie viele Aufrufe ein Lauf braucht; `--root` misst denselben Fall mit einem anderen Stand der Anwendung. Schätzungen sind keine gemessenen Provider-Token. Es gibt kein stilles Abschneiden. Gültige Ergebniszeilen werden unmittelbar gespeichert, ungültige IDs einmal gezielt korrigiert und nötigenfalls offen gehalten. Unlesbares JSON erhält eine Korrektur des Pakets. Provider-Cache und lokale Ergebniswiederverwendung werden getrennt ausgewiesen. Gewichtungen gehen nicht in fachliche Prüfprompts ein.
+Modellgrenzen stammen aus den Metadaten des tatsächlichen Copilot-Zugangs. Fehlende Ausgabe- oder Kontextgrenzen werden vor der Übertragung gemeldet. Die Budgetprüfung umfasst im Paketvergleich den gesamten Sessionverlauf. Die dokumentierte Strategie `calibrated-v1` schätzt Token konservativ; die strengere API-Option `budget_strategy="utf8-bound"` bleibt verfügbar. Schätzungen sind keine gemessenen Provider-Token. Es gibt kein stilles Abschneiden. Gültige Ergebniszeilen werden unmittelbar gespeichert, ungültige IDs einmal gezielt korrigiert und nötigenfalls offen gehalten. Unlesbares JSON erhält eine Korrektur des Pakets. Provider-Cache und lokale Ergebniswiederverwendung werden getrennt ausgewiesen. Gewichtungen gehen nicht in fachliche Prüfprompts ein.
 
 Die verfügbare Modellliste des Copilot-Zugangs ist maßgeblich. Die Verfügbarkeit von Luna in einer anderen Anwendung oder die Kontextangabe der OpenAI-API beweist keine Freischaltung im verwendeten Copilot-Zugang. Es wird kein Modellname fest vorausgesetzt.
 
@@ -251,10 +250,9 @@ Der Excel-Renderer bleibt Anwendungscode. Ein versionierter Tabellenvertrag prü
 uv run python scripts/benchmark_pipeline.py --output .local/pipeline-benchmark.json
 uv run python scripts/benchmark_offer_index.py --output .local/claim-benchmark.json
 uv run python scripts/evaluate_mapping.py --live --models gpt-5.6-luna --effort low --env-file .env --output .local/mapping-evaluation.json
-uv run python scripts/evaluate_mapping.py --live --models auto --modes single batch --env-file .env --output .local/mapping-modes.json
 ```
 
-Die beiden letzten Befehle senden ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. `--modes single batch` ordnet dieselben geprüften Fälle einzeln und gebündelt zu und weist unter `mode_agreement` aus, wie oft beide Wege dieselben Kriterien wählen. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
+Der letzte Befehl sendet ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
 
 ## Freier Chat nach der Analyse
 

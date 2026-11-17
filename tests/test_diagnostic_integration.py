@@ -259,7 +259,7 @@ def test_engine_records_swallowed_outcome_after_client_cleanup(tmp_path, monkeyp
     monkeypatch.setattr("app.engine.available_models", catalogue)
     monkeypatch.setattr("app.engine.validate_options", lambda *_: None)
     monkeypatch.setattr(
-        "app.engine.work_limits",
+        "app.engine.model_limits",
         lambda *_: {"context_tokens": 32_000, "max_output_tokens": 8192, "max_prompt_tokens": None},
     )
     monkeypatch.setattr("app.engine.prepare_documents", prepare)

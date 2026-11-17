@@ -5,7 +5,6 @@ import json
 import re
 
 from .evidence_models import SourceCitation, SourceFragment
-from .model_view import layout_hints
 from .validation_feedback import invalid_field
 
 
@@ -112,7 +111,6 @@ def partition_text(text: str, max_bytes: int, overlap: int = 128):
 
 def document_fragments(document, max_bytes: int) -> list[SourceFragment]:
     fragments = []
-    layout = layout_hints(document)
     for section in document.sections:
         provenance = {
             key: getattr(section, key)
@@ -124,8 +122,6 @@ def document_fragments(document, max_bytes: int) -> list[SourceFragment]:
         )
         if getattr(section, "reader_metadata", None):
             provenance["reader_metadata"] = section.reader_metadata
-        if section.id in layout:
-            provenance["layout"] = layout[section.id]
         for key in ("source_part", "source_path", "parent_id", "related_ids", "blocks"):
             value = getattr(section, key, None)
             if value:

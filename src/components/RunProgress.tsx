@@ -118,7 +118,7 @@ export function RunProgress({ project }: { project: Project }) {
             : `${run.requested_output_tokens.toLocaleString("de-DE")} Token angefordert`},
             {" "}{run.output_tokens == null ? "Grenze noch unbekannt" : `${run.output_tokens.toLocaleString("de-DE")} Token Obergrenze`} · Reserve:
             {" "}{run.context_reserve_tokens?.toLocaleString("de-DE") ?? "–"} Token.</p>
-          <p>{run.limits_source === "copilot-model-metadata" ? "Grenzen aus den Copilot-Modellinformationen." : run.limits_source === "conservative-auto-defaults" ? "Auto meldet keine Grenzen; es gelten konservative Standardgrenzen (64.000 Token Eingabe, 8.192 Token Antwort). Größere Aufgaben werden geteilt, nicht gekürzt." : "Vorläufige Grenzen; Modellinformationen noch nicht bestätigt."}
+          <p>{run.limits_source === "copilot-model-metadata" ? "Grenzen aus den Copilot-Modellinformationen." : "Vorläufige Grenzen; Modellinformationen noch nicht bestätigt."}
             {" "}Promptgrößen werden konservativ geschätzt. Pro Auftrag gilt zusätzlich der nach Eingabe und Reserve verbleibende Kontext.</p>
           {!!project.analysis?.effective_job_output_limits?.length && <p>Wirksame Antwortgrenzen der Aufträge: {project.analysis.effective_job_output_limits.map(n => n.toLocaleString("de-DE")).join(", ")} Token.</p>}
         </details>

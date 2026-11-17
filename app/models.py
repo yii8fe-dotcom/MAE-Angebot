@@ -176,7 +176,6 @@ class Run(BaseModel):
     requested_input_tokens: int = 250_000
     requested_output_tokens: int | None = None
     context_reserve_tokens: int = 8192
-    output_reserve_tokens: int = 0
     provider_input_tokens: int | None = None
     provider_output_tokens: int | None = None
     job_input_tokens: int = 4096
@@ -193,7 +192,7 @@ class Run(BaseModel):
     mapping_input_tokens: int = 4096
     mapping_output_tokens: int | None = None
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
+    budget_strategy: Literal["utf8-bound", "calibrated-v1"] = "calibrated-v1"
 
 
 class Project(BaseModel):
@@ -234,7 +233,7 @@ class StartRequest(BaseModel):
     mapping_reasoning_effort: str | None = Field(default=None, max_length=40)
     mapping_context_tier: Literal["default", "long_context"] = "default"
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
+    budget_strategy: Literal["utf8-bound", "calibrated-v1"] = "calibrated-v1"
 
 
 class ActionRequest(BaseModel):

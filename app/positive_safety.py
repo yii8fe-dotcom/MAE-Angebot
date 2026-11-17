@@ -4,7 +4,6 @@ from collections import Counter
 
 from .budgeting import BudgetExceededError
 from .evidence_models import SafetyResponse
-from .model_view import compact_fragment
 from .prompt_registry import GUARD
 from .retrieval import fingerprint, partition_text, validate_citations
 from .structured_tasks import IncompleteTaskError, can_split
@@ -58,7 +57,7 @@ async def scan_remaining(runner, requirement, supplier_id, fragments):
             {
                 "requirement": requirement,
                 "supplier_id": supplier_id,
-                "source_fragments": [compact_fragment(f) for f in fragments],
+                "source_fragments": [f.model_dump() for f in fragments],
                 "review_scope_fragment_ids": [f.id for f in fragments],
             },
             SafetyResponse,

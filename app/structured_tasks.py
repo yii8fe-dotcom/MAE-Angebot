@@ -17,7 +17,7 @@ from .budgeting import (
     estimate_tokens,
     output_exceeds_budget,
 )
-from .copilot_models import output_capabilities, session_options, task_timeout
+from .copilot_models import session_options, task_timeout
 from .diagnostic_errors import attach_validation_details
 from .diagnostics import (
     cancellation_metadata,
@@ -93,17 +93,6 @@ class TaskBudget:
 
     def count(self, text):
         return estimate_tokens(text, self.strategy)
-
-    @property
-    def session_output_limit(self):
-        """Answer limit that holds for every call within the input ceiling.
-
-        resolve_budgets keeps the answer reserve free below the input ceiling, so this
-        is at least that reserve. Budgets from before the reserve existed leave no
-        meaningful room; they keep the provider default instead of a tiny limit.
-        """
-        limit = min(self.output_tokens, self.context_tokens - self.input_tokens - self.reserve)
-        return limit if limit >= 1024 else None
 
     def response_limit(self, prompt):
         return min(
@@ -417,7 +406,6 @@ async def isolated_json_call(
     reasoning_effort=None,
     context_tier="default",
     usage=None,
-    max_output_tokens=None,
 ):
     if callable(getattr(client, "run_structured_task", None)):
         return await client.run_structured_task(task, payload, schema, model)
@@ -495,7 +483,6 @@ async def isolated_json_call(
                     enable_file_hooks=False,
                     enable_host_git_operations=False,
                     on_event=on_event,
-                    **output_capabilities(max_output_tokens),
                 )
             with operation(
                 "send_and_wait", timeout_seconds=task_timeout(reasoning_effort, task=task)
@@ -1021,7 +1008,6 @@ class StructuredTaskRunner:
                                 prompt,
                                 response_model.model_json_schema(),
                                 usage=usage,
-                                max_output_tokens=prompt_limits["max_output_tokens"],
                                 **self.options,
                             )
                         break

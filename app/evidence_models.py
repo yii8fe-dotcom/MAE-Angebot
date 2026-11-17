@@ -82,17 +82,6 @@ class CriteriaMappingResponse(StrictEvidenceModel):
     unmapped_reason: str = ""
 
 
-class RequirementMapping(StrictEvidenceModel):
-    requirement_id: str
-    matches: list[CriterionMatch]
-    unmapped_reason: str = ""
-
-
-class BatchMappingResponse(StrictEvidenceModel):
-    complete: bool
-    requirements: list[RequirementMapping]
-
-
 class MappingRecord(StrictEvidenceModel):
     requirement_id: str
     criterion_id: str | None = None

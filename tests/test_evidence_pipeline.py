@@ -127,7 +127,7 @@ class FakeModel:
                 "complete": True,
                 "groups": [
                     {
-                        "topic": e["section_id"],
+                        "topic": e["label"],
                         "role": "content",
                         "primary_ids": [e["id"]],
                         "context_ids": [],
@@ -158,24 +158,6 @@ class FakeModel:
                     if "12 Sekunden" in f["text"]
                 ],
             }
-        if kind == "mapping_batch":
-            # The same judgment as a single mapping, once per supplied requirement.
-            entries = []
-            for requirement in payload["requirements"]:
-                single = await self.run_structured_task(
-                    "mapping",
-                    {**payload, "requirement": requirement},
-                    schema,
-                    model,
-                )
-                entries.append(
-                    {
-                        "requirement_id": requirement["id"],
-                        "matches": single["matches"],
-                        "unmapped_reason": single["unmapped_reason"],
-                    }
-                )
-            return {"complete": True, "requirements": entries}
         if kind == "mapping":
             candidates = [c for c in payload["criteria"] if "Takt" in c["title"]]
             return {

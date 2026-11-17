@@ -582,26 +582,3 @@ def test_progress_separates_pairs_calls_corrections_and_unknown_cache(tmp_path):
     assert progress["packets_processed"] == progress["calls_this_run"] == 2
     assert progress["sessions_this_run"] == 1
     assert progress["cache_read_tokens"] is None and progress["cache_unknown_calls"] == 2
-
-
-def test_short_section_aliases_are_stored_as_source_ids(tmp_path):
-    """The model cites e1, e2 ...; results keep the version-bound source section IDs."""
-    project, client = project_fixture(10), FakeClient()
-    execute(project, client, ProjectStore(tmp_path))
-    shown = client.calls[0][1]["source_data"]["offer_documents"][0]["sections"]
-    assert all(s["id"].startswith("e") for s in shown)
-    source = {(d.id, s.id) for d in project.documents for s in d.sections}
-    assert project.results and all(
-        (e.document_id, e.section_id) in source for r in project.results for e in r.evidence
-    )
-
-
-def test_comparison_session_passes_its_guaranteed_answer_limit(tmp_path):
-    """The provider receives the answer limit that the input ceiling keeps free."""
-    project, client = project_fixture(10), FakeClient()
-    execute(project, client, ProjectStore(tmp_path))
-    budget = StructuredTaskRunner(project, client, ProjectStore(tmp_path)).budget
-    limit = client.sessions[0].options["model_capabilities"].limits.max_output_tokens
-    assert limit == budget.session_output_limit
-    # The answer budget written into each prompt never exceeds what the provider allows.
-    assert all(request["max_output_tokens"] <= limit for _, request in client.calls)

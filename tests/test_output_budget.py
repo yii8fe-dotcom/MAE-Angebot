@@ -54,14 +54,7 @@ def project():
         documents=[],
         requirements=[],
         suppliers=[],
-        # Sized for the calibrated-v1 estimate these output-limit cases were built on.
-        run=Run(
-            status="running",
-            model="sdk-fixture",
-            output_tokens=4096,
-            job_input_tokens=16000,
-            budget_strategy="calibrated-v1",
-        ),
+        run=Run(status="running", model="sdk-fixture", output_tokens=4096, job_input_tokens=16000),
     )
 
 
