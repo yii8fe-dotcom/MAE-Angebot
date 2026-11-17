@@ -16,18 +16,17 @@ from app import job_diagnosis as diagnosis
 from app.evidence_models import CriteriaMappingResponse, EvidenceJob, MappingResponse
 from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
 from app.retrieval import fingerprint
-from app.structured_tasks import TASK_VERSION, TaskBudget, make_prompt
+from app.structured_tasks import TaskBudget, job_key, make_prompt, prompt_schema
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_TOKEN_NEVER_EXPORT"
 
 
 def fixture_job(kind="mapping", model=CriteriaMappingResponse):
     data = {"requirements": [{"id": "r", "text": PRIVATE}], "criteria": [{"id": "allowed"}]}
-    prompt = make_prompt(
-        kind, "Check original packet.", data, model, TaskBudget(32000, 16000, 4096)
-    )
+    budget = TaskBudget(32000, 16000, 4096)
+    prompt = make_prompt(kind, "Check original packet.", data, model, budget)
     options = {"reasoning_effort": "max", "context_tier": "default"}
-    key = fingerprint([TASK_VERSION, "test-model", options, SYSTEM, prompt])
+    key = job_key(kind, "test-model", options, prompt, budget.strategy, budget.output_policy)
     return EvidenceJob(
         id=kind + ":" + key,
         kind=kind,
@@ -39,7 +38,9 @@ def fixture_job(kind="mapping", model=CriteriaMappingResponse):
         **options,
         task_version=prompt_version(kind),
         system_policy_version=SYSTEM_POLICY_VERSION,
-        output_schema_hash=fingerprint(model.model_json_schema()),
+        budget_strategy=budget.strategy,
+        output_budget_policy=budget.output_policy,
+        output_schema_hash=fingerprint(prompt_schema(model)),
         source_fingerprint=fingerprint(data),
         prompt_sha256=fingerprint([SYSTEM, prompt]),
     )

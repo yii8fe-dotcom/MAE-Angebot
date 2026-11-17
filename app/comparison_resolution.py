@@ -2,7 +2,7 @@
 
 from .evidence_models import ComparisonResolution, ConditionResult
 from .prompt_registry import RESOLVE
-from .retrieval import fingerprint, validate_citations
+from .retrieval import fingerprint, fragment_payload, validate_citations
 from .validation_feedback import invalid_field, prefix_feedback
 
 
@@ -84,7 +84,7 @@ async def resolve_comparison(runner, request, supplier_id, packets, packet_ids, 
             {"packet_id": i, **p.model_dump()} for i, p in zip(packet_ids, packets, strict=True)
         ],
         "concerns": concerns,
-        "source_fragments": [f.model_dump() for f in fragments],
+        "source_fragments": [fragment_payload(f) for f in fragments],
     }
     response, job = await runner.run(
         "comparison_resolution",

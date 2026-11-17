@@ -34,7 +34,7 @@ def test_default_uses_reported_output_without_an_application_ceiling(maximum):
     resolved = resolve_budgets({"context_tokens": 1050000, "max_output_tokens": maximum})
     assert StartRequest(mode="copilot").output_tokens is None
     assert resolved["output_tokens"] == resolved["provider_output_tokens"] == maximum
-    assert resolved["job_input_tokens"] == 250000
+    assert resolved["job_input_tokens"] == 1050000 - 8192 - 1
 
 
 def test_explicit_api_budget_above_old_32000_ceiling_is_checked_against_provider():
@@ -67,7 +67,7 @@ def provider_project():
     return current
 
 
-@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v1"])
+@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v1", "calibrated-v2"])
 def test_full_prompt_reports_provider_maximum_without_hidden_byte_ceiling(strategy):
     current = provider_project()
     current.run.budget_strategy = strategy
@@ -81,8 +81,13 @@ def test_full_prompt_reports_provider_maximum_without_hidden_byte_ceiling(strate
     )
     body = json.loads(prompt)
     assert body["max_output_tokens"] == 128000
-    assert body["output_budget_policy"] == PROVIDER_OUTPUT_POLICY
-    assert "max_output_utf8_bytes" not in body
+    assert list(body) == [
+        "task",
+        "instruction",
+        "output_schema",
+        "source_data",
+        "max_output_tokens",
+    ]
     assert (
         budget.check_input(prompt) + body["max_output_tokens"] + budget.reserve
         <= budget.context_tokens

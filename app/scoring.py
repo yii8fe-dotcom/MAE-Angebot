@@ -572,7 +572,7 @@ async def propose_scores(project, client, store) -> bool:
     inputs = [
         runner.model,
         runner.options,
-        runner.budget.__dict__,
+        runner.budget.settings,
         SYSTEM,
         SYSTEM_POLICY_VERSION,
         prompt_version("criterion_scoring"),

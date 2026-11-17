@@ -161,7 +161,7 @@ def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):
         job = next(j for j in project.analysis.jobs.values() if j.kind == "reference")
         body = json.loads(job.prompt)
         assert body["instruction"] == EXTRACT
-        assert body["system_policy_version"] == SYSTEM_POLICY_VERSION
+        assert job.system_policy_version == SYSTEM_POLICY_VERSION
         assert job.task_version == prompt_version("reference")
         assert [d.model_dump() for d in project.documents] == originals
 

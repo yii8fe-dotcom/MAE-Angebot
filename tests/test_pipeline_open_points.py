@@ -287,12 +287,12 @@ def test_output_allowance_depends_on_actual_full_prompt_not_maximum_input():
     budget = TaskBudget.from_run(Run(**resolved))
     short = make_prompt("criterion_scoring", "Prüfen", {}, PointResponse, budget)
     large = make_prompt(
-        "criterion_scoring", "Prüfen", {"original": "a" * 100000}, PointResponse, budget
+        "criterion_scoring", "Prüfen", {"original": "a" * 150000}, PointResponse, budget
     )
     assert json.loads(short)["max_output_tokens"] == 200000
     assert 0 < json.loads(large)["max_output_tokens"] < 200000
     assert budget.check_input(large) + json.loads(large)["max_output_tokens"] + 8192 <= 260000
-    assert json.loads(large)["source_data"]["original"] == "a" * 100000
+    assert json.loads(large)["source_data"]["original"] == "a" * 150000
 
 
 def test_four_invalid_criteria_do_not_cancel_fifth_and_resume_retries_only_failed(tmp_path):

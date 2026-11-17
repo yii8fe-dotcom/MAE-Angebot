@@ -224,14 +224,14 @@ def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_
 
 @pytest.mark.parametrize(
     "context,prompt,expected",
-    [(328000, 200000, 200000), (1050000, 922000, 250000), (240000, 230000, 230000)],
+    [(328000, 200000, 200000), (1050000, 922000, 922000), (240000, 230000, 230000)],
 )
 def test_budgets_use_prompt_limit_and_answer_reserve(context, prompt, expected):
     requested = StartRequest(mode="copilot")
     result = resolve_budgets(
         {"context_tokens": context, "max_prompt_tokens": prompt, "max_output_tokens": 128000}
     )
-    assert requested.job_input_tokens == 250000 and requested.output_tokens is None
+    assert requested.job_input_tokens is requested.output_tokens is None
     assert result["job_input_tokens"] == expected and result["output_tokens"] == 128000
     assert result["job_input_tokens"] + result["context_reserve_tokens"] < context
     # Response space is resolved for the actual serialized prompt, not the input ceiling.
@@ -736,7 +736,7 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
                 )
                 for i in range(20)
             ]
-        project.run.job_input_tokens = 14000
+        project.run.job_input_tokens = 8000 if repair_overflow else 14000
         model = SemanticModel()
         runner = StructuredTaskRunner(project, model, ProjectStore(tmp_path))
         original_run = runner.run
@@ -762,7 +762,10 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
             for e in payload["elements"]:
                 source = next(s for s in document.sections if s.id == e["section_id"])
                 assert e["text"] == source.text[e["start"] : e["end"]]
-        assert all(j.input_tokens_bound <= 14000 for j in project.analysis.jobs.values())
+        assert all(
+            j.input_tokens_bound <= project.run.job_input_tokens
+            for j in project.analysis.jobs.values()
+        )
 
     asyncio.run(scenario())
 

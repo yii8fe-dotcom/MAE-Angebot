@@ -1,14 +1,16 @@
 """Failure and audit integration of the SDK-backed path; all answers are simulated."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.catalogue_comparison import offer_projection, requirement_payload
 from app.comparison_sessions import SupplierConversation
-from app.models import StartRequest
+from app.models import Run, StartRequest
 from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
@@ -158,9 +160,33 @@ def test_diagnostic_and_prompt_exports_distinguish_text_and_telemetry(tmp_path):
 def test_versioned_new_default_has_no_fixed_response_ceiling():
     request = StartRequest(mode="copilot", model="selected-model", consent=True)
     assert request.analysis_mode == "catalogue_batched"
-    assert (request.comparison_batch_size, request.comparison_session_limit) == (10, 100)
+    assert (request.comparison_batch_size, request.comparison_session_limit) == (10, 1000)
     assert request.comparison_policy == "ten-by-hundred-v1"
-    assert request.output_tokens is None and request.job_input_tokens == 250000
+    assert request.output_tokens is request.job_input_tokens is None
+
+
+@pytest.mark.parametrize("limit", [10, 1000])
+def test_session_rotates_only_on_next_distinct_requirement(tmp_path, limit):
+    async def scenario():
+        project, client = project_fixture(1), FakeClient(telemetry=False)
+        project.run.comparison_session_limit = limit
+        runner = StructuredTaskRunner(project, client, ProjectStore(tmp_path))
+        conversation = SupplierConversation(
+            runner, "supplier-0", offer_projection(project.documents[1:]), "test"
+        )
+        await conversation.request([{"id": "first"}])
+        receipt = conversation.receipt
+        receipt.requirement_ids.extend(str(i) for i in range(limit - 1))
+        repeat = await conversation.request([{"id": "first"}], correction=True)
+        assert repeat.session_id == receipt.id
+        fresh = await conversation.request([{"id": "new"}])
+        assert receipt.close_reason == "requirement_limit" and fresh.session_id != receipt.id
+        await conversation.close()
+
+    asyncio.run(scenario())
+    for model, options in ((StartRequest, {"mode": "copilot"}), (Run, {})):
+        with pytest.raises(ValidationError):
+            model(**options, comparison_session_limit=1001)
 
 
 def test_newly_incomplete_offer_cannot_keep_stale_valid_results(tmp_path):

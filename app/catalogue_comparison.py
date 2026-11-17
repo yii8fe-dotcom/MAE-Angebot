@@ -29,7 +29,7 @@ from .prompt_registry import (
     prompt_version,
 )
 from .response_validation import json_content, validation_feedback
-from .retrieval import fingerprint, review_source_fingerprint
+from .retrieval import fingerprint, model_source_fields, review_source_fingerprint
 from .structured_tasks import ProviderTaskError, TaskValidationError
 from .validation_feedback import invalid_field
 
@@ -49,33 +49,68 @@ def requirement_payload(requirement):
 
 
 def offer_projection(documents):
-    """Keep original order/text/table topology and image provenance, omit runtime traces."""
-    return [
-        {
-            "document_id": d.id,
-            "name": d.name,
-            "sha256": d.sha256,
-            "revision": d.revision,
-            "format_definitions": d.structure_metadata,
-            "sections": [
-                s.model_dump(exclude={"reading_attempts"}, exclude_none=True) for s in d.sections
-            ],
-            "images": [i.model_dump(exclude={"metadata", "fingerprint"}) for i in d.images],
-            "unprocessed_objects": d.unprocessed_objects,
-            **(
-                {
-                    "read_complete": False,
-                    "content_warning": "The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
-                    "import_warnings": d.warnings,
-                }
-                if not d.read_complete
-                or d.unprocessed_objects
-                or any(i.status != "completed" for i in d.images)
-                else {}
-            ),
+    projection = []
+    for document in documents:
+        descriptions = {
+            (s.parent_id, s.text) for s in document.sections if s.kind == "visual_description"
         }
-        for d in documents
-    ]
+        transcriptions = {}
+        sections = []
+        for section in document.sections:
+            data = section.model_dump(
+                exclude={"reader_metadata", "reading_attempts", "id", "label", "text"},
+                exclude_defaults=True,
+            )
+            if document.images:
+                transcriptions[section.id] = section.text
+            for block in data.get("blocks", []):
+                if block.get("type") == "visual_reading" and block.get("description"):
+                    description = (section.id, block["description"])
+                    if description in descriptions:
+                        del block["description"]
+                    descriptions.add(description)
+            if "inline_offset" in section.reader_metadata:
+                data["inline_offset"] = section.reader_metadata["inline_offset"]
+            sections.append(
+                {
+                    "id": section.id,
+                    "label": section.label,
+                    "text": section.text,
+                    **model_source_fields(data),
+                }
+            )
+        images = []
+        for image in document.images:
+            extra = {}
+            if image.transcription and image.transcription != transcriptions.get(image.section_id):
+                extra["transcription"] = image.transcription
+            if image.description and (image.section_id, image.description) not in descriptions:
+                extra["description"] = image.description
+            if extra or image.status != "completed":
+                images.append(
+                    {**image.model_dump(include={"id", "section_id", "status", "reason"}), **extra}
+                )
+        details = model_source_fields(
+            {
+                "format_definitions": document.structure_metadata,
+                "images": images,
+                "unprocessed_objects": document.unprocessed_objects,
+                "import_warnings": document.warnings,
+            }
+        )
+        if (
+            not document.read_complete
+            or document.unprocessed_objects
+            or any(image.status != "completed" for image in document.images)
+        ):
+            details.update(
+                read_complete=False,
+                content_warning="The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
+            )
+        projection.append(
+            {"document_id": document.id, "name": document.name, "sections": sections, **details}
+        )
+    return projection
 
 
 def plan_packets(project):
