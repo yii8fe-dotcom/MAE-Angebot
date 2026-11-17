@@ -296,9 +296,8 @@ class Engine:
             project.run.requested_input_tokens = request.job_input_tokens
             project.run.requested_output_tokens = request.output_tokens
             project.run.context_reserve_tokens = 8192
-            # Pending only: never reject a valid large output before model discovery.
-            project.run.job_input_tokens = min(request.job_input_tokens, 4096)
-            project.run.output_tokens = None
+            project.run.job_input_tokens = project.run.output_tokens = None
+            project.run.input_token_factor = 1.0
             project.run.context_tokens = 0
             project.run.provider_input_tokens = project.run.provider_output_tokens = None
             project.run.mapping_output_tokens = None

@@ -6,7 +6,14 @@ from itertools import pairwise
 from .budgeting import BudgetExceededError
 from .evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
 from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
-from .retrieval import assert_complete_coverage, document_fragments, fingerprint, partition_text
+from .retrieval import (
+    assert_complete_coverage,
+    document_fragments,
+    fingerprint,
+    fragment_payload,
+    model_source_fields,
+    partition_text,
+)
 from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
 from .validation_feedback import invalid_field
 
@@ -47,7 +54,7 @@ class SourceBundle:
             "structure_uncertainty": self.uncertainty,
             "primary_fragment_ids": [f.id for f in self.primary],
             "context_fragment_ids": [f.id for f in self.context],
-            "source_fragments": [f.model_dump() for f in self.sources],
+            "source_fragments": [fragment_payload(f) for f in self.sources],
         }
 
 
@@ -107,12 +114,10 @@ def structure_payload(document, units, *, neighbor_plans=None):
         "document_id": document.id,
         "document_name": document.name,
         "kind": document.kind,
-        "document_sha256": document.sha256,
-        "format_definitions": document.structure_metadata,
+        **model_source_fields({"format_definitions": document.structure_metadata}),
         "primary_ids": list(aliases.values()),
         "elements": [
-            {"id": aliases[identifier], **f.model_dump(exclude={"id"})}
-            for identifier, f in units.items()
+            {**fragment_payload(f), "id": aliases[identifier]} for identifier, f in units.items()
         ],
         "neighbor_plans": [
             {

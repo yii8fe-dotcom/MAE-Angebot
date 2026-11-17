@@ -6,12 +6,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.catalogue_comparison import compare_catalogue, validate_plan
+from app.catalogue_comparison import compare_catalogue, offer_projection, validate_plan
 from app.copilot_models import resolve_budgets
-from app.evidence_models import ComparisonPacket, ComparisonPlan, ComparisonPlanningResponse
+from app.document_structure import SourceBundle, source_units, structure_payload
+from app.evidence_models import (
+    ComparisonPacket,
+    ComparisonPlan,
+    ComparisonPlanningResponse,
+    SourceCitation,
+)
 from app.evidence_pipeline import run_evidence_pipeline
-from app.models import Document, Project, Requirement, Run, Section, Supplier
+from app.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
 from app.processing_issues import open_issues
+from app.retrieval import validate_citations
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 from app.work_pool import PauseRequested
@@ -176,9 +183,122 @@ def execute(project, client, store):
     return asyncio.run(compare_catalogue(project, StructuredTaskRunner(project, client, store)))
 
 
+def test_vision_projection_preserves_sources_and_verbatim_table_citations():
+    document = project_fixture(1).documents[1]
+    document.sha256 = "a" * 64
+    document.reader = "copilot_vision"
+    section = document.sections[0]
+    section.text = "| Wert |\n|---|\n| Öl 5 °C |"
+    section.page_number = 1
+    section.reader_metadata = {
+        key: "b" * 64
+        for key in ("document_sha256", "prompt_sha256", "image_sha256", "output_schema_sha256")
+    }
+    section.reading_attempts = [{"model": "reader"}]
+    before = document.model_dump()
+    assert offer_projection([document]) == [
+        {
+            "document_id": document.id,
+            "name": document.name,
+            "sections": [
+                {"id": section.id, "label": section.label, "text": section.text, "page_number": 1}
+            ],
+        }
+    ]
+    units = source_units(document)
+    fragment = units[section.id]
+    source = SourceBundle("bundle", "", "content", [fragment]).payload()["source_fragments"][0]
+    plan = structure_payload(document, units)
+    assert plan["elements"] == [{**source, "id": "e1"}]
+    assert "document_sha256" not in plan
+    assert source["provenance"] == {
+        "page_number": 1,
+        "table_context": fragment.provenance["table_context"],
+    }
+    assert source["text"] == section.text and source["id"] == fragment.id
+    assert fragment.provenance["reader_metadata"] == section.reader_metadata
+    citation = SourceCitation(
+        document_id=source["document_id"], section_id=source["section_id"], quote="Öl 5 °C"
+    )
+    validate_citations([citation], [fragment])
+    with pytest.raises(ValueError):
+        validate_citations([citation.model_copy(update={"quote": "Öl 9 °C"})], [fragment])
+    assert document.model_dump() == before
+
+
+def test_word_projection_keeps_table_positions_image_sources_and_open_status():
+    document = project_fixture(1).documents[1]
+    document.images = [
+        DocumentImage(
+            id="im",
+            section_id="im",
+            source_part="word",
+            status="completed",
+            transcription="30 kW",
+            description="Typenschild",
+        ),
+        DocumentImage(
+            id="open", section_id="open", source_part="word", status="unsupported", reason="WMF"
+        ),
+    ]
+    document.sections = [
+        Section(
+            id="t",
+            kind="table",
+            label="Tabelle",
+            text="",
+            blocks=[{"headers": ["", "Leistung"], "rows": [{"index": 0, "cells": ["", "im"]}]}],
+        ),
+        Section(
+            id="im",
+            kind="image",
+            parent_id="t",
+            label="Bild",
+            text="30 kW",
+            blocks=[
+                {"type": "image_reference", "sha256": "a" * 64, "reading_fingerprint": "b" * 64},
+                {
+                    "type": "visual_reading",
+                    "transcription_is_model_generated": True,
+                    "description": "Typenschild",
+                    "uncertainties": ["unscharf"],
+                },
+            ],
+        ),
+        Section(
+            id="desc",
+            kind="visual_description",
+            parent_id="im",
+            label="Beschreibung",
+            text="Typenschild",
+        ),
+    ]
+    document.warnings = ["Konvertierung offen"]
+    (data,) = offer_projection([document])
+    assert data["read_complete"] is False and data["content_warning"]
+    assert data["import_warnings"] == document.warnings
+    assert data["images"] == [
+        {"id": "open", "section_id": "open", "status": "unsupported", "reason": "WMF"}
+    ]
+    assert data["sections"][0]["blocks"] == document.sections[0].blocks
+    assert data["sections"][1]["blocks"] == [
+        {"type": "image_reference"},
+        {
+            "type": "visual_reading",
+            "transcription_is_model_generated": True,
+            "uncertainties": ["unscharf"],
+        },
+    ]
+    assert data["sections"][2]["kind"] == "visual_description"
+    assert all(json.dumps(data).count(text) == 1 for text in ("30 kW", "Typenschild"))
+    document.sections = document.sections[:1]
+    image = offer_projection([document])[0]["images"][0]
+    assert image["transcription"] == "30 kW" and image["description"] == "Typenschild"
+
+
 @pytest.mark.parametrize(
     ("count", "suppliers", "calls", "sessions"),
-    [(100, 1, 10, 1), (101, 1, 11, 2), (300, 3, 90, 9), (7, 1, 1, 1)],
+    [(101, 1, 11, 1), (300, 3, 90, 3), (7, 1, 1, 1)],
 )
 def test_session_limits_and_independent_supplier_context(
     tmp_path, count, suppliers, calls, sessions
@@ -190,12 +310,19 @@ def test_session_limits_and_independent_supplier_context(
     assert not open_issues(project)
     assert client.peak <= 3
     for session in client.sessions:
+        assert list(session.requests[0]) == [
+            "task",
+            "instruction",
+            "output_schema",
+            "source_data",
+            "max_output_tokens",
+        ]
         assert "offer_documents" in session.requests[0]["source_data"]
         assert all("offer_documents" not in r["source_data"] for r in session.requests[1:])
         assert session.disconnected
         assert (
             len({r["id"] for call in session.requests for r in call["source_data"]["requirements"]})
-            <= 100
+            <= project.run.comparison_session_limit
         )
         assert all("REFERENCE_ONLY_SECRET" not in json.dumps(r) for r in session.requests)
     fresh = ProjectStore(tmp_path).get(project.id)
@@ -381,8 +508,8 @@ def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
                 data=SimpleNamespace(
                     model="offline-model",
                     reasoning_effort="high",
-                    input_tokens=199900,
-                    output_tokens=200,
+                    input_tokens=190000,
+                    output_tokens=11000,
                     reasoning_tokens=100,
                     cache_read_tokens=0,
                 ),
@@ -391,9 +518,13 @@ def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
         return response
 
     client = FakeClient(behavior, telemetry=False)
-    execute(project, client, ProjectStore(tmp_path))
+    store = ProjectStore(tmp_path)
+    execute(project, client, store)
     assert len(client.sessions) == 2
     assert len(project.results) == 20
+    runner = StructuredTaskRunner(project, client, store)
+    probe = "user:\n" + next(iter(project.analysis.jobs.values())).prompt
+    assert runner.budget.check_input(probe) >= 190000
     assert (
         next(iter(project.analysis.comparison_sessions.values())).close_reason == "context_budget"
     )

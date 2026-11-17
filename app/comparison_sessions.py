@@ -21,6 +21,7 @@ from .prompt_registry import (
 from .retrieval import fingerprint, token_upper_bound
 from .structured_tasks import (
     ProviderTaskError,
+    prompt_schema,
     provider_failure_reason,
     retry_delay,
     sdk_retry_budget_exhausted,
@@ -58,29 +59,25 @@ class SupplierConversation:
         return sum(tokens for tokens, _ in samples) / rows if rows else 0.0
 
     def _prompt(self, requirements, correction, errors, first):
+        budget = self.runner.budget
         task = "comparison_batch_correction" if correction else "comparison_batch"
         body = {
             "task": task,
-            "task_version": prompt_version(task),
             "instruction": COMPARE_BATCH_RETRY if correction else "Evaluate only this packet.",
-            "source_data": {"requirements": requirements},
-            "max_output_tokens": self.runner.budget.output_tokens,
         }
-        if correction:
-            body["source_data"]["validation_errors"] = errors
+        source_data = {}
         if first:
             body["instruction"] = COMPARE_BATCH + ("\n" + COMPARE_BATCH_RETRY if correction else "")
-            body["system_policy_version"] = SYSTEM_POLICY_VERSION
-            body["output_schema"] = ComparisonBatchResponse.model_json_schema()
-            body["source_data"] = {
-                "supplier_id": self.supplier_id,
-                "offer_documents": self.documents,
-                **body["source_data"],
-            }
+            body["output_schema"] = prompt_schema(ComparisonBatchResponse)
+            source_data.update(supplier_id=self.supplier_id, offer_documents=self.documents)
+        source_data["requirements"] = requirements
+        if correction:
+            source_data["validation_errors"] = errors
+        body.update(source_data=source_data, max_output_tokens=budget.output_tokens)
         history = [] if first else self.history
         # A minimum representable answer, not an arbitrary output ceiling. Once
         # observed, include the provider's total output (including reasoning).
-        minimum = self.runner.budget.count(
+        minimum = budget.count(
             encoded(
                 {
                     "results": [
@@ -102,7 +99,7 @@ class SupplierConversation:
         demand = max(
             minimum,
             min(
-                self.runner.budget.output_tokens,
+                budget.output_tokens,
                 math.ceil(self.observed_output_per_requirement * len(requirements)),
             ),
         )
@@ -112,23 +109,25 @@ class SupplierConversation:
                 f"{m['role']}:\n{m['content']}"
                 for m in [*history, {"role": "user", "content": prompt}]
             )
-            tokens = self.runner.budget.check_input(whole)
+            estimate = budget.input_estimate(whole)
+            tokens = budget.adjusted_input(estimate)
             if not first and self.observed_history_tokens:
                 tokens = max(
-                    tokens, self.observed_history_tokens + self.runner.budget.count(prompt)
+                    tokens,
+                    self.observed_history_tokens + budget.adjusted_input(budget.count(prompt)),
                 )
-            if tokens > self.runner.budget.input_tokens:
+            if tokens > budget.input_tokens:
                 raise BudgetExceededError(
                     "Der gesamte Sessionverlauf überschreitet das Eingabebudget."
                 )
             available = min(
-                self.runner.budget.output_tokens,
-                self.runner.budget.context_tokens - tokens - self.runner.budget.reserve,
+                budget.output_tokens,
+                budget.context_tokens - tokens - budget.reserve,
             )
             if available < max(1, demand):
                 raise BudgetExceededError("Für das Paket und die Antwort fehlt Sessionkontext.")
             if body["max_output_tokens"] <= available:
-                return prompt, tokens, available, fingerprint([SYSTEM, history])
+                return prompt, tokens, available, fingerprint([SYSTEM, history]), estimate
             body["max_output_tokens"] = available
 
     async def close(self, reason="complete", interrupted=False):
@@ -222,11 +221,11 @@ class SupplierConversation:
         for attempt in range(3):
             self.runner.check_pause()
             await self.runner.wait_provider()
-            prompt, tokens, available, history_hash = await self._prepare(
-                requirements, correction, errors
-            )
             async with self.runner._provider_slots:
                 await self.runner.wait_provider()
+                prompt, tokens, available, history_hash, estimate = await self._prepare(
+                    requirements, correction, errors
+                )
                 try:
                     if not self.session:
                         await self._open()
@@ -236,6 +235,7 @@ class SupplierConversation:
                         tokens,
                         available,
                         history_hash,
+                        estimate,
                         correction,
                         on_response,
                     )
@@ -272,20 +272,30 @@ class SupplierConversation:
                     ) from None
 
     async def _send(
-        self, requirements, prompt, tokens, available, history_hash, correction, on_response
+        self,
+        requirements,
+        prompt,
+        tokens,
+        available,
+        history_hash,
+        estimate,
+        correction,
+        on_response,
     ):
         kind = "comparison_batch_correction" if correction else "comparison_batch"
         job = EvidenceJob(
             id=kind + ":" + str(uuid4()),
             kind=kind,
-            fingerprint=fingerprint([self.identity, history_hash, prompt]),
+            fingerprint=fingerprint(
+                [self.identity, history_hash, prompt_version(kind), SYSTEM_POLICY_VERSION, prompt]
+            ),
             prompt=prompt,
             prompt_sha256=fingerprint([SYSTEM, prompt]),
             model=self.runner.model,
             **self.runner.options,
             task_version=prompt_version(kind),
             system_policy_version=SYSTEM_POLICY_VERSION,
-            output_schema_hash=fingerprint(ComparisonBatchResponse.model_json_schema()),
+            output_schema_hash=fingerprint(prompt_schema(ComparisonBatchResponse)),
             source_fingerprint=self.identity,
             supplier_id=self.supplier_id,
             session_id=self.receipt.id,
@@ -349,6 +359,7 @@ class SupplierConversation:
                         setattr(job, key, (getattr(job, key) or 0) + int(value))
                         if key == "input_tokens":
                             last_input = int(value)
+                            self.runner.budget.observe_input(estimate, last_input)
                 job.reported_model = getattr(data, "model", None) or job.reported_model
                 job.reported_reasoning_effort = (
                     getattr(data, "reasoning_effort", None) or job.reported_reasoning_effort

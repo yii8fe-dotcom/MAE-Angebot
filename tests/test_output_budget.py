@@ -4,17 +4,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.evidence_models import MappingResponse
+from app.budgeting import BudgetExceededError
+from app.evidence_models import MappingResponse, ReferenceResponse
 from app.models import Project, Run
+from app.prompt_registry import PROMPTS
 from app.store import ProjectStore
-from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner
+from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, make_prompt
 
 
 class UsageClient:
-    def __init__(self, output=1000, reasoning=900, events=1, size=9000, finish="stop"):
+    def __init__(self, output=1000, reasoning=900, events=1, size=11000, finish="stop"):
         self.output, self.reasoning, self.events = output, reasoning, events
         self.text = json.dumps({"complete": True, "criterion_ids": [], "rationale": "x" * size})
         self.finish, self.calls, self.fail_first = finish, 0, False
+        self.input_tokens = 100
 
     async def create_session(self, **options):
         owner = self
@@ -27,7 +30,7 @@ class UsageClient:
                         SimpleNamespace(
                             type=SimpleNamespace(value="assistant.usage"),
                             data=SimpleNamespace(
-                                input_tokens=100,
+                                input_tokens=owner.input_tokens,
                                 output_tokens=owner.output,
                                 reasoning_tokens=owner.reasoning,
                                 finish_reason=owner.finish,
@@ -107,19 +110,74 @@ def test_retry_usage_totals_do_not_replace_final_response_size(tmp_path, monkeyp
     asyncio.run(scenario())
 
 
-def test_legacy_estimated_rejection_can_be_retried_with_observed_usage(tmp_path):
+def test_input_feedback_uses_individual_calls_and_survives_runner_recreation(tmp_path):
     async def scenario():
-        p, store = project(), ProjectStore(tmp_path)
-        old = StructuredTaskRunner(p, UsageClient(reasoning=None), store)
-        with pytest.raises(IncompleteTaskError):
-            await old.run("test", "Budget test", {}, MappingResponse)
-        job = next(iter(p.analysis.jobs.values()))
-        job.output_budget_policy = "estimated-v1"
-        store.save(p)
-        client = UsageClient()
-        current = StructuredTaskRunner(p, client, store)
-        _, key = await current.run("test", "Budget test", {}, MappingResponse)
-        assert client.calls == 1 and p.analysis.jobs[key].attempts == 2
-        assert p.analysis.jobs[key].status == "completed"
+        p, store, client = project(), ProjectStore(tmp_path), UsageClient(events=2, size=50)
+        runner = StructuredTaskRunner(p, client, store)
+        client.input_tokens = 6500
+        _, key = await runner.run("test", "Estimate input", {}, MappingResponse)
+        job = p.analysis.jobs[key]
+        assert job.input_tokens_bound < client.input_tokens
+        assert job.input_tokens == client.input_tokens * 2
+        restored_store = ProjectStore(tmp_path)
+        restored = StructuredTaskRunner(restored_store.get(p.id), client, restored_store)
+        before = restored.budget.check_input(job.prompt)
+        assert client.input_tokens <= before <= client.input_tokens + 1
+        client.input_tokens = 100
+        _, next_key = await restored.run("test", "Estimate input", {"n": 1}, MappingResponse)
+        assert restored.project.analysis.jobs[next_key].input_tokens_bound >= before
+        assert restored.budget.check_input(job.prompt) == before
+        assert (
+            StructuredTaskRunner(project(), client, store).budget.check_input(job.prompt)
+            == job.input_tokens_bound
+        )
 
     asyncio.run(scenario())
+
+
+def test_queued_job_uses_feedback_before_sending(tmp_path):
+    class YieldingClient(UsageClient):
+        async def create_session(self, **options):
+            await asyncio.sleep(0)
+            return await super().create_session(**options)
+
+    async def scenario():
+        client = YieldingClient(size=30)
+        client.input_tokens = 10000
+        runner = StructuredTaskRunner(project(), client, ProjectStore(tmp_path))
+        first, second = await asyncio.gather(
+            runner.run("test", "Estimate input", {}, MappingResponse),
+            runner.run("test", "Estimate input", {"text": "a" * 30000}, MappingResponse),
+            return_exceptions=True,
+        )
+        assert first[0].complete and isinstance(second, BudgetExceededError)
+        assert client.calls == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("version", ["prompt", "system"])
+def test_version_change_creates_new_job_for_identical_prompt(tmp_path, monkeypatch, version):
+    async def scenario():
+        p, client = project(), UsageClient()
+        runner = StructuredTaskRunner(p, client, ProjectStore(tmp_path))
+        _, first = await runner.run("mapping", "Map", {}, MappingResponse)
+        if version == "prompt":
+            monkeypatch.setitem(PROMPTS, "mapping", ("new", PROMPTS["mapping"][1]))
+        else:
+            monkeypatch.setattr("app.structured_tasks.SYSTEM_POLICY_VERSION", "new")
+        _, second = await runner.run("mapping", "Map", {}, MappingResponse)
+        assert first != second and client.calls == 2
+        assert p.analysis.jobs[first].prompt == p.analysis.jobs[second].prompt
+
+    asyncio.run(scenario())
+
+
+def test_compact_schema_preserves_required_title_field(tmp_path):
+    runner = StructuredTaskRunner(project(), UsageClient(), ProjectStore(tmp_path))
+    body = json.loads(make_prompt("reference", "Extract", {}, ReferenceResponse, runner.budget))
+    schema = body["output_schema"]
+    record = schema["$defs"]["AtomicRequirementRecord"]
+    assert "title" not in schema and "title" not in record
+    assert "title" in record["required"]
+    assert record["properties"]["title"] == {"minLength": 1, "type": "string"}

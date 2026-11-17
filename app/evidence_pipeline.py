@@ -32,6 +32,7 @@ from .requirement_deduplication import DEDUPLICATE, deduplicate_requirements
 from .retrieval import (
     assert_complete_coverage,
     fingerprint,
+    fragment_payload,
     normalized,
     rank_fragments,
     review_source_fingerprint,
@@ -737,7 +738,7 @@ def comparison_payload(request, supplier_id, reference, bundle, themes=()):
         **bundle.payload(),
         "requirement": request,
         "supplier_id": supplier_id,
-        "source_fragments": [f.model_dump() for f in scope],
+        "source_fragments": [fragment_payload(f) for f in scope],
     }
     if themes:
         payload["theme_blocks"] = [
@@ -1020,7 +1021,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
         remaining = [f for f in fragments if f.id not in processed]
         safety = None
         if preliminary["status"] == "fulfilled" and remaining:
-            guard_request = {**request, "reference_context": [f.model_dump() for f in ref]}
+            guard_request = {**request, "reference_context": [fragment_payload(f) for f in ref]}
             safety_sources = expand_context(project, remaining)
             safety = await scan_remaining(runner, guard_request, supplier.id, safety_sources)
             originals.update({f.id: f for f in safety_sources})

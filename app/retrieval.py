@@ -188,6 +188,39 @@ def document_fragments(document, max_bytes: int) -> list[SourceFragment]:
     return fragments
 
 
+def model_source_fields(value):
+    """Strip reader bookkeeping and empty metadata fields, preserving positional table data."""
+    if isinstance(value, list):
+        return [model_source_fields(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: field
+        for key, item in value.items()
+        if key
+        not in {
+            "reader_metadata",
+            "reading_attempts",
+            "document_revision",
+            "revision",
+            "sha256",
+            "fingerprint",
+        }
+        and not key.endswith(("_sha256", "_fingerprint"))
+        and (field := model_source_fields(item)) not in (None, "", [], {})
+    }
+
+
+def fragment_payload(fragment):
+    data = model_source_fields(fragment.model_dump())
+    provenance = data.get("provenance", {})
+    if provenance.get("kind") == "text":
+        del provenance["kind"]
+    if not provenance:
+        data.pop("provenance", None)
+    return data
+
+
 def rank_fragments(query: str, fragments: list[SourceFragment]) -> list[SourceFragment]:
     """Ranking changes order only: every fragment remains in the result."""
     terms = set(re.findall(r"\w+", query.casefold()))
