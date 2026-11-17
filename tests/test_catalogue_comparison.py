@@ -699,16 +699,6 @@ def test_altered_result_repeats_only_its_own_pair(tmp_path):
     assert [r["id"] for r in client.calls[0][1]["source_data"]["requirements"]] == ["r000"]
 
 
-def test_oversize_offer_never_gets_truncated_and_other_supplier_continues(tmp_path):
-    project, client = project_fixture(10, 2), FakeClient(telemetry=False)
-    project.run.job_input_tokens = 12000
-    project.documents[1].sections[0].text = "A very long original offer sentence. " * 2000
-    execute(project, client, ProjectStore(tmp_path))
-    assert len(project.results) == 10
-    assert len(client.sessions) == 1
-    assert len(open_issues(project)) == 10
-
-
 def test_cancel_aborts_sdk_and_preserves_completed_packet(tmp_path):
     project, store = project_fixture(20), ProjectStore(tmp_path)
 

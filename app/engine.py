@@ -25,7 +25,6 @@ from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .prompt_registry import prompt_version
 from .prompts import validate_assessment
-from .retrieval import review_source_fingerprint
 from .scoring import propose_scores
 from .structured_tasks import ProviderTaskError
 from .work_pool import PauseRequested
@@ -55,13 +54,18 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
     )
     kept = project.results
     if comparison_changed:
-        kept = []
+        kept = kept_after_reset(project) if request.analysis_mode == "catalogue_batched" else []
     elif pipeline_changed:
         kept = kept_after_reset(project)
     if request.analysis_mode == "catalogue_batched":
         # Machine results of an earlier comparison instruction are assessed again.
-        current = prompt_version("comparison_batch")
-        kept = [r for r in kept if r.reviewed_at or r.prompt_version in ("", None, current)]
+        current = {
+            "",
+            None,
+            prompt_version("comparison_batch"),
+            prompt_version("comparison_part_resolution"),
+        }
+        kept = [r for r in kept if r.reviewed_at or r.prompt_version in current]
     reread = [
         d
         for d in project.documents
@@ -97,14 +101,9 @@ def word_reimports(project: Project, pipeline_changed: bool):
 
 def kept_after_reset(project: Project) -> list:
     """Results that survive a pipeline reset: person-reviewed with unchanged sources."""
-    return [
-        result
-        for result in project.results
-        if result.reviewed_at
-        and result.reviewer.strip()
-        and result.review_source_fingerprint
-        == review_source_fingerprint(project, result.requirement_id, result.supplier_id)
-    ]
+    from .catalogue_comparison import current_human_review
+
+    return [result for result in project.results if current_human_review(project, result)]
 
 
 def start_impact(project: Project, request: StartRequest) -> dict:
@@ -246,6 +245,9 @@ class Engine:
                     project.analysis.comparison_plan = None
                     project.analysis.comparison_receipts = {}
                     project.analysis.comparison_sessions = {}
+                    project.analysis.offer_partitions.clear()
+                    project.analysis.criterion_part_evidence.clear()
+                    project.analysis.criterion_evidence.clear()
                     if request.analysis_mode == "catalogue_batched":
                         # The archived revision keeps the old pipeline's evidence.
                         # Its claim index must not appear as work of the new mode.

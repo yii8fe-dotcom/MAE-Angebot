@@ -382,6 +382,34 @@ class ProcessingIssue(StrictEvidenceModel):
     validation_feedback: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class OfferCut(StrictEvidenceModel):
+    opening: RequiredText
+    occurrence: int = Field(default=1, ge=1)
+    topic: RequiredText
+
+
+class OfferSubdivision(StrictEvidenceModel):
+    complete: Literal[True]
+    cuts: list[OfferCut] = Field(min_length=1)
+
+
+class OfferInterval(StrictEvidenceModel):
+    element_id: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+
+class OfferPart(StrictEvidenceModel):
+    block_ids: list[str] = Field(default_factory=list)
+    intervals: list[OfferInterval] = Field(default_factory=list)
+
+
+class OfferPartPlan(StrictEvidenceModel):
+    complete: Literal[True]
+    parts: list[OfferPart] = Field(min_length=1)
+    package_context_ids: list[str] = Field(default_factory=list)
+
+
 class ComparisonPacket(StrictEvidenceModel):
     id: str
     topic: RequiredText
@@ -404,6 +432,30 @@ class ComparisonRow(StrictEvidenceModel):
     evidence: list[SourceCitation]
     clarification: str = ""
     requirement_issue: str = ""
+
+
+class ResolvedPartRow(ComparisonRow):
+    supplier_id: str
+    addressed_packet_ids: list[str]
+
+
+class ResolutionBatch(StrictEvidenceModel):
+    complete: bool
+    results: list[ResolvedPartRow]
+
+
+class StoredPartRow(StrictEvidenceModel):
+    input_fingerprint: str
+    row: ComparisonRow
+    job_id: str
+
+
+class SupplierPartition(StrictEvidenceModel):
+    source_fingerprint: str
+    plan_job_id: str
+    trigger_requirement: str | None = None
+    part_sources: dict[str, str]
+    rows: dict[str, dict[str, StoredPartRow]] = Field(default_factory=dict)
 
 
 class ComparisonBatchResponse(StrictEvidenceModel):
@@ -443,7 +495,10 @@ class CriterionEvidenceResponse(StrictEvidenceModel):
 
 class CriterionEvidenceSheet(CriterionEvidenceResponse):
     input_fingerprint: str
+    part_receipts: dict[str, str] = Field(default_factory=dict)
+    plan_job_id: str | None = None
     failed_run_id: str | None = None
+    warning: str = ""
 
 
 class EvidenceState(StrictEvidenceModel):
@@ -468,7 +523,11 @@ class EvidenceState(StrictEvidenceModel):
     execution_mode: Literal["targeted", "exhaustive", "catalogue_batched"] = "targeted"
     comparison_plan: ComparisonPlan | None = None
     comparison_sessions: dict[str, ComparisonSessionRecord] = Field(default_factory=dict)
+    offer_partitions: dict[str, SupplierPartition] = Field(default_factory=dict)
     comparison_receipts: dict[str, ComparisonReceipt] = Field(default_factory=dict)
+    criterion_part_evidence: dict[str, dict[str, CriterionEvidenceSheet]] = Field(
+        default_factory=dict
+    )
     criterion_evidence: dict[str, CriterionEvidenceSheet] = Field(default_factory=dict)
     planned_comparison_packets: int = 0
     candidate_graph: dict[str, list[str]] = Field(default_factory=dict)
