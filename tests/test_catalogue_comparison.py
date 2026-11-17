@@ -277,7 +277,7 @@ def test_word_projection_keeps_table_positions_image_sources_and_open_status():
     ]
     document.warnings = ["Konvertierung offen"]
     (data,) = offer_projection([document])
-    assert data["read_complete"] is False and data["content_warning"]
+    assert data["read_complete"] is False and "content_warning" not in data
     assert data["import_warnings"] == document.warnings
     assert data["images"] == [
         {"id": "open", "section_id": "open", "status": "unsupported", "reason": "WMF"}
@@ -376,11 +376,10 @@ def test_repeated_invalid_row_and_unclear_target_do_not_abort(tmp_path):
     client, store = FakeClient(behavior), ProjectStore(tmp_path)
     execute(project, client, store)
     assert len(project.results) == 19
-    assert {i.requirement_id for i in open_issues(project)} == {"r002", "r003"}
+    assert {i.requirement_id for i in open_issues(project, include_warnings=True)} == {"r002"}
     unclear = next(r for r in project.results if r.requirement_id == "r003")
     assert unclear.status == "not_evidenced" and not unclear.evidence
     assert "interface is not defined" in unclear.clarification
-    assert next(i for i in open_issues(project) if i.requirement_id == "r003").status == "warning"
     assert next(r for r in project.results if r.requirement_id == "r004").status == "not_evidenced"
     assert len(client.calls) == 3
 
@@ -631,17 +630,13 @@ def test_context_loss_restarts_with_original_offer_and_no_prior_answers(tmp_path
     assert "Die Montage ist enthalten." not in json.dumps(client.sessions[1].requests[0])
 
 
-def test_partly_read_supplier_continues_with_visible_source_warning(tmp_path):
+def test_partly_read_supplier_compares_available_sources_without_duplicate_notice(tmp_path):
     project, client = project_fixture(10, 2), FakeClient()
     project.documents[1].read_complete = False
     execute(project, client, ProjectStore(tmp_path))
     assert len(project.results) == 20
     assert {r.supplier_id for r in project.results} == {"supplier-0", "supplier-1"}
-    assert len(open_issues(project)) == 1 and not project.analysis.offers_complete
-    assert open_issues(project)[0].status == "warning"
-    # The package note is recorded once for the supplier, not repeated in each result.
-    assert "unvollständig" in open_issues(project)[0].reason
-    assert open_issues(project)[0].supplier_id == "supplier-0"
+    assert not open_issues(project, include_warnings=True) and project.analysis.offers_complete
     assert not any("unvollständig" in r.clarification for r in project.results)
     incomplete = next(
         call["source_data"]["offer_documents"][0]
@@ -666,13 +661,16 @@ def test_known_and_model_found_uncertainty_are_advisory_and_reusable(tmp_path):
     execute(project, client, store)
     assert len(project.results) == 20 and len(client.calls) == 2
     assert client.calls[0][1]["source_data"]["requirements"][0]["comparison_uncertainty"]
-    assert all(i.status == "warning" for i in open_issues(project))
-    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+    assert not open_issues(project, include_warnings=True)
+    assert next(r for r in project.results if r.requirement_id == "r000").clarification == ""
+    assert (
+        "Zielwert" in next(r for r in project.results if r.requirement_id == "r001").clarification
+    )
     assert all(r.status == "fulfilled" for r in project.results)
     resumed = FakeClient()
     execute(project, resumed, store)
     assert resumed.calls == []
-    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+    assert not open_issues(project, include_warnings=True)
 
 
 def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_path):
@@ -685,8 +683,15 @@ def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_pa
     assert resumed.calls == []
     assert len(project.results) == 3
     assert {r.supplier_id for r in project.results} == {"supplier-1"}
-    assert len([i for i in open_issues(project) if i.requirement_id]) == 3
-    assert all(i.status == "warning" for i in open_issues(project))
+    [issue] = open_issues(project, include_warnings=True)
+    assert (issue.status, issue.supplier_id, issue.requirement_id) == (
+        "blocked",
+        "supplier-0",
+        None,
+    )
+    from app.project_view import comparison_progress
+
+    assert comparison_progress(project)["open_pairs"] == 3
 
 
 def test_altered_result_repeats_only_its_own_pair(tmp_path):

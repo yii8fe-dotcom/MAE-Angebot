@@ -62,15 +62,9 @@ def _validated_entries(job, criteria, fragments):
     # A cited fact supersedes a simultaneous assertion that the offer is silent.
     supported = {e.criterion_id for e in accepted if e.evidence}
     entries = [e for e in accepted if e.evidence or e.criterion_id not in supported]
-    if (
-        job.provider_output_incomplete
-        or len(entries) != len(value["entries"])
-        or {e.criterion_id for e in entries} != expected
-    ):
-        return (
-            entries,
-            "Im Belegblatt fehlen gültige Einträge oder einzelne Angaben wurden verworfen.",
-        )
+    missing = expected - {e.criterion_id for e in entries}
+    if missing:
+        return entries, "Im Belegblatt fehlen gültige Einträge für: " + ", ".join(sorted(missing))
     return entries, ""
 
 
@@ -134,8 +128,10 @@ async def collect_criterion_evidence(
     if (
         prior
         and prior.input_fingerprint == identity
-        and (prior.entries or (not conversation and prior.failed_run_id == runner.run_id))
+        and (prior.entries or prior.failed_run_id == runner.run_id)
     ):
+        if {entry.criterion_id for entry in prior.entries} == {c["id"] for c in criteria}:
+            resolve_issue(project, kind, supplier.id)
         return
     runner.check_pause()
     if fragments is None:
@@ -150,11 +146,15 @@ async def collect_criterion_evidence(
             failed_run_id=None if entries else runner.run_id,
         )
         if warning:
-            issue_id = note_issue(
-                project, kind, supplier.id, warning=True, supplier_id=supplier.id, reason=warning
+            note_issue(
+                project,
+                kind,
+                supplier.id,
+                job=job,
+                warning=True,
+                supplier_id=supplier.id,
+                reason=warning,
             )
-            if job:
-                project.analysis.processing_issues[issue_id].job_id = job.id
         else:
             resolve_issue(project, kind, supplier.id)
         if job:

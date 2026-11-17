@@ -112,8 +112,9 @@ def test_word_inventory_preserves_auxiliary_sources_table_spans_and_version_ids(
 
 
 def test_unsupported_objects_are_never_reported_as_complete(tmp_path):
-    document = read_document("Quelle.docx", word("<w:p><w:r><w:object/></w:r></w:p>"), "reference")
-    assert document.unprocessed_objects and not document.read_complete
+    data = word("<w:p><w:r><w:object/>" + '<a:blip r:embed="missing"/>' * 2 + "</w:r></w:p>")
+    document = read_document("Quelle.docx", data, "reference")
+    assert len(document.unprocessed_objects) == 1 and len(document.images) == 2
     project = Project(
         name="Offline",
         is_demo=False,
@@ -122,9 +123,12 @@ def test_unsupported_objects_are_never_reported_as_complete(tmp_path):
         suppliers=[],
         run=Run(**resolve_budgets({"context_tokens": 328000, "max_output_tokens": 128000})),
     )
-    assert asyncio.run(prepare_documents(project, object(), ProjectStore(tmp_path)))
-    assert not document.read_complete
-    assert any(i.status == "warning" for i in project.analysis.processing_issues.values())
+    store = ProjectStore(tmp_path)
+    for _ in range(2):
+        assert asyncio.run(prepare_documents(project, object(), store))
+        [notice] = project.analysis.processing_issues.values()
+        assert (notice.status, notice.document_id) == ("warning", document.id)
+        assert "3" in notice.reason
     assert not document.read_complete
 
 

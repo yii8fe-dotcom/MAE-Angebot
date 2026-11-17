@@ -7,7 +7,7 @@ import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 from test_scoring import project_fixture as scoring_project
 
-from app.processing_issues import open_issues
+from app.processing_issues import note_issue, open_issues
 from app.scoring import _payload, propose_scores
 from app.store import ProjectStore
 from app.work_pool import PauseRequested
@@ -104,6 +104,24 @@ def test_no_sheet_call_when_all_active_criteria_are_assigned(tmp_path, sheet_cli
     assert not project.analysis.criterion_evidence
 
 
+def test_valid_entry_for_every_requested_criterion_needs_no_warning(tmp_path):
+    project = project_with_criteria()
+
+    async def extra_rows(session, request, response):
+        if request["task"] == "criterion_evidence":
+            response["entries"].extend([{}, {"criterion_id": "extra", "fact": "Unbelegt"}])
+        return response
+
+    store = ProjectStore(tmp_path)
+    assert execute(project, FakeClient(extra_rows), store)
+    assert len(project.analysis.criterion_evidence["supplier-0"].entries) == 2
+    assert not open_issues(project, include_warnings=True)
+    note_issue(project, "criterion_evidence", "supplier-0", warning=True, reason="Alter Hinweis.")
+    resumed = FakeClient()
+    assert execute(project, resumed, store)
+    assert resumed.calls == [] and not open_issues(project, include_warnings=True)
+
+
 def test_truncated_response_keeps_verifiable_facts_but_cannot_establish_silence(tmp_path):
     project = project_with_criteria()
 
@@ -119,7 +137,7 @@ def test_truncated_response_keeps_verifiable_facts_but_cannot_establish_silence(
     assert execute(project, FakeClient(truncated), ProjectStore(tmp_path))
     (entry,) = project.analysis.criterion_evidence["supplier-0"].entries
     assert entry.fact == "Montage enthalten."
-    (issue,) = open_issues(project)
+    (issue,) = open_issues(project, include_warnings=True)
     assert issue.status == "warning" and issue.job_id
 
 
@@ -179,7 +197,7 @@ def test_invalid_facts_are_discarded_individually_without_turning_missing_into_s
     saved = ProjectStore(tmp_path).get(project.id)
     (entry,) = saved.analysis.criterion_evidence["supplier-0"].entries
     assert entry.fact == "Montage enthalten."
-    (issue,) = open_issues(saved)
+    (issue,) = open_issues(saved, include_warnings=True)
     assert issue.status == "warning" and issue.supplier_id == "supplier-0"
     missing = _payload(saved, saved.matrix.criteria[3])["suppliers"][0]
     assert missing["criterion_evidence"] == [] and missing["data_gaps"]
@@ -203,7 +221,7 @@ def test_sheet_failure_warns_and_scoring_continues(tmp_path, sheet_client, failu
     sheet_client.behavior = fail
     assert execute(project, sheet_client, store)
     assert len(project.results) == 1
-    (issue,) = open_issues(project)
+    (issue,) = open_issues(project, include_warnings=True)
     assert issue.status == "warning" and "Belegblatt" in issue.reason
     assert len(sheet_client.calls) == (1 if failure == "budget" else 2)
     before = len(sheet_client.calls)

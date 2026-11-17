@@ -70,7 +70,7 @@ def test_structure_owns_global_scope_and_extraction_uncertainty_stays_local(tmp_
         assert await _reference_pass(project, runner, project_bundles(project, [document]))
         assert project.analysis.global_reference_fragment_ids == [units["global"].id]
         assert project.analysis.requirements[0].text == document.sections[1].text
-        assert "Schutzart ist nicht angegeben." in project.analysis.warnings
+        assert project.analysis.warnings == []
         assert {c.section_id for c in project.analysis.coverage.values()} == {"global", "local"}
 
     asyncio.run(scenario())

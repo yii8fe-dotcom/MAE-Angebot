@@ -30,7 +30,7 @@ from .evidence_models import (
     SourceCitation,
 )
 from .positive_safety import GUARD, high_risk, scan_remaining
-from .processing_issues import note_issue, open_issues, resolve_issue
+from .processing_issues import note_issue, open_issues, resolve_issue, retryable_failure
 from .prompt_registry import CITATION_CORRECTION, COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
 from .requirement_deduplication import DEDUPLICATE, deduplicate_requirements
 from .retrieval import (
@@ -362,8 +362,6 @@ async def _reference_pass(project, runner, fragments):
         for actual, response, job in results:
             for fragment in actual:
                 _record_coverage(project, runner.store, fragment, "reference", job)
-            if response.uncertainty and response.uncertainty not in project.analysis.warnings:
-                project.analysis.warnings.append(response.uncertainty)
             # Global applicability belongs to the model's document structure.
             # Extraction uncertainty does not make an entire local source bundle
             # mandatory context for every unrelated requirement. Its originals,
@@ -503,7 +501,7 @@ def note_partial_failures(project, phase, bundle, failures):
             project,
             phase,
             bundle.id,
-            error=failures[0][1],
+            error=next((e for _, e in failures if retryable_failure(e)), failures[0][1]),
             document_id=bundle.primary[0].document_id,
             fragment_ids=[f.id for child, _ in failures for f in child.primary],
         )
@@ -763,10 +761,6 @@ async def _reference_context(requirement, project, runner, reference_fragments):
                 )
             if result.uncertainty:
                 context.update({f.id: f for f in bundle.sources})
-            if result.uncertainty:
-                warning = f"Referenzkontext {requirement.id}: {result.uncertainty}"
-                if warning not in project.analysis.warnings:
-                    project.analysis.warnings.append(warning)
         for evidence in getattr(requirement, "evidence", []):
             if any(
                 evidence.document_id == f.document_id
@@ -916,6 +910,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
     }
     work = []
     source_warnings = {}
+    unreadable = set()
     for requirement in project.requirements:
         for supplier, fragments in suppliers:
             key = f"{requirement.id}:{supplier.id}"
@@ -933,22 +928,8 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
                 for d in supplier_documents(project, supplier)
             )
             if not fragments:
-                deps = [
-                    i.id
-                    for i in open_issues(project)
-                    if i.phase == "document_structuring"
-                    or (i.phase == "comparison" and i.unit_key == "context:" + requirement.id)
-                ]
-                note_issue(
-                    project,
-                    "comparison",
-                    key,
-                    warning=True,
-                    dependencies=deps,
-                    requirement_id=requirement.id,
-                    supplier_id=supplier.id,
-                    reason="Keine lesbaren Angebotsinhalte vorhanden; diese Bewertung bleibt ohne erfundene Belege offen.",
-                )
+                unreadable.add(supplier.id)
+                resolve_issue(project, "comparison", key)
                 project.results = [
                     r
                     for r in project.results
@@ -960,18 +941,20 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
                     "Die Quellen oder ihre Kontextzuordnung sind unvollständig. "
                     "Verfügbare Originalinhalte werden verglichen; fehlende Inhalte bleiben ungeklärt."
                 )
-                note_issue(
-                    project,
-                    "comparison",
-                    "source-scope:" + key,
-                    warning=True,
-                    requirement_id=requirement.id,
-                    supplier_id=supplier.id,
-                    reason=source_warnings[key],
-                )
-            else:
-                resolve_issue(project, "comparison", "source-scope:" + key)
             work.append((requirement, supplier, fragments))
+    for supplier, _ in suppliers:
+        key = "supplier:" + supplier.id
+        if supplier.id in unreadable:
+            note_issue(
+                project,
+                "comparison",
+                key,
+                blocked=True,
+                supplier_id=supplier.id,
+                reason="Keine lesbaren Angebotsinhalte vorhanden.",
+            )
+        else:
+            resolve_issue(project, "comparison", key)
     runner.save()
 
     async def compare_pair(item):
@@ -1106,17 +1089,10 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
             project.analysis.metrics["targeted_pairs"] = (
                 project.analysis.metrics.get("targeted_pairs", 0) + 1
             )
-        key = f"{requirement.id}:{supplier.id}"
         if source_warning:
             value["clarification"] = "\n".join(
                 text for text in (value["clarification"], source_warning) if text
             )
-        project.analysis.review_required = [k for k in project.analysis.review_required if k != key]
-        if (
-            value["status"] in ("partial", "not_evidenced", "contradictory")
-            or value["clarification"]
-        ):
-            project.analysis.review_required.append(key)
         result = Result(
             **value,
             requirement_id=requirement.id,
@@ -1149,6 +1125,32 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
 async def _run_evidence_pipeline(project, client, store) -> bool:
     """After document preparation and model discovery. No document or live access here."""
     runner = StructuredTaskRunner(project, client, store)
+    if project.analysis.warnings:
+        # Old checkpoints copied these already retained source notes into the run summary.
+        obsolete = {
+            note for plan in project.analysis.document_plans.values() for note in plan.uncertainties
+        }
+        obsolete.update(
+            job.result.get("uncertainty")
+            for job in project.analysis.jobs.values()
+            if job.kind
+            in {
+                "reference",
+                "claim_extraction",
+                "document_structuring",
+                "document_structure_boundary",
+            }
+            and job.result
+            and isinstance(job.result.get("uncertainty"), str)
+        )
+        project.analysis.warnings = [
+            note
+            for note in project.analysis.warnings
+            if note not in obsolete
+            and not note.startswith(
+                ("Gezielter Quellenmodus:", "Vollständiger Quellenmodus:", "Referenzkontext ")
+            )
+        ]
     project.analysis.execution_mode = getattr(project.run, "analysis_mode", "targeted")
     batched = project.run.analysis_mode == "catalogue_batched"
     reference = [d for d in project.documents if d.kind == "reference" and _active(d)]
@@ -1424,18 +1426,6 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
     # One logical pair starts with a joint packet; budget splits, fallback checks
     # and corrections may add calls. Cached/blocked pairs need no fresh call.
     project.analysis.planned_comparison_packets = len(project.requirements) * len(suppliers)
-    warning = (
-        "Gezielter Quellenmodus: Originalquellen werden unabhängig vom Anforderungskatalog "
-        "auf Aussagen geprüft und zugeordnet; fehlgeschlagene Einheiten sind separat ausgewiesen. Zugeordnete Originalfragmente sowie globale und unklare Aussagen werden "
-        "verglichen; fehlende, negative oder uneindeutige Befunde lösen den vollständigen "
-        "Vergleich der übrigen Quellen aus. Passende Themenblöcke werden innerhalb des tatsächlichen Budgets gemeinsam geprüft. Positive Befunde benötigen einen unabhängigen Gegenbelegscan der übrigen Quellen; Mussanforderungen werden vollständig verglichen. Indexierungsabdeckung ist "
-        "kein Beweis semantischer Vollständigkeit. Die Planung zählt Anforderung-Lieferant-Paare, keine tatsächlich ausgeführten Modellaufrufe."
-        if project.analysis.execution_mode == "targeted"
-        else "Vollständiger Quellenmodus: Alle Originalquellen eines Angebots werden je Anforderung gemeinsam geprüft, soweit der vollständige Auftrag ins tatsächliche Budget passt. "
-        "Die Planung zählt Anforderung-Lieferant-Paare; Unterteilung und Korrekturen können mehrere Aufrufe benötigen. Cache und offene Abhängigkeiten können neue Aufrufe vermeiden. Bearbeitungsabdeckung ist kein Beweis fachlicher Vollständigkeit."
-    )
-    if warning not in project.analysis.warnings:
-        project.analysis.warnings.append(warning)
     return await run_stage(
         project,
         runner,

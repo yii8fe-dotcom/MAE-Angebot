@@ -197,9 +197,7 @@ def test_newly_incomplete_offer_cannot_keep_stale_valid_results(tmp_path):
     execute(project, client, store)
     assert len(client.calls) == 1
     assert len(project.results) == 20
-    # The incomplete package is noted once for the supplier instead of in every result.
-    notes = [i for i in open_issues(project) if i.supplier_id == "supplier-0"]
-    assert len(notes) == 1 and "unvollständig" in notes[0].reason
+    assert not open_issues(project, include_warnings=True)
     assert not any("unvollständig" in r.clarification for r in project.results)
 
 

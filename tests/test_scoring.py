@@ -529,6 +529,11 @@ def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier
     assert len(client.calls) == 1
     assert [s.points for s in project.matrix.scores] == [10, None]
     assert any("Keine aktiven Angebotsdokumente" in w for w in project.matrix.scores[1].warnings)
+    from app.processing_issues import open_issues
+
+    [issue] = open_issues(project, "scoring")
+    assert issue.status == "blocked" and not issue.retryable
+    assert len(project.analysis.review_required) == 1
 
 
 def test_every_readable_offer_receives_points_instead_of_an_open_cell():
@@ -568,55 +573,3 @@ def test_score_warnings_are_limited_to_two_short_notes():
     client.response["scores"][0]["warnings"] = ["Hinweis 1", "Hinweis 1", "Hinweis 2", "Hinweis 3"]
     assert asyncio.run(propose_scores(project, client, Store()))
     assert project.matrix.scores[0].warnings == ["Hinweis 1", "Hinweis 2"]
-
-
-def test_scoring_archives_and_migrates_only_known_historical_factual_gates():
-    from app.processing_issues import note_issue
-
-    class ArchivingStore(Store):
-        def __init__(self):
-            super().__init__()
-            self.archives = []
-
-        def archive(self, project, reason):
-            self.archives.append((project.model_copy(deep=True), reason))
-
-    project, client, store = project_fixture(), Client(), ArchivingStore()
-    reasons = [
-        "Die Anforderung enthält ungeklärten Referenzkontext.",
-        "Es liegt kein vergleichbarer Anforderungskatalog vor.",
-        "Dieses eingebettete Objekt kann nicht erfasst werden.",
-        "Nicht erfasste Word-Objekte sind in der Quellenansicht aufgeführt.",
-    ]
-    migrated = [
-        note_issue(project, "reference", f"old-{index}", blocked=True, reason=reason)
-        for index, reason in enumerate(reasons)
-    ]
-    untouched = [
-        note_issue(project, "reference", "failed", reason=reasons[0]),
-        note_issue(
-            project, "reference", "technical", blocked=True, reason="Kontextbudget überschritten."
-        ),
-        note_issue(project, "reference", "unknown", blocked=True, reason=reasons[0] + " Zusatz"),
-    ]
-    prior_issues = {
-        i: issue.model_dump() for i, issue in project.analysis.processing_issues.items()
-    }
-    old_revision = project.matrix.revision
-    assert asyncio.run(propose_scores(project, client, store))
-
-    assert len(client.calls) == 1 and len(store.archives) == 1
-    assert project.matrix.revision == old_revision + 1
-    assert all(
-        store.archives[0][0].analysis.processing_issues[i].status == "blocked" for i in migrated
-    )
-    for identifier in migrated:
-        assert project.analysis.processing_issues[identifier].model_dump() == {
-            **prior_issues[identifier],
-            "status": "warning",
-        }
-    for identifier in untouched:
-        assert (
-            project.analysis.processing_issues[identifier].model_dump() == prior_issues[identifier]
-        )
-    assert [s.points for s in project.matrix.scores] == [10, 7]

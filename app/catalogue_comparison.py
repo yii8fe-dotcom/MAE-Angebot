@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from contextlib import contextmanager
+from functools import cache
 from itertools import batched
 
 from pydantic import ValidationError
@@ -21,7 +22,7 @@ from .evidence_models import (
     ConditionSpec,
 )
 from .models import Evidence, Result
-from .processing_issues import issue_key, note_issue, open_issues, resolve_issue
+from .processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
@@ -103,10 +104,7 @@ def offer_projection(documents):
             or document.unprocessed_objects
             or any(image.status != "completed" for image in document.images)
         ):
-            details.update(
-                read_complete=False,
-                content_warning="The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
-            )
+            details["read_complete"] = False
         projection.append(
             {"document_id": document.id, "name": document.name, "sections": sections, **details}
         )
@@ -360,15 +358,7 @@ def validate_rows(job, expected, fragments):
 def _apply_row(project, runner, supplier, requirement, row, job, identity):
     key = pair_key(supplier.id, requirement.id)
     assessment = row.model_dump(include={"status", "rationale", "evidence", "clarification"})
-    uncertainty = "\n".join(
-        dict.fromkeys(
-            text.strip()
-            for text in (requirement.comparison_uncertainty, row.requirement_issue)
-            if text.strip()
-        )
-    )
-    # An incompletely read supplier package is recorded once per supplier as a
-    # processing note instead of being repeated in every single result.
+    uncertainty = row.requirement_issue.strip()
     assessment["clarification"] = "\n".join(
         text
         for text in (
@@ -377,8 +367,7 @@ def _apply_row(project, runner, supplier, requirement, row, job, identity):
         )
         if text
     )
-    # No supplier noncompliance is inferred from an unevaluable target. Keep the
-    # model's explanation and original response while storing an explicit open result.
+    # An unevaluable target cannot establish supplier noncompliance.
     if row.status is None:
         assessment["status"] = "not_evidenced"
     condition_id = requirement.id + ":whole"
@@ -408,23 +397,7 @@ def _apply_row(project, runner, supplier, requirement, row, job, identity):
             end=len(requirement.text),
         )
     ]
-    if uncertainty:
-        issue_id = note_issue(
-            project,
-            "comparison",
-            key,
-            warning=True,
-            requirement_id=requirement.id,
-            supplier_id=supplier.id,
-            reason="Die Bewertung enthält ungeklärten Referenzkontext; der Vergleich wurde fortgesetzt.",
-        )
-        issue = project.analysis.processing_issues[issue_id]
-        issue.validation_feedback = [
-            _field_error(requirement.id, ["requirement_issue"], "unclear_requirement", uncertainty)
-        ]
-        issue.job_id = job.id
-    else:
-        resolve_issue(project, "comparison", key)
+    resolve_issue(project, "comparison", key)
 
 
 @contextmanager
@@ -482,7 +455,7 @@ async def compare_catalogue(project, runner, inputs=None):
     async def supplier_worker(supplier):
         dependency = "supplier:" + supplier.id
 
-        def block_supplier(reason, *, warning=False):
+        def block_supplier(reason):
             for result in list(project.results):
                 if result.supplier_id == supplier.id:
                     project.results.remove(result)
@@ -493,8 +466,7 @@ async def compare_catalogue(project, runner, inputs=None):
                 project,
                 "comparison",
                 dependency,
-                blocked=not warning,
-                warning=warning,
+                blocked=True,
                 supplier_id=supplier.id,
                 reason=reason,
             )
@@ -511,27 +483,11 @@ async def compare_catalogue(project, runner, inputs=None):
                 "Das aktive Lieferantenpaket enthält fremde Quellen."
                 if invalid_sources
                 else "Das aktive Lieferantenpaket fehlt; die Lieferantenbewertung bleibt offen.",
-                warning=not invalid_sources,
             )
             return
         source_ids = {d.id for d in documents}
         missing = (set(supplier.document_ids) | {supplier.document_id}) - source_ids
-        if missing or any(
-            not d.read_complete
-            or d.unprocessed_objects
-            or any(i.status != "completed" for i in d.images)
-            for d in documents
-        ):
-            note_issue(
-                project,
-                "comparison",
-                dependency,
-                warning=True,
-                supplier_id=supplier.id,
-                reason="Das Lieferantenpaket ist unvollständig erfasst. Die Bewertung verwendet die verfügbaren Originalinhalte; fehlende Inhalte bleiben ungeklärt.",
-            )
-        else:
-            resolve_issue(project, "comparison", dependency)
+        resolve_issue(project, "comparison", dependency)
         identity = supplier_fingerprints[supplier.id]
         fragments = [f for d in documents for f in source_units(d, {}).values()]
         if not any(f.text.strip() for f in fragments):
@@ -542,31 +498,27 @@ async def compare_catalogue(project, runner, inputs=None):
                         project, result
                     ):
                         reviewed.add(result.requirement_id)
-                        resolve_issue(
-                            project, "comparison", pair_key(supplier.id, result.requirement_id)
-                        )
                         continue
                     project.results.remove(result)
                     project.analysis.comparison_receipts.pop(
                         pair_key(supplier.id, result.requirement_id), None
                     )
-            for requirement in requirements.values():
-                if requirement.id in reviewed:
-                    continue
+            for identifier in requirements:
+                resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
+            if requirements.keys() - reviewed:
                 note_issue(
                     project,
                     "comparison",
-                    pair_key(supplier.id, requirement.id),
-                    warning=True,
+                    dependency,
+                    blocked=True,
                     supplier_id=supplier.id,
-                    requirement_id=requirement.id,
-                    reason="Keine lesbaren Angebotsinhalte vorhanden; diese Bewertung bleibt ohne erfundene Belege offen.",
+                    reason="Keine lesbaren Angebotsinhalte vorhanden.",
                 )
             runner.save()
             return
         valid = set()
-        reviewed = set()
 
+        @cache
         def row_identity(identifier):
             return fingerprint([identity, payloads[identifier]])
 
@@ -578,7 +530,6 @@ async def compare_catalogue(project, runner, inputs=None):
                 # The review route verified its quotes against the offer and reference;
                 # unchanged sources keep them valid independent of model, prompt or plan.
                 valid.add(identifier)
-                reviewed.add(identifier)
                 continue
             if identifier in requirements and human_review(result):
                 warning = (
@@ -616,26 +567,25 @@ async def compare_catalogue(project, runner, inputs=None):
             projection[0]["missing_document_ids"] = sorted(missing)
         conversation = SupplierConversation(runner, supplier.id, projection, identity)
 
-        def fail(identifier, reason, *, job=None, errors=()):
+        def fail(identifier, reason, *, error=None, job=None, errors=()):
             key = pair_key(supplier.id, identifier)
-            issue_id = note_issue(
+            note_issue(
                 project,
                 "comparison",
                 key,
                 supplier_id=supplier.id,
                 requirement_id=identifier,
                 reason=reason,
+                input_fingerprint=row_identity(identifier),
+                job=job,
+                error=error,
+                validation_feedback=errors,
             )
-            issue = project.analysis.processing_issues[issue_id]
-            issue.validation_feedback = list(errors)
-            if job:
-                issue.job_id = job.id
-                issue.attempts += job.attempts
 
-        def fail_packet(identifiers, reason):
+        def fail_packet(identifiers, reason, error=None):
             with _packet_update(project, supplier.id, identifiers):
                 for identifier in identifiers:
-                    fail(identifier, reason)
+                    fail(identifier, reason, error=error)
                 runner.save()
 
         async def packet(identifiers, correction=False, errors=()):
@@ -702,7 +652,9 @@ async def compare_catalogue(project, runner, inputs=None):
                 if not error.recoverable_for_item:
                     raise
                 fail_packet(
-                    identifiers, "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich."
+                    identifiers,
+                    "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich.",
+                    error,
                 )
                 # Item recovery must not turn a provider outage into hours of retries
                 # over every remaining packet of every supplier.
@@ -754,12 +706,11 @@ async def compare_catalogue(project, runner, inputs=None):
                 runner.check_pause()
                 identifiers = []
                 for identifier in group.requirement_ids:
+                    key = pair_key(supplier.id, identifier)
                     if identifier in valid:
-                        issue = project.analysis.processing_issues.get(
-                            issue_key("comparison", pair_key(supplier.id, identifier))
-                        )
-                        if identifier in reviewed or not issue or issue.status != "warning":
-                            resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
+                        resolve_issue(project, "comparison", key)
+                    elif deferred_unit("comparison", key, row_identity(identifier)):
+                        runner.deferred_issues.add(issue_key("comparison", key))
                     else:
                         identifiers.append(identifier)
                 if identifiers:
@@ -809,8 +760,7 @@ async def run_catalogue_comparison(project, runner, run_stage, dependencies):
         project.run.stage = "comparison_planning"
         project.run.current_requirement = project.run.current_supplier = None
         project.analysis.comparison_plan = plan
-        for issue in open_issues(project, "comparison_planning"):
-            issue.status = "resolved"
+        resolve_issue(project, "comparison_planning", "catalogue")
         if plan is None:
             note_issue(
                 project,

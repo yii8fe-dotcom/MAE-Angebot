@@ -7,17 +7,13 @@ from .extractor_adapter import (
     stored_extraction_current,
 )
 from .models import Section
-from .processing_issues import note_issue, resolve_issue
+from .processing_issues import deferred_unit, note_issue, resolve_issue
 from .retrieval import fingerprint
 from .structured_tasks import StructuredTaskRunner
 from .vision_reader import read_page, read_word_image, word_image_fingerprint
 from .work_pool import PauseRequested
 
 VISION_CONCURRENCY = 4
-VISION_WARNING = (
-    "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei qualifiziert; "
-    "unsichere Angaben am Original prüfen."
-)
 
 
 def _page_order(section):
@@ -28,17 +24,11 @@ async def prepare_word_images(project, document, client, guard):
     model = project.run.reader_model or project.run.model
     options = session_options(project.run, reader=True)
     pending = []
+    unsupported = len(document.unprocessed_objects)
     for image in document.images:
-        unit = f"{document.id}:{image.id}"
         if image.status == "unsupported":
-            note_issue(
-                project,
-                "document_reading",
-                unit,
-                warning=True,
-                document_id=document.id,
-                reason="Dieses eingebettete Objekt kann nicht erfasst werden.",
-            )
+            unsupported += 1
+            resolve_issue(project, "document_reading", f"{document.id}:{image.id}")
             continue
         identity = word_image_fingerprint(document, image, model, options)
         saved = {
@@ -55,7 +45,8 @@ async def prepare_word_images(project, document, client, guard):
         ):
             continue
         image.status = "pending"
-        pending.append((image, identity))
+        if not deferred_unit("document_reading", f"{document.id}:{image.id}"):
+            pending.append((image, identity))
 
     async def read_and_save(entry):
         item, identity = entry
@@ -95,19 +86,19 @@ async def prepare_word_images(project, document, client, guard):
             key=lambda entry: f"{document.id}:{entry[0].id}",
             target=lambda item: {"document_id": document.id},
         )
-    document.read_complete = not document.unprocessed_objects and all(
+    document.read_complete = not unsupported and all(
         i.status == "completed" for i in document.images
     )
-    if document.unprocessed_objects:
+    if unsupported:
         note_issue(
             project,
             "document_reading",
             document.id,
             warning=True,
             document_id=document.id,
-            reason="Nicht erfasste Word-Objekte sind in der Quellenansicht aufgeführt.",
+            reason=f"Nicht unterstützte eingebettete Objekte in diesem Dokument: {unsupported}.",
         )
-    elif document.read_complete:
+    else:
         resolve_issue(project, "document_reading", document.id)
     guard.save()
 
@@ -167,7 +158,11 @@ def _save_word_reading(
 
 async def _read_pdf_pages(project, document, client, guard):
     done = {s.id for s in document.sections}
-    pending = [n for n in range(1, document.page_count + 1) if f"p{n}" not in done]
+    pending = [
+        n
+        for n in range(1, document.page_count + 1)
+        if f"p{n}" not in done and not deferred_unit("document_reading", f"{document.id}:p{n}")
+    ]
     model = project.run.reader_model or project.run.model
     options = session_options(project.run, reader=True)
 
@@ -222,6 +217,8 @@ async def prepare_documents(project, client, store):
         if document.read_complete:
             continue
         if document.reader == "pdf_extractor":
+            if deferred_unit("document_reading", document.id):
+                continue
             # A stored canonical result for this exact PDF that covers every page is
             # final for capture; open review states stay warnings instead of
             # triggering a complete new (possibly different) extraction on each start.
@@ -234,16 +231,22 @@ async def prepare_documents(project, client, store):
                 document.warnings = replace_extractor_warnings(document.warnings, warnings)
                 document.reader_model = provider
             document.read_complete = canonical_read_complete(document.sections, document.page_count)
-            if document.read_complete:
+            unfinished = set(range(1, document.page_count + 1)) - {
+                s.page_number
+                for s in document.sections
+                if s.reader_metadata.get("extraction_completed") == 1
+            }
+            if not unfinished:
                 resolve_issue(project, "document_reading", document.id)
             else:
                 note_issue(
                     project,
                     "document_reading",
                     document.id,
-                    warning=True,
+                    blocked=True,
                     document_id=document.id,
-                    reason="Die PDF-Erfassung ist unvollständig; verfügbare Originalinhalte werden weiterverarbeitet. Fehlende Seiten und Klärpunkte stehen in den Dokumenthinweisen.",
+                    reason="PDF-Erfassung fehlgeschlagen für Seiten: "
+                    + ", ".join(map(str, sorted(unfinished))),
                 )
             guard.save()
             continue
@@ -259,8 +262,6 @@ async def prepare_documents(project, client, store):
         document.read_complete = {s.id for s in document.sections} >= {
             f"p{n}" for n in range(1, document.page_count + 1)
         }
-        if VISION_WARNING not in document.warnings:
-            document.warnings.append(VISION_WARNING)
         store.save(project)
     project.run.stage = "document_structuring"
     record("stage.changed", stage="document_structuring")

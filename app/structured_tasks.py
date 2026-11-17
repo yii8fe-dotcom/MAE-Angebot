@@ -32,7 +32,7 @@ from .diagnostics import (
 )
 from .evidence_models import CitationRepairPlan, EvidenceJob
 from .models import Run
-from .processing_issues import issue_key, note_issue, resolve_issue
+from .processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from .prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
 from .response_validation import json_content, validation_feedback
 from .retrieval import fingerprint, token_upper_bound
@@ -599,6 +599,7 @@ class StructuredTaskRunner:
             }
         self.settings = self._settings()
         self.used_jobs = []
+        self.deferred_issues = set()
         self.provider_successes = 0
         self._job_locks = {}
         self._provider_slots = asyncio.Semaphore(project.run.text_concurrency)
@@ -1021,7 +1022,7 @@ class StructuredTaskRunner:
             prior
             and prior.status == "failed"
             and prior.provider_error_category == "incomplete"
-            and not prior.response_retry_on_resume
+            and (not prior.response_retry_on_resume or deferred_response(prior))
         ):
             record(
                 "job.lifecycle",

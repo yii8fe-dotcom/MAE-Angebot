@@ -87,8 +87,6 @@ async def extract_claims(project, runner, fragments):
                 _record_coverage(project, runner.store, fragment, "offer", job)
             if response.uncertainty or bundle.uncertainty or bundle.role == "uncertain":
                 uncertain.update(f.id for f in bundle.sources)
-                if response.uncertainty and response.uncertainty not in project.analysis.warnings:
-                    project.analysis.warnings.append(response.uncertainty)
             for draft in response.claims:
                 identifier = (
                     "claim-"

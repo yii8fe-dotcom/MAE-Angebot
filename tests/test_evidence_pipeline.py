@@ -330,10 +330,10 @@ def test_partial_reference_and_offer_are_processed_with_explicit_warnings(tmp_pa
         structure_inputs = [
             payload for kind, payload, _ in model.calls if kind == "document_structuring"
         ]
-        assert all(payload["document_reading_warning"] for payload in structure_inputs)
+        assert all(payload["read_complete"] is False for payload in structure_inputs)
         comparison_input = next(payload for kind, payload, _ in model.calls if kind == "comparison")
         assert comparison_input["requirement"]["source_completeness_warning"]
-        assert not project.analysis.reference_complete
+        assert project.analysis.reference_complete
 
     asyncio.run(scenario())
 

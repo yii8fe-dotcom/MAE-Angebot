@@ -153,7 +153,7 @@ def test_partial_pdf_preparation_keeps_original_content_and_visible_warning(
     assert any("Nicht erfasste PDF-Seiten: 2" in warning for warning in doc.warnings)
     assert any("Seite 1" in warning and "FAILED" in warning for warning in doc.warnings)
     issues = list(project.analysis.processing_issues.values())
-    assert len(issues) == 1 and issues[0].status == "warning"
+    assert len(issues) == 1 and issues[0].status == "blocked" and not issues[0].retryable
     assert not store.get(project.id).documents[0].read_complete
 
 

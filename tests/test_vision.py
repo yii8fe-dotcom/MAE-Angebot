@@ -183,7 +183,9 @@ def test_page_reaches_copilot_as_actual_png(scan_pdf, tmp_path, effort, timeout)
     assert section.id == "p2" and "28 Sekunden" in section.text
     assert section.reader_metadata["model"] == "test-vision"
     assert len(section.reader_metadata["image_sha256"]) == 64
-    assert section.reader_metadata["prompt_version"] == "vision:3"
+    from app.prompt_registry import prompt_version
+
+    assert section.reader_metadata["prompt_version"] == prompt_version("vision")
     assert not warnings and fake.disconnected == 1
     assert fake.configs[0]["available_tools"] == []
     assert not fake.configs[0]["enable_session_store"]
