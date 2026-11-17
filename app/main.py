@@ -128,7 +128,7 @@ def frontend():
     if not (web / "index.html").is_file():
         return JSONResponse(
             {
-                "message": "Bitte start.ps1 ausführen oder mit uv run python scripts/build_frontend.py die Oberfläche bauen.",
+                "message": "Die Oberfläche fehlt. Bitte mit uv run python scripts/build_frontend.py bauen.",
                 "api": "/docs",
             },
             status_code=503,

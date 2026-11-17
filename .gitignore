@@ -6,7 +6,6 @@ dist/
 output/
 .env
 .env.*
-!.env.example
 *.log
 .venv/
 __pycache__/

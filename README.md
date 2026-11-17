@@ -4,9 +4,9 @@ Lokale Anwendung für den belegten technischen Angebotsvergleich mit einer hinte
 
 ## Schnellstart
 
-```powershell
-.\start.ps1
-```
+`MAE-Agent-Setup.exe` aus dem neuesten
+[GitHub Release](https://github.com/SelcukNakay/MAE-Angebotsvergleich/releases/latest)
+herunterladen und installieren. Python, uv oder Node.js werden dafür nicht benötigt.
 
 Beim ersten Start wird ein lokales Demo-Projekt angezeigt. Bestehende lokale
 Projekte werden nicht ersetzt. Für neue Analysen wird der persönliche
@@ -102,20 +102,31 @@ git push origin v0.1.0
 Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.js und npm werden weder für die Installation und den Betrieb noch für den Neuaufbau der Oberfläche benötigt.** Die fertige Browseroberfläche wird im Ordner `web` mitgeliefert. Python-Abhängigkeiten stehen in `uv.lock`, Browserbibliotheken und native Buildwerkzeuge in `config/frontend-build.lock.json`.
 
 ```powershell
-.\start.ps1
-```
-
-Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. Das Skript synchronisiert die Python-Umgebung, prüft das mitgelieferte Oberflächenpaket und startet Uvicorn. Ein unverändertes Paket benötigt keinen Builddownload. Bei Quellcodeänderungen wird es mit Python und dem nativen esbuild-Compiler erneuert. `-Rebuild` erzwingt diesen Neuaufbau, `-SkipBuild` erlaubt ausschließlich ein bereits gültiges Paket. Ein anderer Port ist mit `-Port 8002` möglich.
-
-Alternativ direkt:
-
-```powershell
 uv sync --frozen
 uv run python -m app.frontend_assets
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Falls eine `.env` verwendet wird, beim direkten Uvicorn-Aufruf `--env-file .env` ergänzen. `start.ps1` berücksichtigt sie automatisch. Zugangsdaten werden nicht aus VS Code oder anderen Anmeldungen übernommen.
+Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. `app.frontend_assets` prüft, ob das mitgelieferte Oberflächenpaket zum Quellcode passt. Nach Änderungen in `src/` meldet es einen Fehler; dann zuerst `uv run python scripts/build_frontend.py` ausführen. Ein anderer Port ist mit `--port 8002` möglich.
+
+Lokale Einstellungen können in einer `.env` im Projektordner stehen und werden mit `--env-file .env` an Uvicorn übergeben. `.env` ist von Git ausgeschlossen. Unterstützte Einträge, alle optional außer dem Token:
+
+```dotenv
+COPILOT_GITHUB_TOKEN=
+# Optionaler separater lastenheft-extraktor (anderer Port als MAE), navidc oder paddleocr-vl-1.6
+PDF_EXTRACTOR_URL=http://127.0.0.1:8001
+PDF_EXTRACTOR_MODEL=navidc
+# Absoluter Datenordner, Standard: .local/data im Projekt
+MAE_DATA_DIR=C:/MAE-data
+# Freigegebener nativer SDK-Wrapper samt Laufzeitordner (keine JavaScript-Wrapper)
+COPILOT_CLI_PATH=C:/path/to/copilot-runtime.exe
+COPILOT_SKIP_CLI_DOWNLOAD=1
+# Ressourcenmessung der Diagnose (Sekunden) bzw. 0 zum Abschalten
+MAE_DIAGNOSTICS_RESOURCE_INTERVAL_SECONDS=15
+MAE_DIAGNOSTICS_RESOURCES=0
+```
+
+Zugangsdaten werden nicht aus VS Code oder anderen Anmeldungen übernommen. Keine Zugangsdaten in eingecheckte Dateien oder Browserfelder kopieren.
 
 Ein frischer GitHub-Download enthält die fertige Oberfläche. Für einen manuellen Neuaufbau genügt `uv run python scripts/build_frontend.py`: Python lädt festgeschriebene Pakete mit geprüften SHA-512-Prüfsummen und startet ausschließlich den eigenständigen [esbuild-Compiler](https://esbuild.github.io/getting-started/#download-a-build). npm-Skripte werden nicht ausgeführt. Browser-JavaScript bleibt Teil der Oberfläche und läuft im Browser.
 
@@ -219,7 +230,7 @@ Alternativ ist `paddleocr-vl-1.6` wählbar. MAE verwendet die vorhandenen Endpun
 Die Integration verwendet das **offizielle Python-SDK von GitHub Copilot mit dessen CLI-Runtime**, nicht die Automatisierung von Tastatureingaben im VS-Code-Chat. Sie benötigt keine OpenAI- oder sonstigen Modellanbieter-API-Schlüssel. Eine bestehende Freigabe für den VS-Code-Chat bedeutet nicht automatisch, dass CLI/SDK für den Bosch-Zugang ebenfalls verfügbar und freigegeben sind. Das muss für den verwendeten Zugang geklärt sein.
 
 1. Einen für das SDK berechtigten GitHub-Zugang serverseitig als `COPILOT_GITHUB_TOKEN` bereitstellen. Unterstützte Token und die erforderliche Einrichtung beschreibt [GitHub zur SDK-Authentifizierung](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate). Keine Tokens in Chatnachrichten, Browserfelder oder eingecheckte Dateien kopieren.
-2. Optional `.env.example` nach `.env` kopieren und lokal konfigurieren. `.env` ist ausgeschlossen. Es wird ausschließlich der ausdrücklich konfigurierte Copilot-Token verwendet.
+2. Beim Start aus dem Quellcode optional eine `.env` mit den oben unter „Start aus dem Quellcode“ aufgeführten Einträgen anlegen. `.env` ist ausgeschlossen. Es wird ausschließlich der ausdrücklich konfigurierte Copilot-Token verwendet.
 3. Die native SDK-Runtime bereitstellen. Das SDK kann seine passende, geprüfte Runtime beim ersten Gebrauch herunterladen; für eine kontrollierte Einrichtung siehe [Python-SDK](https://github.com/github/copilot-sdk/blob/main/python/README.md). Alternativ `COPILOT_CLI_PATH` auf den nativen `copilot-runtime.exe`-Wrapper und `COPILOT_SKIP_CLI_DOWNLOAD=1` setzen. Der zugehörige native Bibliotheks- und Ressourcenordner muss vollständig erhalten bleiben. Node.js-, JavaScript- und Shell-Skript-Wrapper werden abgewiesen.
 4. Server neu starten, **Copilot verbinden → Verbindung prüfen** wählen und ein freigegebenes Modell auswählen. Darunter stehen **Denkaufwand (Effort)** und **Kontextfenster**. Angeboten werden ausschließlich die Stufen und Kontextvarianten aus der aktuellen Copilot-Modellliste. Für den Standard-PDF-Weg muss das Lesemodell Bildverständnis unterstützen.
 5. Den Vergleich starten. Lese- und Bewertungsmodell können getrennt gewählt werden. Die Oberfläche zeigt die Seiten und den fachlichen Prüfumfang; die tatsächliche Anzahl kleiner Modellaufträge hängt von Anforderungen, Dokumentumfang und notwendigen erweiterten Durchläufen ab. Diese nutzen das Kontingent des konfigurierten Copilot-Zugangs.
@@ -244,15 +255,13 @@ Der Startdialog erlaubt 1–4 parallele Textaufträge. Standard ist 1; im Paketv
 
 Der Excel-Renderer bleibt Anwendungscode. Ein versionierter Tabellenvertrag prüft benannte Tabellen, Spalten, aktive Inhalte und Versionen; zusätzliche Blätter zeigen Zuordnungsgründe und Teilbedingungen. Lange Texte bleiben vollständig erhalten. Es gibt keine KI-Zellbearbeitung und kein Zurückschreiben der Quell-XLSM.
 
-[Implementierungsplan](docs/pipeline-overhaul-plan.md), [Messungen und Abschlussbericht](docs/pipeline-overhaul-report.md) und [Datenhaltung](docs/data-handling.md) dokumentieren Änderungen, Grenzen und Migration. Reproduzierbare lokale Messungen:
+[Implementierungsplan](docs/pipeline-overhaul-plan.md), [Messungen und Abschlussbericht](docs/pipeline-overhaul-report.md) und [Datenhaltung](docs/data-handling.md) dokumentieren Änderungen, Grenzen und Migration. Reproduzierbare Messung der Kriterienzuordnung:
 
 ```powershell
-uv run python scripts/benchmark_pipeline.py --output .local/pipeline-benchmark.json
-uv run python scripts/benchmark_offer_index.py --output .local/claim-benchmark.json
 uv run python scripts/evaluate_mapping.py --live --models gpt-5.6-luna --effort low --env-file .env --output .local/mapping-evaluation.json
 ```
 
-Der letzte Befehl sendet ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
+Der Befehl sendet ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
 
 ## Freier Chat nach der Analyse
 
