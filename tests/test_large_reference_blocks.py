@@ -8,7 +8,6 @@ specifications then yielded only the handful of requirements from small sections
 import asyncio
 import re
 
-import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.evidence_models import SourceCitation, SourceFragment
@@ -150,11 +149,8 @@ def test_every_bad_quote_is_reported_so_one_correction_keeps_the_whole_block(tmp
     assert all(item["reasons"] for item in correction["items"])
 
 
-@pytest.mark.parametrize(
-    "answer", [{"complete": False, "requirements": []}, {"complete": True}, "{"]
-)
-def test_rejected_envelope_is_corrected_then_split_without_losing_items(tmp_path, answer):
-    model = SpecificationModel(rejected_block=answer)
+def test_block_reported_incomplete_is_corrected_then_split_without_losing_items(tmp_path):
+    model = SpecificationModel(rejected_block={"complete": False, "requirements": []})
     project = run(tmp_path, model)
     root = [p for p in model.reference_payloads if len(p["primary_fragment_ids"]) == 4]
     assert len(root) == 2 and "_validation_retry" in root[1]

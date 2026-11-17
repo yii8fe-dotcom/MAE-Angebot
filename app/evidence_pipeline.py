@@ -463,7 +463,9 @@ async def bundle_source_task(runner, bundle, kind, instruction, response_model, 
 
 
 EXTRACTION_KINDS = {"reference", "claim_extraction"}
-_REJECTED_RESPONSES = {"json_invalid", "schema_invalid", "source_validation", "model_incomplete"}
+# Malformed JSON or schema is no evidence of packet size and is not split. A complete=false
+# answer is the model's own size signal, so a smaller part has a real chance to validate.
+_REJECTED_RESPONSES = {"source_validation", "model_incomplete"}
 
 
 class PartialBundleError(Exception):
