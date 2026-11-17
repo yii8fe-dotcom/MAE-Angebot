@@ -186,7 +186,7 @@ def prompt_schema(response_model):
     return compact(response_model.model_json_schema())
 
 
-def job_key(kind, model, options, prompt, strategy, output_policy):
+def job_key(kind, model, options, prompt, strategy, output_policy, reuse_scope=None):
     return fingerprint(
         [
             TASK_VERSION,
@@ -198,6 +198,7 @@ def job_key(kind, model, options, prompt, strategy, output_policy):
             strategy,
             output_policy,
             prompt,
+            *([reuse_scope] if reuse_scope is not None else []),
         ]
     )
 
@@ -850,13 +851,27 @@ class StructuredTaskRunner:
         return accepted, None
 
     async def run(
-        self, kind, instruction, payload, response_model, validator=None, *, correct=True
+        self,
+        kind,
+        instruction,
+        payload,
+        response_model,
+        validator=None,
+        *,
+        correct=True,
+        reuse_scope=None,
     ):
         # Serialize before yielding: the provider cannot mutate shared planning inputs.
         payload = json.loads(json.dumps(payload, ensure_ascii=False))
         prompt = make_prompt(kind, instruction, payload, response_model, self.budget)
         key = job_key(
-            kind, self.model, self.options, prompt, self.budget.strategy, self.budget.output_policy
+            kind,
+            self.model,
+            self.options,
+            prompt,
+            self.budget.strategy,
+            self.budget.output_policy,
+            reuse_scope,
         )
         lock = self._job_locks.setdefault(key, asyncio.Lock())
         retry_parent = payload.get("_validation_retry")
@@ -909,8 +924,14 @@ class StructuredTaskRunner:
                     else {
                         **payload,
                         "_validation_retry": {
-                            "policy": "field-feedback-v3",
-                            "parent_job": parent.id,
+                            **(
+                                {}
+                                if reuse_scope is not None
+                                else {
+                                    "policy": "field-feedback-v3",
+                                    "parent_job": parent.id,
+                                }
+                            ),
                             "errors": parent.validation_feedback,
                             **(
                                 {"rejected_answer": self._rejected_answers[parent.id]}
@@ -962,6 +983,7 @@ class StructuredTaskRunner:
                         retry_prompt,
                         self.budget.strategy,
                         self.budget.output_policy,
+                        reuse_scope,
                     )
                 )
                 self.publish_job(parent.model_copy(update={"correction_job_id": correction_id}))
@@ -971,6 +993,7 @@ class StructuredTaskRunner:
                     retry_payload,
                     response_model,
                     validator,
+                    reuse_scope=reuse_scope,
                 )
 
     async def _run_locked(self, kind, prompt, identity, payload, response_model, validator=None):

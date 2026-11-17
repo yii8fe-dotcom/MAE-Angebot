@@ -8,7 +8,18 @@ from itertools import batched
 from pydantic import ValidationError
 
 from .budgeting import BudgetExceededError
-from .comparison_sessions import SupplierConversation
+from .comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
+from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
+from .criterion_evidence import (
+    collect_criterion_evidence,
+    failed_sheet_plan,
+    join_sheets,
+    joined_identity,
+    read_part_sheet,
+    sheet_identity,
+    sheet_task,
+    unmapped_criteria,
+)
 from .diagnostics import record
 from .document_structure import source_units
 from .evidence_models import (
@@ -19,19 +30,24 @@ from .evidence_models import (
     ComparisonRow,
     ConditionResult,
     ConditionSpec,
+    ResolutionBatch,
+    StoredPartRow,
+    SupplierPartition,
 )
 from .models import Evidence, Result
+from .offer_parts import PartBudget, plan_offer
 from .processing_issues import issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
+    COMPARE_PART,
+    RESOLVE_PARTS,
     SYSTEM,
     prompt_version,
 )
 from .response_validation import json_content, validation_feedback
 from .retrieval import fingerprint, model_source_fields, review_source_fingerprint
-from .structured_tasks import ProviderTaskError, TaskValidationError
-from .validation_feedback import invalid_field
+from .structured_tasks import ProviderTaskError, TaskValidationError, can_split
 
 
 def requirement_payload(requirement):
@@ -244,7 +260,6 @@ def _field_error(identifier, field, rule, reason):
 
 
 def validate_rows(job, expected, fragments):
-    from .evidence_pipeline import _validate_packet
 
     errors, accepted = {}, {}
     if job.context_lost:
@@ -309,25 +324,7 @@ def validate_rows(job, expected, fragments):
             continue
         try:
             row = ComparisonRow.model_validate(raw)
-            if not row.complete:
-                raise invalid_field(
-                    "Evaluate the whole requirement before setting complete=true.",
-                    "complete",
-                    rule="complete_required",
-                )
-            if row.status is None:
-                if not row.requirement_issue.strip():
-                    raise invalid_field(
-                        "Explain the missing target meaning in requirement_issue, or use a comparison status.",
-                        "requirement_issue",
-                    )
-                if row.evidence:
-                    # Even an unclear requirement cannot carry fabricated citations.
-                    from .retrieval import validate_citations
-
-                    validate_citations(row.evidence, fragments)
-            else:
-                _validate_packet(row, fragments)
+            validate_comparison_row(row, fragments)
             accepted[identifier] = row
         except (ValidationError, ValueError) as error:
             if isinstance(error, ValidationError):
@@ -389,7 +386,9 @@ def _apply_row(project, runner, supplier, requirement, row, job, identity):
         supplier_id=supplier.id,
         mode=project.run.mode or "copilot",
         model=runner.model,
-        prompt_version=prompt_version("comparison_batch"),
+        prompt_version=prompt_version(
+            job.kind if job.kind == "comparison_part_resolution" else "comparison_batch"
+        ),
         input_fingerprint=identity,
         condition_results=[ConditionResult(condition_id=condition_id, complete=True, **assessment)],
     )
@@ -428,13 +427,15 @@ def _apply_row(project, runner, supplier, requirement, row, job, identity):
 
 
 @contextmanager
-def _packet_update(project, supplier_id, identifiers):
+def _packet_update(project, supplier_id, identifiers, part_rows=None):
     # Only this synchronous publication can change these rows before the checkpoint.
     length = len(project.results)
     analysis = project.analysis
     previous = []
     for identifier in identifiers:
         key = pair_key(supplier_id, identifier)
+        if part_rows is not None:
+            previous.append((part_rows, identifier, part_rows.get(identifier)))
         for mapping, entry in (
             (analysis.comparison_receipts, key),
             (analysis.condition_plans, identifier),
@@ -570,6 +571,50 @@ async def compare_catalogue(project, runner, inputs=None):
         def row_identity(identifier):
             return fingerprint([identity, payloads[identifier]])
 
+        partition = project.analysis.offer_partitions.get(supplier.id)
+        part = None
+        resolver_signature = runner.signature(
+            "comparison_part_resolution", RESOLVE_PARTS, ResolutionBatch
+        )
+
+        def part_identity(identifier, source):
+            return fingerprint(
+                [
+                    row_identity(identifier),
+                    source,
+                    COMPARE_PART,
+                    prompt_version("comparison_part"),
+                    prompt_version("comparison_part_correction"),
+                ]
+            )
+
+        def current_part_row(saved, identifier, source):
+            if (
+                not saved
+                or saved.row.requirement_id != identifier
+                or (saved.input_fingerprint != part_identity(identifier, source))
+            ):
+                return False
+            job = project.analysis.jobs.get(saved.job_id)
+            return bool(
+                job
+                and job.supplier_id == supplier.id
+                and job.source_fingerprint == source
+                and job.result
+                and saved.row.model_dump() in job.result.get("results", [])
+            )
+
+        def resolution_identity(identifier):
+            if not partition:
+                return None
+            rows = {}
+            for label, source in partition.part_sources.items():
+                saved = partition.rows.get(label, {}).get(identifier)
+                if not current_part_row(saved, identifier, source):
+                    return None
+                rows[label] = saved.model_dump()
+            return fingerprint([resolver_signature, rows])
+
         for result in list(project.results):
             if result.supplier_id != supplier.id:
                 continue
@@ -579,6 +624,7 @@ async def compare_catalogue(project, runner, inputs=None):
                 # unchanged sources keep them valid independent of model, prompt or plan.
                 valid.add(identifier)
                 reviewed.add(identifier)
+                resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
                 continue
             if identifier in requirements and human_review(result):
                 warning = (
@@ -593,7 +639,12 @@ async def compare_catalogue(project, runner, inputs=None):
                 identifier in requirements
                 and not human_review(result)
                 and receipt
-                and receipt.input_fingerprint == row_identity(identifier)
+                and receipt.input_fingerprint
+                == (
+                    resolution_identity(identifier)
+                    if result.prompt_version == prompt_version("comparison_part_resolution")
+                    else row_identity(identifier)
+                )
                 and receipt.output_fingerprint == output_receipt(result)
             ):
                 from .evidence_pipeline import _validate_packet
@@ -658,8 +709,16 @@ async def compare_catalogue(project, runner, inputs=None):
                     error.validation_feedback = job.validation_feedback
                     record("validation.error", error=error)
                     record("job.error", error=error)
-                with _packet_update(project, supplier.id, identifiers):
+                part_rows = partition.rows.setdefault(part.label, {}) if part else None
+                with _packet_update(project, supplier.id, identifiers, part_rows):
                     for identifier, row in accepted.items():
+                        if part_rows is not None:
+                            part_rows[identifier] = StoredPartRow(
+                                input_fingerprint=part_identity(identifier, part.identity),
+                                row=row,
+                                job_id=job.id,
+                            )
+                            continue
                         _apply_row(
                             project,
                             runner,
@@ -687,7 +746,10 @@ async def compare_catalogue(project, runner, inputs=None):
                 job = await conversation.request(
                     items, correction=correction, errors=errors, on_response=accept_response
                 )
-            except BudgetExceededError:
+            except BudgetExceededError as error:
+                if isinstance(error, OfferBudgetExceeded):
+                    error.requirement_id = identifiers[0]
+                    raise
                 if len(identifiers) > 1:
                     middle = len(identifiers) // 2
                     await packet(identifiers[:middle], correction, errors)
@@ -749,7 +811,7 @@ async def compare_catalogue(project, runner, inputs=None):
                     )
             runner.save()
 
-        try:
+        async def process_packets(valid):
             for index, group in enumerate(plan.packets):
                 runner.check_pause()
                 identifiers = []
@@ -758,7 +820,9 @@ async def compare_catalogue(project, runner, inputs=None):
                         issue = project.analysis.processing_issues.get(
                             issue_key("comparison", pair_key(supplier.id, identifier))
                         )
-                        if identifier in reviewed or not issue or issue.status != "warning":
+                        if not part and (
+                            identifier in reviewed or not issue or issue.status != "warning"
+                        ):
                             resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
                     else:
                         identifiers.append(identifier)
@@ -775,11 +839,214 @@ async def compare_catalogue(project, runner, inputs=None):
                             provider_failure_reason=stop.error.provider_failure_reason,
                             retry_exhaustion=stop.error.retry_exhaustion,
                         ) from None
-            from .criterion_evidence import collect_criterion_evidence
 
-            await collect_criterion_evidence(
-                project, runner, supplier, documents, conversation, fragments
+        async def process_parts(trigger):
+            nonlocal conversation, fragments, part, partition
+            await conversation.close("offer_budget")
+
+            def discard_unverified(keep):
+                for result in list(project.results):
+                    if result.supplier_id == supplier.id and result.requirement_id not in keep:
+                        project.results.remove(result)
+                        project.analysis.comparison_receipts.pop(
+                            pair_key(supplier.id, result.requirement_id), None
+                        )
+
+            finals = {
+                r.requirement_id
+                for r in project.results
+                if r.supplier_id == supplier.id
+                and r.requirement_id in valid
+                and r.prompt_version == prompt_version("comparison_part_resolution")
+            }
+            discard_unverified(reviewed | finals)
+            budget = PartBudget(runner, supplier)
+            without_offer = SupplierConversation(runner, supplier.id, [], "")
+            impossible = set()
+            for identifier, item in payloads.items():
+                if identifier in reviewed:
+                    continue
+
+                def probe(session, item=item):
+                    return session._prompt([item], False, (), True)
+
+                try:
+                    probe(without_offer)
+                    budget.add(probe)
+                except BudgetExceededError:
+                    impossible.add(identifier)
+                    fail(
+                        identifier, "Diese Anforderung allein überschreitet das Teilauftragsbudget."
+                    )
+            criteria = unmapped_criteria(project)
+            sheet_input = (
+                sheet_identity(runner, supplier, documents, projection, criteria)
+                if criteria
+                else None
             )
+            sheets = project.analysis.criterion_evidence
+            prior_sheet = sheets.get(supplier.id)
+            if prior_sheet and (
+                not sheet_input
+                or prior_sheet.input_fingerprint != joined_identity(runner, sheet_input)
+            ):
+                sheets.pop(supplier.id)
+            if not criteria:
+                project.analysis.criterion_part_evidence.pop(supplier.id, None)
+                resolve_issue(project, "criterion_evidence", supplier.id)
+            if criteria:
+                task = sheet_task(criteria, True)
+
+                def sheet_probe(session):
+                    return session.task_prompt(*task, True)
+
+                try:
+                    budget.add(sheet_probe)
+                except BudgetExceededError:
+                    pass
+            if not budget.probes:
+                runner.save()
+                return
+            source_fingerprint = fingerprint(projection)
+            preferred = (
+                partition.plan_job_id
+                if partition and partition.source_fingerprint == source_fingerprint
+                else None
+            )
+            try:
+                parts, plan_job_id = await plan_offer(
+                    runner, supplier, documents, projection, budget, preferred=preferred
+                )
+            except ValueError as error:
+                if not (
+                    isinstance(error, BudgetExceededError)
+                    or getattr(error, "recoverable_for_item", False)
+                ):
+                    raise
+                runner.allow_retry_on_resume(error)
+                job = project.analysis.jobs.get(getattr(error, "_response_job_id", None))
+                details = job.validation_feedback if job else []
+                reason = details[0]["reason"] if details else str(error)
+                discard_unverified(reviewed)
+                if criteria:
+                    failed_sheet_plan(
+                        runner,
+                        supplier,
+                        sheet_input,
+                        reason,
+                        job.id if job else None,
+                    )
+                for identifier in requirements.keys() - reviewed - impossible:
+                    fail(
+                        identifier,
+                        "Kein gültiger Angebotsteilplan: " + reason,
+                        job=job,
+                        errors=details,
+                    )
+                runner.save()
+                return
+            sources = {p.label: p.identity for p in parts}
+            if partition is None or partition.part_sources != sources:
+                partition = SupplierPartition(
+                    source_fingerprint=source_fingerprint,
+                    part_sources=sources,
+                    plan_job_id=plan_job_id,
+                )
+                sheets.pop(supplier.id, None)
+                finals.clear()
+                discard_unverified(reviewed)
+            partition.source_fingerprint = source_fingerprint
+            partition.plan_job_id = plan_job_id
+            partition.trigger_requirement = trigger
+            project.analysis.offer_partitions[supplier.id] = partition
+            runner.save()
+            for part in parts:
+                conversation = SupplierConversation(
+                    runner, supplier.id, part.documents, part.identity, part=part.label
+                )
+                fragments = part.fragments
+                rows = partition.rows.setdefault(part.label, {})
+                reused = {
+                    i
+                    for i, saved in rows.items()
+                    if i in requirements and current_part_row(saved, i, part.identity)
+                }
+                for identifier in rows.keys() - reused:
+                    del rows[identifier]
+                await process_packets(reviewed | impossible | reused)
+                if criteria:
+                    await read_part_sheet(runner, supplier, conversation, part, criteria)
+                await conversation.close()
+            if criteria:
+                join_sheets(
+                    runner,
+                    supplier,
+                    parts,
+                    criteria,
+                    sheet_input,
+                    plan_job_id,
+                )
+
+            async def resolve_batch(ids):
+                inputs = {
+                    i: part_resolution_input(payloads[i], supplier.id, parts, partition)
+                    for i in ids
+                }
+                identities = {i: resolution_identity(i) for i in ids}
+                try:
+                    rows, job = await resolve_parts(runner, inputs, identities)
+                except ValueError as error:
+                    if can_split(error) and len(ids) > 1:
+                        middle = len(ids) // 2
+                        await resolve_batch(ids[:middle])
+                        await resolve_batch(ids[middle:])
+                        return
+                    if not (can_split(error) or getattr(error, "recoverable_for_item", False)):
+                        raise
+                    runner.allow_retry_on_resume(error)
+                    fail_packet(ids, "Das Gesamturteil bleibt offen: " + str(error))
+                    return
+                with _packet_update(project, supplier.id, ids):
+                    for row in rows:
+                        i = row.requirement_id
+                        _apply_row(
+                            project, runner, supplier, requirements[i], row, job, identities[i]
+                        )
+                    runner.save()
+
+            for group in plan.packets:
+                complete = []
+                for i in group.requirement_ids:
+                    if i in reviewed or i in impossible or i in finals:
+                        continue
+                    if all(i in partition.rows[p.label] for p in parts):
+                        complete.append(i)
+                if complete:
+                    await resolve_batch(complete)
+            runner.save()
+
+        try:
+            try:
+                if (
+                    partition
+                    and partition.trigger_requirement in payloads
+                    and reviewed != requirements.keys()
+                ):
+                    identifier = partition.trigger_requirement
+                    try:
+                        conversation._prompt([payloads[identifier]], False, (), True)
+                    except OfferBudgetExceeded as error:
+                        error.requirement_id = identifier
+                        raise
+                    except BudgetExceededError:
+                        pass
+                await process_packets(valid)
+            except OfferBudgetExceeded as error:
+                await process_parts(error.requirement_id)
+            else:
+                await collect_criterion_evidence(
+                    project, runner, supplier, documents, conversation, fragments
+                )
         except BaseException:
             await conversation.close("interrupted", interrupted=True)
             raise
@@ -842,11 +1109,22 @@ async def run_catalogue_comparison(project, runner, run_stage, dependencies):
         "comparison",
         [
             inputs,
+            [
+                prompt_version(kind)
+                for kind in (
+                    "offer_element_subdivision",
+                    "offer_part_plan",
+                    "comparison_part",
+                    "comparison_part_correction",
+                    "comparison_part_resolution",
+                )
+            ],
             [current_human_review(project, r) for r in project.results if human_review(r)],
         ],
         lambda: compare_catalogue(project, runner, inputs),
         lambda: [
             [r.model_dump() for r in project.results],
+            {k: v.model_dump() for k, v in project.analysis.offer_partitions.items()},
             {k: r.model_dump() for k, r in project.analysis.comparison_receipts.items()},
         ],
         {

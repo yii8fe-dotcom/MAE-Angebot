@@ -14,6 +14,7 @@ from .evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, E
 from .prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
+    COMPARE_PART,
     SYSTEM,
     SYSTEM_POLICY_VERSION,
     prompt_version,
@@ -34,14 +35,20 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+class OfferBudgetExceeded(BudgetExceededError):
+    """The fresh task fits only when its offer sources are removed."""
+
+
 class SupplierConversation:
     """One sequential supplier worker. Results survive its ephemeral SDK connection."""
 
-    def __init__(self, runner, supplier_id, documents, identity):
+    def __init__(self, runner, supplier_id, documents, identity, *, part=None):
         self.runner = runner
         self.supplier_id = supplier_id
         self.documents = documents
         self.identity = identity
+        self.part = part
+        self.source_capacity = self.minimum_response = 0
         self.session = None
         self.receipt = None
         self.history = []
@@ -58,15 +65,21 @@ class SupplierConversation:
         rows = sum(count for _, count in samples)
         return sum(tokens for tokens, _ in samples) / rows if rows else 0.0
 
+    def _comparison_kind(self, correction):
+        kind = "comparison_part" if self.part else "comparison_batch"
+        return kind + "_correction" if correction else kind
+
     def _prompt(self, requirements, correction, errors, first):
         budget = self.runner.budget
-        task = "comparison_batch_correction" if correction else "comparison_batch"
+        task = self._comparison_kind(correction)
         body = {
             "task": task,
             "instruction": COMPARE_BATCH_RETRY if correction else "Evaluate only this packet.",
         }
         if first:
-            body["instruction"] = COMPARE_BATCH + ("\n" + COMPARE_BATCH_RETRY if correction else "")
+            body["instruction"] = (COMPARE_PART if self.part else COMPARE_BATCH) + (
+                "\n" + COMPARE_BATCH_RETRY if correction else ""
+            )
             body["output_schema"] = prompt_schema(ComparisonBatchResponse)
         body["source_data"] = {"requirements": requirements}
         if correction:
@@ -102,13 +115,29 @@ class SupplierConversation:
         return self._fit_prompt(body, first, demand)
 
     def _fit_prompt(self, body, first, demand):
-        budget = self.runner.budget
         if first:
             body["source_data"] = {
                 "supplier_id": self.supplier_id,
+                **({"part": self.part} if self.part else {}),
                 "offer_documents": self.documents,
                 **body["source_data"],
             }
+        try:
+            return self._measure(body, first, demand)
+        except BudgetExceededError as error:
+            eligible = body["task"] == "criterion_evidence" or (
+                body["task"] == "comparison_batch" and len(body["source_data"]["requirements"]) == 1
+            )
+            if not (first and eligible and self.documents and not self.part):
+                raise
+            empty = {**body, "source_data": {**body["source_data"], "offer_documents": []}}
+            self._measure(empty, True, demand)
+            raise OfferBudgetExceeded(
+                "Das vollständige Angebot passt mit diesem Einzelauftrag nicht ins Budget."
+            ) from error
+
+    def _measure(self, body, first, demand):
+        budget = self.runner.budget
         body["max_output_tokens"] = budget.output_tokens
         history = [] if first else self.history
         while True:
@@ -135,6 +164,13 @@ class SupplierConversation:
             if available < max(1, demand):
                 raise BudgetExceededError("Für das Paket und die Antwort fehlt Sessionkontext.")
             if body["max_output_tokens"] <= available:
+                self.minimum_response = demand
+                self.source_capacity = (
+                    min(
+                        budget.input_tokens, budget.context_tokens - budget.reserve - max(1, demand)
+                    )
+                    - tokens
+                )
                 return prompt, tokens, available, fingerprint([SYSTEM, history]), estimate
             body["max_output_tokens"] = available
 
@@ -225,7 +261,7 @@ class SupplierConversation:
         self.runner.save()
 
     async def request(self, requirements, *, correction=False, errors=(), on_response=None):
-        kind = "comparison_batch_correction" if correction else "comparison_batch"
+        kind = self._comparison_kind(correction)
         return await self._request(
             kind,
             ComparisonBatchResponse,
@@ -237,19 +273,27 @@ class SupplierConversation:
     async def request_task(self, kind, instruction, source_data, response_model, minimum_response):
         """Send a different task using the originals already in this supplier's context."""
 
-        def build_prompt(first):
-            return self._fit_prompt(
-                {
-                    "task": kind,
-                    "instruction": instruction,
-                    "output_schema": prompt_schema(response_model),
-                    "source_data": source_data,
-                },
-                first,
-                self.runner.budget.count(encoded(minimum_response)),
-            )
+        return await self._request(
+            kind,
+            response_model,
+            (),
+            lambda first: self.task_prompt(
+                kind, instruction, source_data, response_model, minimum_response, first
+            ),
+            None,
+        )
 
-        return await self._request(kind, response_model, (), build_prompt, None)
+    def task_prompt(self, kind, instruction, source_data, response_model, minimum_response, first):
+        return self._fit_prompt(
+            {
+                "task": kind,
+                "instruction": instruction,
+                "output_schema": prompt_schema(response_model),
+                "source_data": source_data,
+            },
+            first,
+            self.runner.budget.count(encoded(minimum_response)),
+        )
 
     async def _request(self, kind, response_model, requirements, build_prompt, on_response):
         """Transport retries are separate from the one content-correction request."""
@@ -338,7 +382,7 @@ class SupplierConversation:
             session_call_index=len(self.receipt.job_ids) + 1,
             history_fingerprint=history_hash,
             requirement_ids=[r["id"] for r in requirements],
-            is_correction=kind == "comparison_batch_correction",
+            is_correction=kind.endswith("_correction"),
             input_tokens_bound=tokens,
             input_utf8_bytes=token_upper_bound(SYSTEM + encoded(self.history) + prompt),
             effective_input_limit=self.runner.budget.input_tokens,

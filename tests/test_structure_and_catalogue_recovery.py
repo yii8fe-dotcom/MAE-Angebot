@@ -34,6 +34,17 @@ def structure(tmp_path, sections, model_class=FakeModel, **budget):
     return project, reference, model
 
 
+def test_offer_structure_preserves_reference_coverage(tmp_path):
+    project, reference, model = structure(tmp_path, [Section(id="a", label="A", text="Soll")])
+    coverage = dict(project.analysis.coverage)
+    offer = next(d for d in project.documents if d.kind == "offer")
+    store = ProjectStore(tmp_path)
+    store.save(project)
+    asyncio.run(structure_documents(project, StructuredTaskRunner(project, model, store), [offer]))
+    assert coverage and all(project.analysis.coverage[k] == v for k, v in coverage.items())
+    assert {v.document_id for v in project.analysis.coverage.values()} == {reference.id, offer.id}
+
+
 def primary_ids(plan):
     return [i for group in plan.groups for i in group.primary_ids]
 

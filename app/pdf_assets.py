@@ -38,14 +38,14 @@ def asset_dir(document: Document, root: Path = DATA_DIR) -> Path:
 
 def prepare_pdf(name, data, kind, reader="copilot_vision", root: Path = DATA_DIR):
     if not data or len(data) > MAX_FILE_BYTES:
-        raise ValueError("Eine PDF darf höchstens 10 MB groß sein.")
+        raise ValueError("Eine PDF darf höchstens 50 MB groß sein.")
     if reader not in ("copilot_vision", "pdf_extractor"):
         raise ValueError("Bitte einen unterstützten PDF-Leseweg wählen.")
     try:
         with _PDFIUM_LOCK, pdfium.PdfDocument(data) as pdf:
             count = len(pdf)
-            if not 1 <= count <= 100:
-                raise ValueError("Der Prototyp unterstützt 1 bis 100 Seiten pro PDF.")
+            if not 1 <= count <= 500:
+                raise ValueError("Der Prototyp unterstützt 1 bis 500 Seiten pro PDF.")
             # Reject before any page is read and billed; a later run would stop at this page.
             oversized = [
                 index + 1
