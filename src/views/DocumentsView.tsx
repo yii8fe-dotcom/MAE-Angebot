@@ -3,6 +3,7 @@ import { DocumentUpload } from "../components/DocumentUpload";
 import {
   ArrowUpRight,
   Check,
+  Clock3,
   Download,
   FileSpreadsheet,
   FileText,
@@ -10,16 +11,18 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react";
-import { readerLabels, type Doc, type Project } from "../types";
+import type { Doc, Project } from "../types";
 export function DocumentsView({
   project,
-  onUpload,
+
   onDocument,
+  onStart,
   onUpdate,
 }: {
   project: Project;
-  onUpload: () => void;
+
   onDocument: (doc: Doc) => void;
+  onStart: () => void;
   onUpdate: (project: Project) => void;
 }) {
   const [adding, setAdding] = useSessionState(`documents:${project.id}:adding`, false);
@@ -36,21 +39,17 @@ export function DocumentsView({
         </span>
         <div className="action-group">
           <button
-            className="button secondary"
+            className="button primary"
             onClick={() => setAdding(true)}
             disabled={project.run.status === "running"}
           >
             <Upload size={16} />
-            Anlage / neue Version
+            Dokument hinzufügen
           </button>
           <a className="button secondary" href="/api/examples">
             <Download size={16} />
             Beispieldateien
           </a>
-          <button className="button primary" onClick={onUpload}>
-            <Upload size={16} />
-            Eigene Dokumente
-          </button>
         </div>
       </div>
       {!!plans.length && (
@@ -67,7 +66,7 @@ export function DocumentsView({
               {plan.uncertainties.map((warning, i) => <p key={i}>{warning}</p>)}
             </div>
           ))}
-          <p>KI-erstellte Gliederung. Vollständige Zuordnung beweist noch keine fachliche Richtigkeit.</p>
+          <p>KI-Gliederung · fachlich ungeprüft</p>
         </details>
       )}
       {project.documents.some((d) => d.active === false) && (
@@ -107,35 +106,32 @@ export function DocumentsView({
               </div>
               <small>
                 {doc.kind === "catalog"
-                  ? "ANFORDERUNGSKATALOG"
+                  ? "Anforderungskatalog"
                   : doc.kind === "reference"
-                    ? "REFERENZLASTENHEFT"
+                    ? "Referenzlastenheft"
                     : (
                         project.suppliers.find(
                           (s) =>
                             s.document_id === doc.id ||
                             s.document_ids?.includes(doc.id) ||
                             s.id === doc.supplier_id,
-                        )?.name ?? "LIEFERANTENUNTERLAGE"
-                      ).toUpperCase()}
+                        )?.name ?? "Lieferantenunterlage"
+                      )}
               </small>
               <h3>{doc.name}</h3>
               {doc.active === false && (
                 <p className="document-warning">
-                  Ersetzte Version · bleibt als Quelle erhalten
+                  Ersetzt · als Quelle verfügbar
                 </p>
               )}
-              <p>
-                {doc.page_count
-                  ? `${doc.sections.length}/${doc.page_count} Seiten erfasst`
-                  : `${doc.sections.length} ${doc.kind === "catalog" ? "Anforderungen" : "Textabschnitte"}`}{" "}
-                · {(doc.size / 1024).toFixed(1)} KB
-              </p>
-              <p className="reader-label">{readerLabels[doc.reader]}</p>
+
               <div className="document-card-bottom">
                 <span>
-                  <Check size={14} />
-                  {doc.read_complete ? "Inhalt erfasst" : "Wartet auf Analyse"}
+                  {doc.read_complete ? <Check size={14} /> : <Clock3 size={14} />}
+                  {doc.page_count
+                    ? `${doc.sections.length}/${doc.page_count} Seiten erfasst`
+                    : `${doc.sections.length} ${doc.kind === "catalog" ? "Anforderungen" : "Abschnitte"}`}
+                  {!doc.read_complete && " · Erfassung offen"}
                 </span>
                 <ArrowUpRight size={17} />
               </div>
@@ -153,18 +149,18 @@ export function DocumentsView({
           project={project}
           onUpdate={onUpdate}
           onClose={() => setAdding(false)}
+          onStart={() => { setAdding(false); onStart(); }}
         />
       )}
       <div className="information-note">
         <ShieldCheck size={20} />
         <div>
-          <strong>Originale und Ergebnisse bleiben im lokalen Projekt.</strong>
+          <strong>Originale und Ergebnisse sind lokal gespeichert.</strong>
           <p>
-            Beim Start erhält Copilot die PDF-Seiten als Bilder, auch bei Scans.
-            Alternativ liest der konfigurierte lokale PDF-Extractor die PDFs.
-            Word-Dateien werden mit Tabellen und Formatangaben eingelesen; eingebettete Bilder liest Copilot.
-            Copilot gliedert die Inhalte vor der fachlichen Prüfung. Über die
-            Dokumentkarten kannst du Originalseiten und Erfassung prüfen.
+            Bei einer Copilot-Analyse werden Dokumenttexte zur Prüfung übertragen.
+            {project.documents.some(d => d.active !== false && d.reader === "copilot_vision") && " Bei visueller PDF-Erfassung erhält Copilot Seitenbilder."}
+            {project.documents.some(d => d.active !== false && d.reader === "pdf_extractor") && " Bei lokaler PDF-Erfassung erhält Copilot den erfassten Inhalt."}
+            {project.documents.some(d => d.active !== false && d.images?.length) && " Eingebettete Dokumentbilder werden ebenfalls übertragen."}
           </p>
         </div>
       </div>

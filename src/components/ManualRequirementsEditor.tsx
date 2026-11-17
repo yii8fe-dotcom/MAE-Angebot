@@ -18,8 +18,7 @@ export function ManualRequirementsEditor({
         <div>
           <h3>Zusätzliche Anforderungen</h3>
           <p className="field-hint">
-            Eigene Sollwerte und Vorgaben werden bei jedem Lieferanten
-            mitgeprüft.
+            Gilt für alle Lieferanten.
           </p>
         </div>
         <button
@@ -76,7 +75,7 @@ export function ManualRequirementsEditor({
                 maxLength={200}
                 value={entry.title}
                 readOnly={inherited}
-                placeholder="z. B. Maximale Taktzeit"
+
                 onChange={(e) => update({ title: e.target.value })}
               />
             </label>
@@ -88,7 +87,7 @@ export function ManualRequirementsEditor({
                 maxLength={20000}
                 value={entry.text}
                 readOnly={inherited}
-                placeholder="z. B. Ein vollständiger Zyklus einschließlich Be- und Entladen darf höchstens 10 Sekunden dauern."
+                placeholder="Z. B. Zyklus einschließlich Be- und Entladen ≤ 10 s."
                 onChange={(e) => update({ text: e.target.value })}
               />
             </label>

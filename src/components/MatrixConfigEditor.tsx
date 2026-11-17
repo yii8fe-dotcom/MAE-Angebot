@@ -11,6 +11,7 @@ export function NumericField({
   percent = false,
   max,
   min = 0,
+  step = "any",
 }: {
   label: string;
   value: number | null | undefined;
@@ -18,6 +19,7 @@ export function NumericField({
   percent?: boolean;
   max?: number;
   min?: number;
+  step?: number | "any";
 }) {
   return (
     <label className="compact-field">
@@ -26,7 +28,7 @@ export function NumericField({
         type="number"
         min={min}
         max={max}
-        step="any"
+        step={step}
         value={
           value == null ? "" : Number((value * (percent ? 100 : 1)).toFixed(8))
         }
@@ -112,7 +114,7 @@ export function MatrixConfigEditor({
           <div>
             <h2>Gewichtungsszenario</h2>
             <p>
-              Gewichte ändern die Berechnung. Dokumenturteile bleiben erhalten.
+              Gewichte ändern die Punktesumme. Dokumenturteile bleiben erhalten.
             </p>
           </div>
           <button
@@ -188,9 +190,7 @@ export function MatrixConfigEditor({
             {scenario.mode === "pairwise" && (
               <>
                 <p className="field-hint">
-                  Wähle für jedes Paar die wichtigere Gruppe. Die Vorschau
-                  berechnet daraus die Gewichte. Nach jeder Änderung neu
-                  berechnen.
+                  Wähle je Paar die wichtigere Gruppe. Berechne die Gewichte nach jeder Änderung neu.
                 </p>
                 {pairs(
                   groups.filter((g) =>
@@ -230,7 +230,7 @@ export function MatrixConfigEditor({
               {weightSumLabel(
                 Object.values(scenario.main).reduce<number>((n, v) => n + (v ?? 0), 0),
               )}
-              . Leere Werte bleiben unbekannt; 0 % ist eine bewusste Eingabe.
+              . Leer = offen. 0 % = kein Gewicht.
             </p>
             <details className="decision-details">
               <summary>Gewichtungsregeln und Vorschau</summary>
@@ -247,8 +247,7 @@ export function MatrixConfigEditor({
                 }
               />
               <p className="field-hint">
-                Feste Hauptgewichte aus der Vorlage sind ausdrücklich sichtbar.
-                Leere Felder lösen die jeweilige Vorgabe.
+                Leere das Feld, um das Festgewicht aufzuheben.
               </p>
               <div className="decision-fields">
                 {groups.map((group) => (
@@ -277,7 +276,7 @@ export function MatrixConfigEditor({
               >
                 {scenario.mode === "pairwise"
                   ? "Paarvergleiche berechnen"
-                  : "Prozentwerte ausdrücklich normalisieren"}
+                  : "Auf 100 % normalisieren"}
               </button>
             </details>
           </>
@@ -292,8 +291,7 @@ export function MatrixConfigEditor({
               <div>
                 <h2>{groupNames[group]}</h2>
                 <p>
-                  {active.length} aktive Kriterien · Untergewichte ergeben 100 %
-                  innerhalb dieser Gruppe.
+                  {active.length} aktive Kriterien · Zielsumme 100 %
                 </p>
               </div>
               <button
@@ -408,7 +406,7 @@ export function MatrixConfigEditor({
                     />
                   </label>
                   <label className="compact-field">
-                    <span>Wirksame Erklärung</span>
+                    <span>Kriterienbeschreibung</span>
                     <textarea
                       rows={3}
                       value={c.explanation}
@@ -421,7 +419,7 @@ export function MatrixConfigEditor({
                     <textarea
                       rows={3}
                       value={c.rubric}
-                      placeholder="Welche vergleichbaren Eigenschaften begründen 0–10 Punkte?"
+                      placeholder="Maßstab für 0–10 Punkte"
                       onChange={(e) =>
                         update({
                           rubric: e.target.value,
@@ -432,7 +430,7 @@ export function MatrixConfigEditor({
                   </label>
                   {c.rubric_default_version && (
                     <p className="field-hint">
-                      Standardregel der Anwendung · bearbeitbar
+                      Standardregel
                     </p>
                   )}
                   {c.example && (
@@ -459,9 +457,6 @@ export function MatrixConfigEditor({
         <div className="section-heading">
           <div>
             <h2>Übergreifende Muss-Prüfung</h2>
-            <p>
-              Ungeklärte Pflichtangaben bleiben vor einer Entscheidung sichtbar.
-            </p>
           </div>
           <button
             className="button secondary"

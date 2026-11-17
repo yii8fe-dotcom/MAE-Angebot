@@ -125,6 +125,7 @@ class AnalysisContext:
                     project.results,
                     project.requirements,
                     processing_issues=tuple(project.analysis.processing_issues.values()),
+                    scores_outdated=project.analysis.scores_outdated,
                 )
                 add(
                     "decision",

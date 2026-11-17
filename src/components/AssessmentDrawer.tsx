@@ -24,6 +24,71 @@ type ReviewDraft = {
   evidence: Result["evidence"];
 };
 
+function EvidenceQuote({ quote }: { quote: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const characters = Array.from(quote);
+  if (characters.length <= 400) return <blockquote>{quote}</blockquote>;
+  return (
+    <blockquote>
+      {expanded ? quote : characters.slice(0, 400).join("") + "…"}{" "}
+      <button type="button" className="text-button" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Weniger anzeigen" : "Mehr anzeigen"}
+      </button>
+    </blockquote>
+  );
+}
+
+function EvidenceCard({ evidence, documents, onDocument }: {
+  evidence: Result["evidence"][number]; documents: Doc[]; onDocument: (doc: Doc, sectionId: string) => void;
+}) {
+  const doc = documents.find(d => d.id === evidence.document_id);
+  const section = doc?.sections.find(s => s.id === evidence.section_id);
+  return (
+    <div className="evidence-card">
+      <div>
+        <FileText size={15} />
+        <strong>{doc?.name ?? evidence.document_id}</strong>
+        <span>{section?.label ?? evidence.section_id}</span>
+      </div>
+      <EvidenceQuote quote={evidence.quote} />
+      {doc && section ? (
+        <button className="text-button" onClick={() => onDocument(doc, section.id)}>
+          Original öffnen <ArrowUpRight size={13} />
+        </button>
+      ) : <p className="run-error">Die Quelle dieses historischen Belegs ist in dieser Ansicht nicht verfügbar.</p>}
+    </div>
+  );
+}
+
+function Clarification({ text }: { text: string }) {
+  const prefix = "Ungeklärter Referenzkontext:";
+  const reference = [];
+  const supplier = [];
+  for (const line of text.split(/\r?\n/).map(line => line.trim())) {
+    if (line.startsWith(prefix)) {
+      const context = line.slice(prefix.length).trim();
+      if (context) reference.push(context);
+    } else if (line) supplier.push(line);
+  }
+  return (
+    <>
+      {reference.length > 0 && (
+        <div className="clarification">
+          <h4>Anforderung unklar</h4>
+          {reference.map((line, i) => <p key={i}>{line}</p>)}
+        </div>
+      )}
+      {supplier.length > 0 && (
+        <div className="clarification">
+          <h4><CircleHelp size={16} /> Mit dem Lieferanten klären</h4>
+          {supplier.map((line, i) => <p key={i}>{line}</p>)}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function AssessmentDrawer({
   project,
   detail,
@@ -34,7 +99,7 @@ export function AssessmentDrawer({
   project: Project;
   detail: Detail;
   onClose: () => void;
-  onDocument: (doc: Doc) => void;
+  onDocument: (doc: Doc, sectionId: string) => void;
   onUpdate: (project: Project) => void;
 }) {
   const result = project.results.find(
@@ -174,37 +239,16 @@ export function AssessmentDrawer({
         {!!detail.requirement.evidence?.length && (
           <details className="decision-details">
             <summary>Sollanforderung im Referenzlastenheft</summary>
-            {detail.requirement.evidence.map((e, i) => {
-              const doc = project.documents.find((d) => d.id === e.document_id);
-              return (
-                <div className="evidence-card" key={i}>
-                  <strong>
-                    {doc?.name ?? "Referenzquelle"} ·{" "}
-                    {doc?.sections.find((s) => s.id === e.section_id)?.label ??
-                      e.section_id}
-                  </strong>
-                  <blockquote>{e.quote}</blockquote>
-                  {doc && (
-                    <button
-                      className="text-button"
-                      onClick={() => onDocument(doc)}
-                    >
-                      Original öffnen <ArrowUpRight size={13} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {detail.requirement.evidence.map((e, i) => (
+              <EvidenceCard key={i} evidence={e} documents={project.documents} onDocument={onDocument} />
+            ))}
           </details>
         )}
         <hr />
         <StatusBadge status={result?.status} />
         {isMandatory && (
           <p className="field-hint">
-            Dieses Einzelurteil beeinflusst die Muss-Freigabe. Erst eine
-            fachliche Prüfung von Status und Belegen gibt es dafür frei; eine
-            ungeprüfte KI-Bewertung führt auch nicht zum Ausschluss.
-            {!result?.reviewed_at && " Fachliche Prüfung noch ausstehend."}
+            Ein Muss-Verstoß wird markiert. Erst die manuelle Bestätigung schließt den Lieferanten aus.
           </p>
         )}
         {result ? (
@@ -213,63 +257,34 @@ export function AssessmentDrawer({
             <p>{result.rationale}</p>
             <div className="evidence-heading">
               <h4>Quellenbelege</h4>
-              <span>
+              {result.evidence.length > 0 && <span>
                 <ShieldCheck size={13} />
-                Wortlaut in Erfassung geprüft
-              </span>
+                Wortlaut mit der Erfassung abgeglichen
+              </span>}
             </div>
-            {result.evidence.map((e, i) => {
-              const doc = project.documents.find((d) => d.id === e.document_id);
-              const section = doc?.sections.find((s) => s.id === e.section_id);
-              if (!doc || !section)
-                return (
-                  <p key={i} className="run-error">
-                    Die Quelle dieses historischen Belegs ist in dieser Ansicht
-                    nicht verfügbar.
-                  </p>
-                );
-              return (
-                <div className="evidence-card" key={i}>
-                  <div>
-                    <FileText size={15} />
-                    <strong>{doc.name}</strong>
-                    <span>{section.label}</span>
-                  </div>
-                  <blockquote>{e.quote}</blockquote>
-                  <button
-                    className="text-button"
-                    onClick={() => onDocument(doc)}
-                  >
-                    Quelle und Original öffnen <ArrowUpRight size={13} />
-                  </button>
-                </div>
-              );
-            })}
-            {!result.evidence.length && (
+            {result.evidence.length > 0 ? (
+              <EvidenceCard evidence={result.evidence[0]} documents={project.documents} onDocument={onDocument} />
+            ) : (
               <p className="muted">
-                Kein unterstützender Beleg in den bereitgestellten Texten
-                gefunden.
+                Kein Beleg im erfassten Text.
               </p>
             )}
-            {result.clarification && (
-              <div className="clarification">
-                <h4>
-                  <CircleHelp size={16} />
-                  Mit dem Lieferanten klären
-                </h4>
-                <p>{result.clarification}</p>
-              </div>
+            {result.evidence.length > 1 && (
+              <details className="decision-details">
+                <summary>{result.evidence.length - 1} {result.evidence.length === 2 ? "weiteren Beleg" : "weitere Belege"} anzeigen</summary>
+                {result.evidence.slice(1).map((e, i) => (
+                  <EvidenceCard key={i} evidence={e} documents={project.documents} onDocument={onDocument} />
+                ))}
+              </details>
             )}
+            {result.clarification && <Clarification text={result.clarification} />}
             <div className="detail-footnote">
               {result.model === "human-review"
                 ? "Manuelle Erstbewertung"
                 : result.mode === "demo"
-                  ? "Fiktive, vorbereitete Demobewertung"
+                  ? "Demobewertung"
                   : "Erstellt mit GitHub Copilot"}{" "}
-              · {result.model}
-              <br />
-              {new Date(result.created_at).toLocaleString("de")} ·{" "}
-              {result.prompt_version}
+              · {new Date(result.created_at).toLocaleString("de")}
               {result.reviewer && (
                 <>
                   <br />
@@ -279,32 +294,20 @@ export function AssessmentDrawer({
                     : ""}
                 </>
               )}
-              <br />
-              Die Belegprüfung kontrolliert den Wortlaut in der Erfassung.
-              PDF-Erfassung und fachliche Schlussfolgerung bitte am Original
-              prüfen.
             </div>
           </>
         ) : (
           <div className="detail-empty">
             <Clock3 size={24} />
-            <p>Diese Kombination wurde noch nicht ausgewertet.</p>
-            <span>Starte die Analyse in der Vergleichsmatrix.</span>
+            <p>Bewertung ausstehend.</p>
+            <span>Starte die Analyse im Angebotsvergleich.</span>
           </div>
         )}
-        <button
-          className="button secondary prompt-button"
-          disabled={busy}
-          onClick={() => void showPrompt()}
-        >
-          {prompt ? "Prompt ausblenden" : "Prüfprompt ansehen"}
-        </button>
         {error && (
           <p className="run-error" role="alert">
             {error}
           </p>
         )}
-        {prompt && <pre className="prompt-preview">{prompt}</pre>}
         <hr />
         <button
           className="button secondary"
@@ -315,9 +318,7 @@ export function AssessmentDrawer({
         </button>
         {decisionDirty && (
           <p className="field-hint" role="status">
-            Die Entscheidungsmatrix enthält ungespeicherte Änderungen. Bitte diese
-            zuerst unter „Entscheidungsmatrix“ speichern oder den Entwurf verwerfen;
-            eine fachliche Prüfung erzeugt eine neue Projektversion.
+            Speichere oder verwirf zuerst den Matrixentwurf. Die fachliche Prüfung erstellt eine neue Projektversion.
           </p>
         )}
         {resultChanged && (
@@ -346,8 +347,7 @@ export function AssessmentDrawer({
             }}
           >
             <p className="field-hint">
-              Die Korrektur wird mit Quellen und prüfender Person gespeichert.
-              Frühere Bewertungen bleiben als Historie erhalten.
+              Korrekturen werden mit Quellen und prüfender Person versioniert.
             </p>
             <label className="compact-field">
               <span>Prüfende Person</span>
@@ -495,6 +495,18 @@ export function AssessmentDrawer({
             </button>
           </form>
         )}
+        <details className="decision-details">
+          <summary>Prüfdetails</summary>
+          {result && <p className="field-hint">Modell: {result.model} · Promptversion: {result.prompt_version}</p>}
+          <button
+            className="button secondary prompt-button"
+            disabled={busy}
+            onClick={() => void showPrompt()}
+          >
+            {prompt ? "Prompt ausblenden" : "Prüfprompt ansehen"}
+          </button>
+          {prompt && <pre className="prompt-preview">{prompt}</pre>}
+        </details>
       </div>
     </Modal>
   );

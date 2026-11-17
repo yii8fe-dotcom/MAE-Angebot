@@ -6,6 +6,7 @@ import { WeightingEditor } from "./components/WeightingEditor";
 import { LiveAnalysisDialog } from "./components/LiveAnalysisDialog";
 import { useComparison, type ComparisonController } from "./hooks/useComparison";
 import { weightProblems } from "./matrixLogic";
+import { runDefaults } from "./workspaceSession";
 import type { Criterion, MatrixConfiguration, WeightScenario } from "./matrixTypes";
 import type { Project } from "./types";
 
@@ -74,7 +75,7 @@ test("weight editor preserves exact defaults, validates edits and resets explici
     assert.ok(weightProblems(current!, criteria).length);
     assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes("100 %"));
     assert.equal(JSON.stringify(defaults), before);
-    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent === "Vorgabewerte wiederherstellen")!.click());
+    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent?.trim() === "Vorgabewerte wiederherstellen")!.click());
     assert.equal(current, null);
     assert.ok(!checkbox(container, "Gewichtung anpassen").checked);
   } finally { close(); }
@@ -83,7 +84,7 @@ test("weight editor preserves exact defaults, validates edits and resets explici
 test("start dialog blocks invalid weights and passes the chosen weights to the run", () => {
   const started: unknown[][] = [];
   const state = {
-    connection: { models: [] }, model: "test-model", modelOptions: { reasoning_effort: null, context_tier: "default" },
+    connection: { connected: true, models: [{ id: "test-model", name: "Test" }] }, model: "test-model", modelOptions: { reasoning_effort: null, context_tier: "default" },
     readerModel: "", mappingModel: "", analysisMode: "targeted", textConcurrency: 1,
     busy: "", error: "", setConfirmLive: () => {}, run: (...args: unknown[]) => { started.push(args); },
   } as unknown as ComparisonController;
@@ -93,14 +94,15 @@ test("start dialog blocks invalid weights and passes the chosen weights to the r
     assert.ok(start.disabled);
     flushSync(() => container.querySelector<HTMLInputElement>(".consent-field input")!.click());
     assert.ok(!start.disabled);
+    flushSync(() => container.querySelector<HTMLElement>("summary")!.click());
     flushSync(() => checkbox(container, "Gewichtung anpassen").click());
     changeNumber(container.querySelector('input[type="number"]')!, "40");
     assert.ok(start.disabled);
-    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent === "Auf 100 % normalisieren")!.click());
+    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent?.trim() === "Auf 100 % normalisieren")!.click());
     assert.ok(!start.disabled);
     flushSync(() => start.click());
     assert.equal(started.length, 1);
-    assert.equal(started[0][0], true);
+    assert.equal(started[0][0], "once");
     assert.equal(weightProblems(started[0][1] as WeightScenario, criteria).length, 0);
   } finally { close(); }
 });
@@ -115,28 +117,29 @@ test("run saves weights before starting, preserves defaults and stops on a save 
     const path = String(input);
     if (options?.method) requests.push({ path, method: options.method, body: JSON.parse(String(options.body)) });
     if (path.endsWith("/matrix") && rejectSave) return Response.json({ detail: "Versionskonflikt" }, { status: 409 });
-    return Response.json(path.includes("copilot/status") ? { connected: true, configured: true, models: [] }
+    return Response.json(path.includes("copilot/status") ? { connected: true, configured: true,
+      models: [{ id: "test-model", name: "Test" }], start_defaults: runDefaults(project.run) }
       : path === "/api/projects" ? [] : project);
   };
   function Probe() { current = useComparison(); return <span>{current.project?.id}</span>; }
   const { close } = mount(<Probe />);
   try {
     await until(() => current?.project?.id === project.id);
-    await current!.run(true);
+    await current!.run("once");
     assert.equal(requests.length, 1);
     assert.ok(requests[0].path.endsWith("/start"));
     requests.length = 0;
     const edited = structuredClone(defaults);
     edited.mode = "direct";
     edited.main = { quality: .4, performance: .3, service: .1, supplier: .2 };
-    await current!.run(true, edited);
+    await current!.run("once", edited);
     assert.equal(requests.length, 2);
     assert.equal(requests[0].method, "PUT");
     assert.ok(requests[0].path.endsWith("/matrix"));
     assert.equal((requests[0].body as MatrixConfiguration).scenarios[0].main.quality, .4);
     assert.ok(requests[1].path.endsWith("/start"));
     requests.length = 0; rejectSave = true;
-    await current!.run(true, edited);
+    await current!.run("once", edited);
     await until(() => !!current?.error);
     assert.equal(requests.length, 1);
     assert.ok(current!.error.includes("Versionskonflikt"));

@@ -52,7 +52,7 @@ test("default rubrics fill only empty drafts, preserve concurrent edits and requ
   document.body.append(container);
   const root = createRoot(container);
   function button(label: string) {
-    const result = [...container.querySelectorAll("button")].find((b) => b.textContent === label);
+    const result = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
     assert.ok(result);
     return result!;
   }
@@ -72,10 +72,10 @@ test("default rubrics fill only empty drafts, preserve concurrent edits and requ
     }
     throw new Error("Rubric UI did not reach the expected state");
   }
-  const label = "Standardregel der Anwendung · bearbeitbar";
+  const label = "Standardregel";
   try {
     flushSync(() => root.render(
-      <DecisionView project={project} onUpdate={() => { updates++; }} onDetail={() => {}} />,
+      <DecisionView project={project} onUpdate={() => { updates++; }} onStart={() => {}} onDetail={() => {}} />,
     ));
     flushSync(() => button("Kriterien & Gewichtung").click());
     assert.equal([...container.querySelectorAll(".field-hint")].filter((p) => p.textContent === label).length, 1);

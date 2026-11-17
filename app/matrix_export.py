@@ -4,6 +4,38 @@ import json
 
 from .decision import calculate_decision
 from .models import LABELS
+from .scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+
+
+def rubric_label(criterion):
+    """The unchanged application rule is named once; its wording is in the versions sheet."""
+    if (
+        criterion.rubric == DEFAULT_SCORING_RUBRIC
+        and criterion.rubric_default_version == DEFAULT_RUBRIC_VERSION
+    ):
+        return f"Standardregel {DEFAULT_RUBRIC_VERSION}"
+    return criterion.rubric
+
+
+def repeats_result(result, condition):
+    """A single whole-requirement condition that only restates its result."""
+    return (
+        len(result.condition_results) == 1
+        and condition.condition_id.endswith(":whole")
+        and condition.status == result.status
+        and condition.rationale == result.rationale
+        and condition.clarification == result.clarification
+        and [e.model_dump() for e in condition.evidence]
+        == [e.model_dump() for e in result.evidence]
+    )
+
+
+ELIGIBILITY_LABELS = {
+    "eligible": "Zugelassen",
+    "flagged": "Zugelassen · Muss-Hinweis",
+    "excluded": "Ausgeschlossen",
+    "unclear": "Ungeklärt",
+}
 
 
 def append_matrix_sheets(book, project, write, style):
@@ -16,6 +48,7 @@ def append_matrix_sheets(book, project, write, style):
         project.results,
         project.requirements,
         processing_issues=tuple(project.analysis.processing_issues.values()),
+        scores_outdated=project.analysis.scores_outdated,
     )
     scenario = next(s for s in matrix.scenarios if s.id == summary.scenario_id)
     decision = book.create_sheet("Entscheidung")
@@ -26,8 +59,8 @@ def append_matrix_sheets(book, project, write, style):
             "Punkte (max. 1000)",
             "Malus (Anteil)",
             "Technischer Rang",
-            "Fachlich vollständig",
-            "Offene Punkte",
+            "Vollständig bewertet",
+            "Hinweise",
             "Bewerteter Gewichtsanteil",
             "Punkte auf gemeinsamer Vergleichsbasis",
             "Gemeinsamer Gewichtsanteil",
@@ -39,7 +72,7 @@ def append_matrix_sheets(book, project, write, style):
             decision,
             [
                 row.name,
-                row.eligibility,
+                ELIGIBILITY_LABELS.get(row.eligibility, row.eligibility),
                 row.score,
                 row.malus,
                 row.rank,
@@ -55,7 +88,7 @@ def append_matrix_sheets(book, project, write, style):
         decision,
         [
             "Vergleich",
-            "Endgültig" if summary.complete else "Vorläufig – offene Punkte beachten",
+            "Vollständig bewertet" if summary.complete else "Vorläufig – Bewertung unvollständig",
             None,
             None,
             None,
@@ -92,7 +125,8 @@ def append_matrix_sheets(book, project, write, style):
     )
     scores = {(s.supplier_id, s.criterion_id): s for s in matrix.scores}
     for criterion in matrix.criteria:
-        for row in summary.rows:
+        for index, row in enumerate(summary.rows):
+            first = index == 0
             contribution = next(
                 (c for c in row.contributions if c.criterion_id == criterion.id), None
             )
@@ -112,9 +146,9 @@ def append_matrix_sheets(book, project, write, style):
                     criterion.group_id,
                     criterion.id,
                     criterion.title,
-                    criterion.explanation,
-                    criterion.example,
-                    criterion.rubric,
+                    criterion.explanation if first else "",
+                    criterion.example if first else "",
+                    rubric_label(criterion) if first else "",
                     row.name,
                     scenario.main.get(criterion.group_id),
                     scenario.sub.get(criterion.id),
@@ -124,7 +158,7 @@ def append_matrix_sheets(book, project, write, style):
                     contribution.contribution if contribution else None,
                     review.confirmed if review else False,
                     "\n".join([review.rationale, *review.warnings]).strip() if review else "",
-                    "\n".join(f"{s.sheet}!{s.cell}" for s in criterion.source),
+                    "\n".join(f"{s.sheet}!{s.cell}" for s in criterion.source) if first else "",
                 ],
             )
     style(criteria, [22, 18, 25, 38, 75, 60, 70, 26, 18, 18, 20, 65, 12, 22, 22, 70, 55])
@@ -491,9 +525,7 @@ def append_evidence_sheets(book, project, write, style):
                 )
     for event in project.history:
         write(versions, ["Änderung", event.get("revision"), json.dumps(event, ensure_ascii=False)])
-    for key in ("warnings", "review_required", "unassigned_requirement_ids"):
-        for value in getattr(project.analysis, key):
-            write(versions, [key, "", value])
+    # Warnings, open points and unassigned IDs are listed once, in the "Warnungen" sheet.
     if project.matrix:
         for warning in project.matrix.template.warnings:
             write(versions, ["Vorlagenhinweis", project.matrix.template.id, warning])
@@ -598,7 +630,7 @@ def append_pipeline_audit(book, project, write, style):
                     c.group_id,
                     c.title,
                     c.explanation,
-                    c.rubric,
+                    rubric_label(c),
                     c.active,
                     c.must,
                 ],
@@ -606,7 +638,7 @@ def append_pipeline_audit(book, project, write, style):
         style(criteria, [28, 24, 20, 40, 80, 75, 12, 12])
     warnings = new("Warnungen")
     for field in ("warnings", "review_required", "unassigned_requirement_ids"):
-        for value in getattr(project.analysis, field):
+        for value in dict.fromkeys(getattr(project.analysis, field)):
             write(warnings, [field, value])
     style(warnings, [35, 110])
     mappings = new("Kriterienzuordnungen")
@@ -631,6 +663,8 @@ def append_pipeline_audit(book, project, write, style):
             c.id: c for c in project.analysis.condition_plans.get(result.requirement_id, [])
         }
         for condition in result.condition_results:
+            if repeats_result(result, condition):
+                continue
             spec = definitions.get(condition.condition_id)
             write(
                 conditions,
@@ -648,6 +682,7 @@ def append_pipeline_audit(book, project, write, style):
     style(conditions, [30, 28, 38, 85, 22, 100, 100, 80])
     versions = book["Versionen und offene Punkte"]
     write(versions, ["Berichtsvertrag", REPORT_VERSION, REPORT_SHA256])
+    write(versions, ["Standardregel", DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC])
     write(
         versions,
         [

@@ -342,7 +342,7 @@ def validate_rows(job, expected, fragments):
     return accepted, errors
 
 
-def _publish_row(project, runner, supplier, requirement, row, job, identity, source_warning=""):
+def _publish_row(project, runner, supplier, requirement, row, job, identity):
     key = pair_key(supplier.id, requirement.id)
     assessment = row.model_dump(include={"status", "rationale", "evidence", "clarification"})
     uncertainty = "\n".join(
@@ -352,12 +352,13 @@ def _publish_row(project, runner, supplier, requirement, row, job, identity, sou
             if text.strip()
         )
     )
+    # An incompletely read supplier package is recorded once per supplier as a
+    # processing note instead of being repeated in every single result.
     assessment["clarification"] = "\n".join(
         text
         for text in (
             row.clarification,
             "Ungeklärter Referenzkontext: " + uncertainty if uncertainty else "",
-            source_warning,
         )
         if text
     )
@@ -523,21 +524,19 @@ async def compare_catalogue(project, runner):
             return
         source_ids = {d.id for d in documents}
         missing = (set(supplier.document_ids) | {supplier.document_id}) - source_ids
-        source_warning = ""
         if missing or any(
             not d.read_complete
             or d.unprocessed_objects
             or any(i.status != "completed" for i in d.images)
             for d in documents
         ):
-            source_warning = "Das Lieferantenpaket ist unvollständig erfasst. Die Bewertung verwendet die verfügbaren Originalinhalte; fehlende Inhalte bleiben ungeklärt."
             note_issue(
                 project,
                 "comparison",
                 dependency,
                 warning=True,
                 supplier_id=supplier.id,
-                reason=source_warning,
+                reason="Das Lieferantenpaket ist unvollständig erfasst. Die Bewertung verwendet die verfügbaren Originalinhalte; fehlende Inhalte bleiben ungeklärt.",
             )
         else:
             resolve_issue(project, "comparison", dependency)
@@ -665,7 +664,6 @@ async def compare_catalogue(project, runner):
                         row,
                         job,
                         row_identity(identifier),
-                        source_warning,
                     )
                 job.validation_feedback.extend(e for entries in rejected.values() for e in entries)
                 job.result = {"results": [row.model_dump() for row in accepted.values()]}

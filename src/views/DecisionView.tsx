@@ -8,7 +8,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { api } from "../api";
-import type { Detail, Project } from "../types";
+import type { Detail, Project, Status } from "../types";
 import { labels } from "../types";
 import type {
   DecisionSummary,
@@ -18,10 +18,15 @@ import type {
 } from "../matrixTypes";
 import { MatrixConfigEditor } from "../components/MatrixConfigEditor";
 import { DecisionReviews } from "../components/DecisionReviews";
+import { OutdatedScores } from "../components/OutdatedScores";
+import { StatusBadge } from "../components/StatusBadge";
+import { RequirementLinks } from "../components/RequirementLinks";
 import { DecisionHistory } from "../components/DecisionHistory";
 import {
   configurationProblems,
   matrixStamp,
+  missingBestHint,
+  scoreLabel,
   normalizeDirectScenario,
   withValidMandatoryReviews,
 } from "../matrixLogic";
@@ -33,6 +38,12 @@ const number = (n: number | null | undefined, digits = 2) =>
   n == null
     ? "Offen"
     : n.toLocaleString("de", { maximumFractionDigits: digits });
+const eligibilityBadges: Record<string, { label: string; style: Status }> = {
+  eligible: { label: "Zugelassen", style: "fulfilled" },
+  flagged: { label: "Zugelassen · Muss-Hinweis", style: "partial" },
+  excluded: { label: "Ausgeschlossen", style: "not_fulfilled" },
+  unclear: { label: "Ungeklärt", style: "not_evidenced" },
+};
 function cleanScenario(s: WeightScenario): WeightScenario {
   return {
     ...s,
@@ -57,10 +68,12 @@ export function DecisionView({
   project,
   onUpdate,
   onDetail,
+  onStart,
 }: {
   project: Project;
   onUpdate: (project: Project) => void;
   onDetail: (detail: Detail) => void;
+  onStart: () => void;
 }) {
   // Only an edited draft is kept for F5, without the large immutable template.
   // The baseline is a small stamp of the saved matrix the draft started from.
@@ -84,6 +97,9 @@ export function DecisionView({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const matrix = project.matrix;
+  const requirementsById = useMemo(
+    () => new Map(project.requirements.map(r => [r.id, r])), [project.requirements],
+  );
   const usableDraft = storedDraft && typeof storedDraft === "object"
     && Array.isArray(storedDraft.criteria) && Array.isArray(storedDraft.scenarios)
     ? storedDraft : null;
@@ -98,9 +114,12 @@ export function DecisionView({
   const rubricContext = useRef("");
   rubricContext.current = `${project.id}|${stamp}|${project.run.status}`;
   // Latest values for handlers that finish after an await.
-  const live = useRef({ dirty, draft, stamp });
-  live.current = { dirty, draft, stamp };
+  const live = useRef({ dirty, draft, stamp, baseline });
+  live.current = { dirty, draft, stamp, baseline };
   const base = `/api/projects/${project.id}`;
+  const outdatedStamp = JSON.stringify(project.analysis?.scores_outdated ?? []);
+  const outdated = project.analysis?.scores_outdated ?? summary?.scores_outdated;
+  const warnings = summary?.warnings.filter(w => !outdated?.length || !w.startsWith("Punkte veraltet:"));
   const resultsVersion = project.results
     .map(
       (r) =>
@@ -128,7 +147,7 @@ export function DecisionView({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [base, matrix?.revision, resultsVersion, project.run.status]);
+  }, [base, matrix?.revision, resultsVersion, project.run.status, outdatedStamp]);
   function edit(next: MatrixConfiguration) {
     const { template: _template, ...rest } = next;
     const started = !live.current.dirty;
@@ -160,7 +179,7 @@ export function DecisionView({
     }
   }
   async function save(next: MatrixConfiguration) {
-    const problems = configurationProblems(next);
+    const problems = configurationProblems(next, matrix);
     if (problems.length) throw new Error(problems.join(" "));
     const saved = await api<Project>(`${base}/matrix`, {
       method: "PUT",
@@ -173,16 +192,24 @@ export function DecisionView({
     discardDraft();
     setPreview(null);
     setSummary(await api<DecisionSummary>(`${base}/decision`));
-    setNotice("Änderungen gespeichert. Die Entscheidung wurde neu berechnet.");
+    setNotice("Gespeichert und neu berechnet.");
+  }
+  function applySupplierNotes(updated: Project) {
+    const next = updated.matrix;
+    // A notes-only save may advance the matrix history. Keep an existing points draft editable.
+    if (matrix && next && live.current.dirty && live.current.baseline === stamp && live.current.stamp === stamp
+      && matrixStamp({ ...next, revision: matrix.revision, history: matrix.history }) === stamp) {
+      setStoredDraft(current => current && { ...current, revision: next.revision, history: next.history });
+      setBaseline(matrixStamp(next));
+    }
+    onUpdate(updated);
   }
   if (!matrix || !draft)
     return (
       <div className="empty-state">
-        <h3>Eine Bewertungsmatrix als Grundlage</h3>
+        <h3>Kein Maschinenprofil hinterlegt</h3>
         <p>
-          Lege einen Vergleich mit einem Maschinentyp aus dem Standard an, um
-          Gewichtungen und Kriterienpunkte zu verwenden. Die vorhandene
-          Anforderungsmatrix bleibt verfügbar.
+          Lege für die Punktebewertung einen neuen Vergleich mit Standardprofil an. Der Angebotsvergleich ist weiterhin verfügbar.
         </p>
       </div>
     );
@@ -193,7 +220,6 @@ export function DecisionView({
     <div className="decision-stack">
       <section className="decision-panel decision-overview">
         <div>
-          <div className="eyebrow">BEWERTUNGSGRUNDLAGE</div>
           <h2>
             {matrix.template.profiles.find((p) => p.id === matrix.profile_id)
               ?.name ?? matrix.profile_id}
@@ -210,11 +236,11 @@ export function DecisionView({
         <div className="action-group">
           <a className="button secondary" href={`${base}/export`}>
             <Download size={15} />
-            Evaluationsmatrix herunterladen
+            Matrix exportieren
           </a>
           <a className="text-button" href={`${base}/report`}>Belege und Prüfbericht</a>
           <a className="text-button" href={`${base}/json`}>
-            Vollständiges Projekt
+            Projektdaten (JSON)
           </a>
         </div>
       </section>
@@ -253,9 +279,7 @@ export function DecisionView({
         <div className="error-banner" role="alert">
           <TriangleAlert size={17} />
           <div>
-            Inzwischen liegen neue Quellen, Prüfungen oder Einstellungen vor.
-            Dein Entwurf bleibt sichtbar und wird nicht über den neuen Stand
-            geschrieben.
+            Neuer Projektstand verfügbar. Dein Entwurf ist erhalten.
             <div className="action-group">
               <button
                 className="text-button"
@@ -282,7 +306,7 @@ export function DecisionView({
                   setPreview(null);
                 }}
               >
-                Neuen Stand übernehmen, Entwurf verwerfen
+                Entwurf verwerfen und neuen Stand laden
               </button>
             </div>
           </div>
@@ -291,8 +315,7 @@ export function DecisionView({
       {dirty && (
         <div className="decision-savebar">
           <span>
-            Ungespeicherte Änderungen. Die Entscheidung zeigt weiterhin den
-            gespeicherten Stand.
+            Ungespeicherte Änderungen. Die Rangfolge zeigt den gespeicherten Stand.
           </span>
           <button
             className="button primary"
@@ -323,8 +346,7 @@ export function DecisionView({
       )}
       {project.run.status === "running" && (
         <p className="field-hint">
-          Änderungen nach dem Pausieren speichern, damit laufende Prüfungen eine
-          eindeutige Bewertungsgrundlage haben.
+          Pausiere die Analyse, um Änderungen zu speichern.
         </p>
       )}
       {tab === "configuration" && (
@@ -332,10 +354,7 @@ export function DecisionView({
           <section className="decision-panel">
             <h2>Maschinenprofil wechseln</h2>
             <p className="field-hint">
-              Die Vorschau zeigt neue, entfernte und inhaltlich geänderte
-              Kriterien. Abhängige Bewertungen werden neu geprüft; vorhandene
-              Quellen und eigene Anforderungen bleiben erhalten. Zuordnungen zu
-              entfallenen Kriterien werden aufgehoben.
+              Beim Profilwechsel werden betroffene Bewertungen erneut geprüft. Quellen und eigene Anforderungen bleiben erhalten. Zuordnungen zu entfernten Kriterien entfallen.
             </p>
             <div className="decision-fields">
               <label className="compact-field">
@@ -381,7 +400,7 @@ export function DecisionView({
             </div>
             {dirty && (
               <p className="field-hint">
-                Aktuelle Änderungen vor einem Profilwechsel speichern.
+                Speichere den Entwurf vor dem Profilwechsel.
               </p>
             )}
             {preview && (
@@ -428,9 +447,7 @@ export function DecisionView({
           <section className="decision-panel">
             <h2>Bewertungsregeln</h2>
             <p className="field-hint">
-              Leere Bewertungsregeln mit dem bearbeitbaren Anwendungsstandard
-              ergänzen. Eigene Regeln bleiben erhalten. Erst Speichern übernimmt
-              die Ergänzung; eine Analyse wird dadurch nicht gestartet.
+              Ergänzt leere Regeln im Entwurf. Eigene Regeln bleiben erhalten. Speichern übernimmt die Ergänzung ohne Analysestart.
             </p>
             <button
               className="button secondary"
@@ -467,7 +484,7 @@ export function DecisionView({
                     ),
                   });
                   setNotice(
-                    "Standardregeln im Entwurf ergänzt. Bitte prüfen und Änderungen speichern.",
+                    "Standardregeln im Entwurf ergänzt.",
                   );
                 })
               }
@@ -516,7 +533,7 @@ export function DecisionView({
                   ),
                 });
                 setNotice(
-                  "Berechnete Gewichte stehen zur Prüfung bereit. Erst Speichern übernimmt sie.",
+                  "Gewichte im Entwurf berechnet.",
                 );
               })
             }
@@ -528,6 +545,8 @@ export function DecisionView({
           project={project}
           config={draft}
           onChange={edit}
+          onProjectUpdate={applySupplierNotes}
+          onStart={onStart}
           onDetail={onDetail}
         />
       )}
@@ -536,27 +555,24 @@ export function DecisionView({
         <>
           <section className="decision-panel">
             <h2>
-              {summary?.complete
-                ? "Entscheidung vollständig berechnet"
-                : "Vorläufiger Entscheidungsstand"}
+              {summary?.complete && !outdated?.length
+                ? "Rangfolge · Vollständig"
+                : "Rangfolge · Vorläufig"}
             </h2>
-            <p className="field-hint">
-              Vorhandene Punkte werden auch bei offenen Klärpunkten angezeigt.
-              Teilpunktesummen enthalten nur bewertete Kriterien; fehlende Werte
-              bleiben offen. Rang und Malus vergleichen ausschließlich Kriterien,
-              für die bei den berücksichtigten Lieferanten Punkte vorliegen.
-              Unbestätigte oder unvollständige Ergebnisse bleiben vorläufig.
-            </p>
+            <OutdatedScores reasons={outdated} onStart={onStart} disabled={!!busy || project.run.status === "running"} />
+            <details className="decision-details">
+              <summary>Punkteberechnung</summary>
+              <p>Je Kriterium 0–10 ganze Punkte, die beste Lösung erhält 10. Beitrag = Punkte × Kriteriumsgewicht × Gruppengewicht × 100. Insgesamt sind 1.000 Punkte möglich.</p>
+            </details>
             {summary?.comparison_coverage != null && (
               <p className="field-hint">
                 Gemeinsame Vergleichsbasis: {number(summary.comparison_coverage * 100)} %
-                des Gesamtgewichts. Fehlende Kriterien werden nicht mit null
-                Punkten ersetzt; Teilwerte werden nicht auf 100 % hochgerechnet.
+                des Gesamtgewichts. Für Rang und Malus zählen Kriterien mit Punkten für alle zugelassenen Lieferanten.
               </p>
             )}
-            {summary?.warnings.length ? (
+            {warnings?.length ? (
               <ul className="decision-warnings">
-                {summary.warnings.map((w, i) => (
+                {warnings.map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
               </ul>
@@ -568,13 +584,13 @@ export function DecisionView({
               </p>
             ) : (
               <div className="decision-table-scroll">
-                <table className="decision-table">
+                <table className="decision-table ranking-table">
                   <thead>
                     <tr>
                       <th>Lieferant</th>
                       <th>Zulässigkeit</th>
-                      <th>Punkte / 1.000 · aktueller Stand</th>
-                      <th>Gemeinsame Vergleichsbasis</th>
+                      <th>Punkte / 1.000</th>
+                      <th>Punkte auf gemeinsamer Basis</th>
                       <th>Malus</th>
                       <th>Technischer Rang</th>
                     </tr>
@@ -589,17 +605,10 @@ export function DecisionView({
                             )?.name}
                         </th>
                         <td>
-                          <span
-                            className={`status-badge ${row.eligibility === "eligible" ? "fulfilled" : row.eligibility === "excluded" ? "not_fulfilled" : "not_evidenced"}`}
-                          >
-                            {(
-                              {
-                                eligible: "Zugelassen",
-                                excluded: "Ausgeschlossen",
-                                unclear: "Ungeklärt",
-                              } as Record<string, string>
-                            )[row.eligibility] ?? row.eligibility}
-                          </span>
+                          <StatusBadge
+                            status={eligibilityBadges[row.eligibility]?.style ?? "not_evidenced"}
+                            label={eligibilityBadges[row.eligibility]?.label ?? row.eligibility}
+                          />
                         </td>
                         <td>
                           {number(row.score)}
@@ -652,11 +661,6 @@ export function DecisionView({
           </section>
           <section className="decision-panel">
             <h2>Kriterienmatrix mit Belegen</h2>
-            <p className="field-hint">
-              Dokumentstatus, Punkte und gewichteter Beitrag sind getrennte
-              Informationen. Punktevorschläge bleiben bis zur fachlichen Prüfung
-              als unbestätigt gekennzeichnet.
-            </p>
             <div className="decision-table-scroll">
               <table className="decision-table criteria-table">
                 <thead>
@@ -674,6 +678,9 @@ export function DecisionView({
                       <tr key={c.id}>
                         <th>
                           {c.position} · {c.title}
+                          {summary?.criteria_without_best?.includes(c.id) && (
+                            <small className="criterion-warning">{missingBestHint}</small>
+                          )}
                           <small>{c.explanation}</small>
                         </th>
                         {project.suppliers.map((supplier) => {
@@ -697,9 +704,7 @@ export function DecisionView({
                               </strong>
                               {contribution?.points != null && (
                                 <small>
-                                  {contribution.confirmed ?? score?.confirmed
-                                    ? "Fachlich bestätigt"
-                                    : "Punktevorschlag · fachlich unbestätigt"}
+                                  {scoreLabel(contribution.confirmed ?? score?.confirmed, score?.manual)}
                                 </small>
                               )}
                               {!!score?.warnings?.length && (
@@ -737,31 +742,10 @@ export function DecisionView({
                                   </span>
                                 )}
                               </div>
-                              <div className="source-links">
-                                {c.requirement_ids.map((id) => {
-                                  const requirement = project.requirements.find(
-                                    (r) => r.id === id,
-                                  );
-                                  return requirement ? (
-                                    <button
-                                      key={id}
-                                      className="text-button"
-                                      onClick={() =>
-                                        onDetail({ requirement, supplier })
-                                      }
-                                    >
-                                      {id} · Belege ansehen
-                                      {resultRows.some(
-                                        (r) =>
-                                          r.requirement_id === id &&
-                                          r.reviewed_at,
-                                      )
-                                        ? " · fachlich geprüft"
-                                        : " · fachliche Prüfung offen"}
-                                    </button>
-                                  ) : null;
-                                })}
-                              </div>
+                              <RequirementLinks
+                                requirements={c.requirement_ids.map(id => requirementsById.get(id)).filter(r => r !== undefined)}
+                                supplier={supplier} results={resultRows} onDetail={onDetail}
+                              />
                             </td>
                           );
                         })}

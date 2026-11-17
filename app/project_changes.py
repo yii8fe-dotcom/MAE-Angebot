@@ -77,7 +77,7 @@ def invalidate(project, supplier_ids=None):
     if project.matrix:
         # Relative rubric scores depend on the complete comparison cohort.
         for score in project.matrix.scores:
-            score.confirmed = False
+            score.confirmed = score.manual = False
         for review in project.matrix.mandatory_reviews:
             if supplier_ids is None or review.supplier_id in supplier_ids:
                 review.confirmed = False

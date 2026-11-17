@@ -56,6 +56,7 @@ export type ScoreReview = {
   points: number | null;
   rationale: string;
   confirmed: boolean;
+  manual?: boolean;
   warnings?: string[];
 };
 export type MandatoryCriterion = {
@@ -151,12 +152,14 @@ export type DecisionRow = {
   provisional?: boolean;
 };
 export type DecisionSummary = {
+  scores_outdated?: string[];
   scenario_id: string;
   rows: DecisionRow[];
   warnings: string[];
   complete: boolean;
   comparison_coverage?: number;
   comparison_criterion_ids?: string[];
+  criteria_without_best?: string[];
   provisional?: boolean;
 };
 export type ProfilePreview = {

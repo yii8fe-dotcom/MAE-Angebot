@@ -41,7 +41,7 @@ export function StandardPromotion({
         });
         setPreview(null);
         setMessage(
-          `Standardversion ${result.revision} gespeichert. Neue Vergleiche dieses Maschinentyps übernehmen die Ergänzungen. Bestehende Vergleiche behalten ihren Stand.`,
+          `Standardversion ${result.revision} gespeichert. Gilt für neue Vergleiche dieses Maschinentyps.`,
         );
       } else {
         setPreview(
@@ -65,10 +65,7 @@ export function StandardPromotion({
     <section className="decision-panel">
       <h2>Standardvorlage ergänzen</h2>
       <p className="field-hint">
-        Dieser Vergleich verwendet Standardversion{" "}
-        {matrix.standard_snapshot.revision}. Eigene Ergänzungen gelten zunächst
-        nur hier. Nach dem Speichern kannst du sie für künftige Vergleiche
-        dieses Maschinentyps übernehmen.
+        Projektvorlage: Version {matrix.standard_snapshot.revision}. Gespeicherte Ergänzungen kannst du für neue Vergleiche dieses Maschinentyps übernehmen.
       </p>
       <button
         type="button"
@@ -76,13 +73,12 @@ export function StandardPromotion({
         disabled={disabled || busy}
         onClick={() => void act(false)}
       >
-        {busy ? "Wird geprüft …" : "Ergänzungen für Standard prüfen"}
+        {busy ? "Wird geprüft …" : "Ergänzungen prüfen"}
       </button>
       {preview && !disabled && (
         <div className="profile-preview">
           <p>
-            Diese Einträge werden zu Standardversion {preview.revision}{" "}
-            hinzugefügt:
+            Ergänzungen zu Standardversion {preview.revision}
           </p>
           <ul>
             {preview.criteria.map((c) => (
@@ -102,8 +98,7 @@ export function StandardPromotion({
             <details>
               <summary>Gewichte für künftige Vergleiche prüfen</summary>
               <p>
-                Die aktuell gespeicherte Gewichtung wird zur Vorgabe für dieses
-                Profil.
+                Die gespeicherten Gewichte werden Profilvorgabe.
               </p>
               {Object.entries(groupNames).map(([id, title]) => (
                 <div key={id}>

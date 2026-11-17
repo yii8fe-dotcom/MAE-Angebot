@@ -148,7 +148,7 @@ def export_workbook(project):
     mode = (
         "DEMO – FIKTIVE BEISPIELBEWERTUNGEN"
         if project.is_demo and project.run.mode != "copilot"
-        else "GITHUB COPILOT – FACHLICH ZU PRÜFEN"
+        else "GitHub Copilot (KI-Analyse)"
         if project.run.mode == "copilot"
         else "NOCH NICHT BEWERTET"
     )

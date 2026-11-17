@@ -416,6 +416,9 @@ class EvidenceState(StrictEvidenceModel):
     reference_complete: bool = False
     offers_complete: bool = False
     review_required: list[str] = Field(default_factory=list)
+    # Inputs that changed after the last point assignment (e.g. internal supplier notes);
+    # cleared when the scoring stage completes again.
+    scores_outdated: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     execution_mode: Literal["targeted", "exhaustive", "catalogue_batched"] = "targeted"
     comparison_plan: ComparisonPlan | None = None

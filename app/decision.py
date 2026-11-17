@@ -142,6 +142,42 @@ def _unique(items: Sequence[Any], fields: tuple[str, ...]) -> dict[tuple, Any]:
     return indexed
 
 
+BEST_POINTS = 10
+# Advisory ("warning") issues are shown where they arise; only real processing
+# failures (any other unresolved state) keep the overall comparison provisional.
+NON_BLOCKING_ISSUE_STATES = ("resolved", "warning")
+MUST_PRIORITIES = ("muss", "must", "mandatory")
+
+
+def _names(labels: Sequence[str], limit: int = 4) -> str:
+    unique = list(dict.fromkeys(labels))
+    more = f" und {len(unique) - limit} weitere" if len(unique) > limit else ""
+    return ", ".join(unique[:limit]) + more
+
+
+def _human_status(reviews: dict, supplier_id: str, review_id: str) -> str | None:
+    review = reviews.get((supplier_id, review_id))
+    status = review.status if review and review.confirmed else None
+    return None if status == "unclear" else status
+
+
+def criteria_without_best(matrix: MatrixConfiguration, supplier_ids: Sequence[str]) -> list[str]:
+    """Active criteria with points where no supplier holds the template's best value 10."""
+    members = set(supplier_ids)
+    missing = []
+    for criterion in matrix.criteria:
+        if not criterion.active:
+            continue
+        values = [
+            s.points
+            for s in matrix.scores
+            if s.criterion_id == criterion.id and s.supplier_id in members and s.points is not None
+        ]
+        if values and not math.isclose(max(values), BEST_POINTS, abs_tol=1e-9):
+            missing.append(criterion.id)
+    return missing
+
+
 def calculate_decision(
     matrix: MatrixConfiguration,
     suppliers: Sequence[Any],
@@ -149,8 +185,15 @@ def calculate_decision(
     requirements: Sequence[Any],
     *,
     processing_issues: Sequence[Any] = (),
+    scores_outdated: Sequence[str] = (),
 ) -> DecisionSummary:
-    """Calculate available scores and compare a shared basis, with explicit open points."""
+    """Calculate the technical result autonomously from analysis results and points.
+
+    Analysis results count without a manual release; a person may still correct them.
+    Only a violation confirmed by a person excludes a supplier. A Muss violation found
+    by the analysis is marked and stays in the ranking. Notes are aggregated per
+    supplier so that the result stays readable.
+    """
     scenarios = _unique(matrix.scenarios, ("id",))
     scenario = scenarios.get((matrix.active_scenario_id,))
     if scenario is None:
@@ -161,118 +204,142 @@ def calculate_decision(
     must_reviews = _unique(matrix.mandatory_reviews, ("supplier_id", "mandatory_id"))
     assessments = _unique(results, ("supplier_id", "requirement_id"))
     _unique(suppliers, ("id",))
+    titles = {_get(r, "id"): _get(r, "title") or _get(r, "id") for r in requirements}
     generated_gates = {f"mandatory:{m.id}" for m in matrix.mandatory}
     must_ids = {
         _get(r, "id")
         for r in requirements
-        if str(_get(r, "priority", "")).casefold() in ("muss", "must", "mandatory")
+        if str(_get(r, "priority", "")).casefold() in MUST_PRIORITIES
         and _get(r, "id") not in generated_gates
     }
     for criterion in active:
         if criterion.must:
             must_ids.update(criterion.requirement_ids)
     # A manual Muss requirement counts from the moment it is saved, not only after the
-    # next analysis copies it into the requirement list: without an assessment it must
-    # keep the decision open instead of allowing a final ranking.
-    must_ids.update(r.id for r in matrix.manual_requirements if r.priority == "Muss")
+    # next analysis copies it into the requirement list: without an assessment it keeps
+    # the decision open until the analysis has run.
+    for requirement in matrix.manual_requirements:
+        if requirement.priority == "Muss":
+            must_ids.add(requirement.id)
+            titles.setdefault(requirement.id, requirement.title)
     rows = []
     for supplier in suppliers:
         sid = _get(supplier, "id")
         row = SupplierDecision(
             supplier_id=sid, name=_get(supplier, "name", sid), eligibility="eligible"
         )
-        checks = []
+        # (label, status decided by a person, status from the analysis, analysable)
+        gates = []
         for mandatory in matrix.mandatory:
-            if not mandatory.active:
-                continue
-            review = must_reviews.get((sid, mandatory.id))
-            status = review.status if review and review.confirmed else "unclear"
-            checks.append(status)
-            if status == "unclear":
-                row.warnings.append(
-                    f"Muss-Prüfung {mandatory.title}: fachliche Freigabe fehlt oder ist unklar."
+            if mandatory.active:
+                judgment = assessments.get((sid, f"mandatory:{mandatory.id}"))
+                gates.append(
+                    (
+                        mandatory.title,
+                        _human_status(must_reviews, sid, mandatory.id),
+                        _get(judgment, "status"),
+                        True,
+                    )
                 )
-        for requirement_id in must_ids:
+        for requirement_id in sorted(must_ids):
             judgment = assessments.get((sid, requirement_id))
-            status = _get(judgment, "status") if _get(judgment, "reviewed_at") else None
-            if status is None:
-                row.warnings.append(
-                    f"Muss-Anforderung {requirement_id}: Bewertung fachlich prüfen und bestätigen."
-                )
-            elif status not in ("fulfilled", "not_fulfilled"):
-                row.warnings.append(
-                    f"Muss-Anforderung {requirement_id}: Erfüllung ist noch ungeklärt."
-                )
-            checks.append(
-                "fulfilled"
-                if status == "fulfilled"
-                else "not_fulfilled"
-                if status == "not_fulfilled"
-                else "unclear"
-            )
+            status = _get(judgment, "status")
+            human = status if _get(judgment, "reviewed_at") else None
+            gates.append((titles.get(requirement_id, requirement_id), human, status, True))
         for criterion in active:
             if criterion.must and not criterion.requirement_ids:
-                review = must_reviews.get((sid, criterion.id))
-                checks.append(review.status if review and review.confirmed else "unclear")
-                if not review or not review.confirmed:
-                    row.warnings.append(
-                        "Muss-Kriterium ohne bestätigte Prüfung oder Referenzzuordnung."
-                    )
-        if "not_fulfilled" in checks:
+                human = _human_status(must_reviews, sid, criterion.id)
+                gates.append((criterion.title, human, None, False))
+        confirmed_violations, offer_violations, not_confirmed, not_analysed = [], [], [], []
+        for label, human, analysis, analysable in gates:
+            # A person's decision is authoritative; otherwise the analysis result counts.
+            status = human or analysis
+            if status == "fulfilled":
+                continue
+            if status == "not_fulfilled":
+                (confirmed_violations if human else offer_violations).append(label)
+            elif status is None and analysable:
+                not_analysed.append(label)
+            else:
+                not_confirmed.append(label)
+        if confirmed_violations:
             row.eligibility = "excluded"
-        elif "unclear" in checks:
-            row.eligibility = "unclear"
-        all_confirmed = True
+            row.warnings.append(
+                "Ausgeschlossen, Muss-Verstoß bestätigt: " + _names(confirmed_violations)
+            )
+        elif offer_violations:
+            row.eligibility = "flagged"
+        if offer_violations:
+            row.warnings.append("Muss laut Angebot nicht erfüllt: " + _names(offer_violations))
+        if not_confirmed:
+            row.warnings.append(
+                f"Muss im Angebot nicht ausdrücklich bestätigt ({len(set(not_confirmed))}): "
+                + _names(not_confirmed)
+            )
+        if not_analysed:
+            row.warnings.append(
+                f"Muss-Prüfung noch nicht analysiert ({len(set(not_analysed))}): "
+                + _names(not_analysed)
+            )
         for criterion in active:
             review = scores.get((sid, criterion.id))
             points = review.points if review else None
             weight = scenario.main[criterion.group_id] * scenario.sub[criterion.id]
             contribution = 100 * points * weight if points is not None else None
-            confirmed = bool(review and review.confirmed)
-            for warning in _get(review, "warnings", []) or []:
-                row.warnings.append(f"{criterion.title}: {warning}")
             row.contributions.append(
                 CriterionContribution(
                     criterion_id=criterion.id,
                     points=points,
                     weight=weight,
                     contribution=contribution,
-                    confirmed=confirmed,
+                    confirmed=bool(review and review.confirmed),
                 )
             )
-            if weight > 0:
-                if points is None:
-                    row.missing_criteria.append(criterion.id)
-                all_confirmed &= confirmed and points is not None
+            if weight > 0 and points is None:
+                row.missing_criteria.append(criterion.id)
         scored = [c for c in row.contributions if c.weight > 0 and c.points is not None]
         row.scoring_coverage = min(1.0, sum(c.weight for c in scored))
         if scored:
             row.score = sum(c.contribution for c in scored)
         row.ready = bool(
-            row.eligibility == "eligible"
+            row.eligibility != "excluded"
             and row.score is not None
-            and all_confirmed
-            and not row.warnings
+            and not row.missing_criteria
+            and not not_analysed
         )
         if row.missing_criteria:
             row.warnings.append(
-                f"Teilsumme: {row.scoring_coverage:.1%} des Gesamtgewichts bewertet; "
-                "fehlende Punkte bleiben offen, Gewichte werden nicht umverteilt."
+                f"Teilsumme: {row.scoring_coverage:.1%} des Gesamtgewichts bewertet, "
+                f"{len(row.missing_criteria)} Kriterien ohne Punkte."
             )
-        if not all_confirmed:
-            row.warnings.append("Punkte fehlen oder sind noch nicht fachlich bestätigt.")
         rows.append(row)
     warnings = []
-    issues = [i for i in processing_issues if _get(i, "status") != "resolved"]
+    issues = [i for i in processing_issues if _get(i, "status") not in NON_BLOCKING_ISSUE_STATES]
     if issues:
-        warnings.append(
-            f"{len(issues)} offene Verarbeitungspunkte; der Gesamtvergleich bleibt vorläufig."
-        )
+        warnings.append(f"{len(issues)} Verarbeitungsfehler; der Gesamtvergleich bleibt vorläufig.")
         for row in rows:
             row.ready = False
-            row.warnings.append("Verarbeitung ist unvollständig; keine endgültige Rangfolge.")
+    without_best = criteria_without_best(matrix, [row.supplier_id for row in rows])
+    if without_best:
+        labels = {c.id: f"{c.position} {c.title}".strip() for c in active}
+        warnings.append(
+            "Keine 10 in "
+            + _names([labels.get(i, i) for i in without_best])
+            + ". Je Kriterium erhält die beste Lösung 10 Punkte."
+        )
     eligible = [r for r in rows if r.eligibility != "excluded"]
-    complete = bool(eligible) and all(r.ready for r in eligible)
+    if scores_outdated:
+        warnings.append(
+            "Punkte veraltet: "
+            + _names(list(scores_outdated), limit=2)
+            + ". Analyse starten, um die Punkte neu zu berechnen."
+        )
+    complete = (
+        bool(eligible)
+        and all(r.ready for r in eligible)
+        and not without_best
+        and not scores_outdated
+    )
     candidates = [r for r in eligible if r.score is not None]
     shared_ids = [
         c.id
@@ -313,20 +380,14 @@ def calculate_decision(
             previous = row.ranking_score
         if not complete:
             warnings.append(
-                "Vorläufige Rangfolge und Malus auf gemeinsam bewerteten Kriterien "
-                f"({comparison_coverage:.1%} des Gesamtgewichts); "
-                "offene Punkte und fachliche Bestätigungen bleiben kenntlich."
+                "Vorläufige Rangfolge auf gemeinsam bewerteten Kriterien "
+                f"({comparison_coverage:.1%} des Gesamtgewichts)."
             )
         for row in eligible:
             if row.score is None:
-                row.warnings.append(
-                    "Noch keine Punkte; in der vorläufigen Rangfolge nicht enthalten."
-                )
+                row.warnings.append("Noch keine Punkte; nicht in der Rangfolge.")
     else:
-        warnings.append(
-            "Noch keine gemeinsame bewertete Grundlage für eine Rangfolge; "
-            "vorhandene Einzelpunkte und Teilsummen bleiben verfügbar."
-        )
+        warnings.append("Noch keine gemeinsame Bewertungsgrundlage für eine Rangfolge.")
     for row in rows:
         row.provisional = not row.ready or not complete
     return DecisionSummary(
@@ -337,4 +398,6 @@ def calculate_decision(
         provisional=not complete,
         comparison_coverage=comparison_coverage,
         comparison_criterion_ids=shared_ids,
+        criteria_without_best=without_best,
+        scores_outdated=list(scores_outdated),
     )

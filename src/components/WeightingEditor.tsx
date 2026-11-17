@@ -18,8 +18,8 @@ export function WeightingEditor({ criteria, defaults, value, onChange, disabled 
   const update = (next: WeightScenario) => { setError(""); onChange({ ...next, mode: "direct" }); };
   const hasRules = defaults.rules.supplier_min > 0 || Object.keys(defaults.rules.fixed_main).length > 0;
   return <section className="weighting-editor">
-    <h3>Gewichtung für diesen Vergleich</h3>
-    <p className="field-hint">Ohne Anpassung gelten die angezeigten Vorgabewerte. Änderungen gelten für diesen Vergleich.</p>
+    <h3>Projektgewichtung</h3>
+    <p className="field-hint">Voreingestellt sind die Vorlagengewichte.</p>
     <dl className="weighting-summary">
       {Object.entries(groupNames).map(([id, label]) => <div key={id}><dt>{label}</dt><dd>{scenario.main[id] == null ? "Offen" : percent(scenario.main[id]!)}</dd></div>)}
     </dl>
@@ -45,7 +45,7 @@ export function WeightingEditor({ criteria, defaults, value, onChange, disabled 
       {hasRules && <label className="check-field"><input type="checkbox"
         checked={scenario.rules.supplier_min > 0 || Object.keys(scenario.rules.fixed_main).length > 0}
         onChange={e => update({ ...scenario, rules: e.target.checked ? structuredClone(defaults.rules) : { supplier_min: 0, fixed_main: {} } })} />
-        Vorlagenregeln für Mindestanteile und feste Hauptgewichte verwenden
+        Mindestanteile und feste Hauptgewichte der Vorlage anwenden
       </label>}
       <div className="action-group">
         <button type="button" className="text-button" onClick={() => {

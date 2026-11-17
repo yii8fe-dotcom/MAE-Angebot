@@ -1,6 +1,6 @@
 import { ChevronRight, Search } from "lucide-react";
-import { labels, type Detail, type Project, type Requirement } from "../types";
-import { StatusBadge } from "./StatusBadge";
+import type { Detail, Project, Requirement } from "../types";
+import { StatusBadge, statusLabel } from "./StatusBadge";
 
 export function MatrixTable({
   project,
@@ -18,23 +18,22 @@ export function MatrixTable({
   );
   return (
     <div className="matrix-scroll">
-      <table className="matrix">
+      <table className="matrix" aria-label="Anforderungen nach Lieferant" style={{ minWidth: `${17 + 10 * project.suppliers.length}rem` }}>
+        <colgroup>
+          <col className="requirement-column" />
+          {project.suppliers.map(s => <col key={s.id} />)}
+        </colgroup>
         <thead>
           <tr>
-            <th>
+            <th scope="col">
               Anforderung <span>{project.requirements.length}</span>
             </th>
-            {project.suppliers.map((s, i) => (
-              <th key={s.id}>
-                <div className={"supplier-logo supplier-" + i}>{s.name[0]}</div>
-                <div>
-                  {s.name}
-                  <small>
-                    {project.results.length
-                      ? `${project.results.filter((r) => r.supplier_id === s.id && r.status === "fulfilled").length} von ${project.requirements.length} erfüllt`
-                      : `Lieferant ${String.fromCharCode(65 + i)}`}
-                  </small>
-                </div>
+            {project.suppliers.map(s => (
+              <th key={s.id} scope="col">
+                {s.name}
+                {project.results.length > 0 && <small>
+                  {project.results.filter(r => r.supplier_id === s.id && r.status === "fulfilled").length} von {project.requirements.length} erfüllt
+                </small>}
               </th>
             ))}
           </tr>
@@ -47,16 +46,13 @@ export function MatrixTable({
                 project.run.current_requirement === req.id ? "active-row" : ""
               }
             >
-              <td>
+              <th scope="row" title={req.text}>
+                <strong>{req.title}</strong>
                 <small className="requirement-id">
                   {req.id} <span>{req.category}</span>
                   <b>{req.priority}</b>
                 </small>
-                <strong>{req.title}</strong>
-                <small className="requirement-text" title={req.text}>
-                  {req.text}
-                </small>
-              </td>
+              </th>
               {project.suppliers.map((supplier) => {
                 const result = results.get(`${req.id}|${supplier.id}`);
                 const active =
@@ -67,7 +63,7 @@ export function MatrixTable({
                   <td key={supplier.id}>
                     <button
                       className="assessment-cell"
-                      aria-label={`${req.id}, ${supplier.name}: ${result ? labels[result.status] : "Ausstehend"} – Details öffnen`}
+                      aria-label={`${req.id}, ${supplier.name}: ${statusLabel(result?.status, active)} – Details öffnen`}
                       onClick={() => onDetail({ requirement: req, supplier })}
                     >
                       <StatusBadge status={result?.status} running={active} />
@@ -76,9 +72,9 @@ export function MatrixTable({
                           {result.evidence.length
                             ? `${result.evidence.length} ${result.evidence.length === 1 ? "Beleg" : "Belege"}`
                             : "Ohne Beleg"}
-                          <ChevronRight size={12} />
                         </span>
                       )}
+                      <ChevronRight size={14} className="cell-arrow" aria-hidden="true" />
                     </button>
                   </td>
                 );
@@ -92,14 +88,10 @@ export function MatrixTable({
                   <Search size={23} />
                   <strong>
                     {!project.requirements.length && project.matrix
-                      ? "Der Prüfkatalog entsteht bei der Analyse"
+                      ? "Prüfkatalog ausstehend"
                       : "Keine passenden Anforderungen"}
                   </strong>
-                  <span>
-                    {!project.requirements.length && project.matrix
-                      ? "Das Lastenheft wird zuerst erfasst und den aktiven Maschinenkriterien zugeordnet. Danach erscheinen die einzelnen Angebotsprüfungen hier."
-                      : "Ändere den Suchbegriff oder den Filter."}
-                  </span>
+                  {!project.requirements.length && project.matrix && <span>Die Analyse ermittelt Anforderungen aus dem Lastenheft.</span>}
                   {!!project.requirements.length && (
                     <button className="text-button" onClick={onReset}>
                       Filter zurücksetzen

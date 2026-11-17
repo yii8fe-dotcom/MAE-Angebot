@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..documents import read_document
 from ..models import Supplier
@@ -185,3 +186,37 @@ def _accept_document(
         if kind == "reference"
         else "Lieferantenunterlage ergänzt",
     )
+
+
+class SupplierNotesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    internal_notes: str = Field(default="", max_length=8000)
+
+
+@router.put("/api/projects/{project_id}/suppliers/{supplier_id}/notes")
+def update_supplier_notes(
+    project_id: str, supplier_id: str, body: SupplierNotesRequest, request: Request
+):
+    """Optional buyer-internal knowledge; only the relative scoring depends on it."""
+    store = request.app.state.store
+    previous = store.get(project_id)
+    editable(previous)
+    if previous.revision != body.revision:
+        raise ValueError(
+            "Der Vergleich wurde zwischenzeitlich geändert. Bitte den Vergleich neu laden."
+        )
+    updated = previous.model_copy(deep=True)
+    supplier = next((s for s in updated.suppliers if s.id == supplier_id), None)
+    if supplier is None:
+        raise ValueError("Unbekannter Lieferant.")
+    notes = body.internal_notes.strip()
+    if notes == supplier.internal_notes:
+        return previous
+    supplier.internal_notes = notes
+    if updated.matrix and any(s.points is not None for s in updated.matrix.scores):
+        # Existing points do not reflect the new notes until scoring runs again.
+        reason = f"Interne Lieferanteninformationen zu {supplier.name} geändert"
+        if reason not in updated.analysis.scores_outdated:
+            updated.analysis.scores_outdated.append(reason)
+    return record_change(store, previous, updated, "Interne Lieferanteninformation geändert")

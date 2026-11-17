@@ -24,9 +24,18 @@ from .validation_feedback import invalid_field
 class PointProposal(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     supplier_id: str
-    points: float | None = Field(default=None, ge=0, le=10)
+    # Whole points as in the customer's evaluation template (06_Evaluation).
+    points: int | None = Field(default=None, ge=0, le=10)
     rationale: RequiredText
     warnings: list[RequiredText] = Field(default_factory=list)
+
+
+MAX_SCORE_WARNINGS = 2
+
+
+def fixed_by_user(score) -> bool:
+    """A confirmed or manually corrected value is kept when points are assigned again."""
+    return (score.confirmed or score.manual) and score.points is not None
 
 
 class PointResponse(BaseModel):
@@ -44,14 +53,14 @@ def _pause(project, store):
 
 
 def _review_required(project, store, criterion, reason):
-    label = f"Kriterium {criterion.position} ({criterion.title}): Punktvorschlag benötigt fachliche Prüfung."
+    label = f"Kriterium {criterion.position} ({criterion.title}): Punkte konnten nicht automatisch ermittelt werden."
     message = f"{label} {reason}"
     if message not in project.analysis.review_required:
         project.analysis.review_required.append(message)
     known = {(s.supplier_id, s.criterion_id): s for s in project.matrix.scores}
     for supplier in project.suppliers:
         key = (supplier.id, criterion.id)
-        if key not in known or not known[key].confirmed:
+        if key not in known or not fixed_by_user(known[key]):
             known[key] = ScoreReview(
                 supplier_id=supplier.id,
                 criterion_id=criterion.id,
@@ -199,10 +208,26 @@ def _payload(project, criterion):
                     "condition_results": [c.model_dump() for c in result.condition_results],
                 }
             )
+        fixed = next(
+            (
+                s
+                for s in (project.matrix.scores if project.matrix else [])
+                if s.supplier_id == supplier.id
+                and s.criterion_id == criterion.id
+                and fixed_by_user(s)
+            ),
+            None,
+        )
         suppliers.append(
             {
                 "supplier_id": supplier.id,
                 "name": supplier.name,
+                **(
+                    {"internal_information": supplier.internal_notes.strip()}
+                    if supplier.internal_notes.strip()
+                    else {}
+                ),
+                **({"fixed_points": fixed.points} if fixed else {}),
                 "documents": offer_projection(offered_documents),
                 "unavailable_document_ids": sorted(offer_ids - available_ids),
                 "evidence_available": any(
@@ -277,6 +302,11 @@ def _validate_proposals(response, payload):
             rule="exact_partition",
             model_reason="Return exactly one score entry for every supplied supplier ID.",
         )
+    fixed = {
+        s["supplier_id"]: s["fixed_points"]
+        for s in payload["suppliers"]
+        if s.get("fixed_points") is not None
+    }
     for index, score in enumerate(response.scores):
         if not expected[score.supplier_id] and score.points is not None:
             raise invalid_field(
@@ -287,7 +317,21 @@ def _validate_proposals(response, payload):
                 rule="original_offer_required",
                 model_reason="There is no original offer evidence for this supplier. Return points=null, explain the gap, and continue the other suppliers.",
             )
-    numeric = [s.points for s in response.scores if s.points is not None]
+        if expected[score.supplier_id] and score.points is None:
+            raise invalid_field(
+                "Jeder Lieferant mit lesbarem Angebot erhält eine Punktzahl.",
+                "scores",
+                index,
+                "points",
+                rule="score_every_offer",
+                model_reason="This supplier has a readable original offer. Return whole points 0-10: equivalent or undifferentiated solutions receive equal points, an undescribed property earns no advantage. Do not return null.",
+            )
+    # The row as it will be stored: user-fixed values replace the model's values.
+    numeric = [
+        fixed.get(s.supplier_id, s.points)
+        for s in response.scores
+        if fixed.get(s.supplier_id, s.points) is not None
+    ]
     if numeric and not math.isclose(max(numeric), 10, abs_tol=1e-8):
         raise invalid_field(
             "Die beste vergleichbare Lösung muss auf der relativen Skala 10 erhalten.",
@@ -323,10 +367,12 @@ async def _propose_scores(project, client, store, runner) -> bool:
 
     async def score_criterion(criterion):
         runner.check_pause()
-        confirmed = {
-            s.supplier_id for s in matrix.scores if s.criterion_id == criterion.id and s.confirmed
+        fixed = {
+            s.supplier_id
+            for s in matrix.scores
+            if s.criterion_id == criterion.id and fixed_by_user(s)
         }
-        if project.suppliers and confirmed == {s.id for s in project.suppliers}:
+        if project.suppliers and fixed == {s.id for s in project.suppliers}:
             resolve_issue(project, "scoring", "dependency:" + criterion.id)
             return
         project.run.stage = "reviewing"
@@ -361,51 +407,45 @@ async def _propose_scores(project, client, store, runner) -> bool:
         known = {(s.supplier_id, s.criterion_id): s for s in matrix.scores}
         for proposal in response.scores:
             key = (proposal.supplier_id, criterion.id)
-            if key in known and known[key].confirmed:
+            if key in known and fixed_by_user(known[key]):
                 continue
+            # Only the model's own material notes reach the matrix. Routine data
+            # gaps informed the assessment; repeating them per cell floods the output.
+            # An open cell keeps the concrete reason why it could not be scored.
+            gaps = (
+                next(
+                    s["data_gaps"]
+                    for s in payload["suppliers"]
+                    if s["supplier_id"] == proposal.supplier_id
+                )
+                if proposal.points is None
+                else []
+            )
             known[key] = ScoreReview(
                 supplier_id=proposal.supplier_id,
                 criterion_id=criterion.id,
                 points=proposal.points,
                 rationale=proposal.rationale,
                 confirmed=False,
-                warnings=list(
-                    dict.fromkeys(
-                        [
-                            *next(
-                                supplier["data_gaps"]
-                                for supplier in payload["suppliers"]
-                                if supplier["supplier_id"] == proposal.supplier_id
-                            ),
-                            *[
-                                notice["reason"]
-                                for notice in payload["processing_notices"]
-                                if not notice["supplier_id"]
-                                or notice["supplier_id"] == proposal.supplier_id
-                            ],
-                            *proposal.warnings,
-                        ]
-                    )
-                ),
+                warnings=list(dict.fromkeys(w.strip() for w in [*proposal.warnings, *gaps]))[
+                    :MAX_SCORE_WARNINGS
+                ],
             )
         matrix.scores = list(known.values())
         current_scores = [score for score in matrix.scores if score.criterion_id == criterion.id]
         numeric = [score.points for score in current_scores if score.points is not None]
         if numeric and not math.isclose(max(numeric), 10, abs_tol=1e-8):
-            warning = (
-                "Beibehaltene manuell bestätigte Punkte weichen von der neuen KI-Skala ab; "
-                "die relative Bestwertung von 10 ist gemeinsam fachlich zu prüfen."
-            )
+            warning = "Keine 10 in diesem Kriterium: die beste Lösung muss 10 Punkte erhalten."
             for score in current_scores:
                 if warning not in score.warnings:
                     score.warnings.append(warning)
-        prefix = f"Kriterium {criterion.position} ({criterion.title}): Punktvorschlag benötigt fachliche Prüfung."
+        prefix = f"Kriterium {criterion.position} ({criterion.title}): Punkte konnten nicht automatisch ermittelt werden."
         project.analysis.review_required = [
             m for m in project.analysis.review_required if not m.startswith(prefix)
         ]
         if any(s.points is None for s in response.scores):
             project.analysis.review_required.append(
-                prefix + " Einzelne Lieferanten sind noch nicht bewertbar."
+                prefix + " Für einzelne Lieferanten liegt kein lesbares Angebot vor."
             )
         runner.save()
 
@@ -462,7 +502,7 @@ async def propose_scores(project, client, store) -> bool:
         matrix.history.append({"revision": matrix.revision, "reason": reason})
         for score in matrix.scores:
             if score.criterion_id in changed:
-                score.confirmed = False
+                score.confirmed = score.manual = False
         project.revision += 1
         project.history.append(
             {"revision": project.revision, "reason": reason, "created_at": now()}
@@ -490,7 +530,7 @@ async def propose_scores(project, client, store) -> bool:
         SCORING_PAYLOAD_VERSION,
     ]
     try:
-        return await run_stage(
+        completed = await run_stage(
             project,
             runner,
             "scoring",
@@ -498,6 +538,11 @@ async def propose_scores(project, client, store) -> bool:
             lambda: _propose_scores(project, client, store, runner),
             lambda: [s.model_dump() for s in matrix.scores],
         )
+        if completed and project.analysis.scores_outdated:
+            # The points now reflect the current notes and documents.
+            project.analysis.scores_outdated = []
+            runner.save()
+        return completed
     except PauseRequested:
         runner.assert_current()
         project.run.status = "paused"

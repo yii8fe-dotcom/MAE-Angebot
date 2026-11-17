@@ -72,6 +72,8 @@ class ScoreReview(MatrixModel):
     points: float | None = Field(default=None, ge=0, le=10)
     rationale: str = ""
     confirmed: bool = False
+    # Set by a person's correction: the value is kept when points are assigned again.
+    manual: bool = False
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -144,7 +146,9 @@ class CriterionContribution(MatrixModel):
 class SupplierDecision(MatrixModel):
     supplier_id: str
     name: str
-    eligibility: Literal["eligible", "excluded", "unclear"]
+    # flagged: the analysis found a Muss violation in the offer; the supplier stays
+    # ranked and visibly marked. excluded: a violation confirmed by a person.
+    eligibility: Literal["eligible", "flagged", "excluded", "unclear"]
     score: float | None = None
     scoring_coverage: float = Field(default=0, ge=0, le=1)
     ranking_score: float | None = None
@@ -165,3 +169,7 @@ class DecisionSummary(MatrixModel):
     provisional: bool = True
     comparison_coverage: float = Field(default=0, ge=0, le=1)
     comparison_criterion_ids: list[str] = Field(default_factory=list)
+    # Active criteria with points where no supplier has the required best value 10.
+    criteria_without_best: list[str] = Field(default_factory=list)
+    # Inputs changed since the last point assignment; a new analysis run updates them.
+    scores_outdated: list[str] = Field(default_factory=list)

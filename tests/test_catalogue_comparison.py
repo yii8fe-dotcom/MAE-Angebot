@@ -451,9 +451,10 @@ def test_partly_read_supplier_continues_with_visible_source_warning(tmp_path):
     assert {r.supplier_id for r in project.results} == {"supplier-0", "supplier-1"}
     assert len(open_issues(project)) == 1 and not project.analysis.offers_complete
     assert open_issues(project)[0].status == "warning"
-    assert all(
-        "unvollständig" in r.clarification for r in project.results if r.supplier_id == "supplier-0"
-    )
+    # The package note is recorded once for the supplier, not repeated in each result.
+    assert "unvollständig" in open_issues(project)[0].reason
+    assert open_issues(project)[0].supplier_id == "supplier-0"
+    assert not any("unvollständig" in r.clarification for r in project.results)
     incomplete = next(
         call["source_data"]["offer_documents"][0]
         for _, call in client.calls

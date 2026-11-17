@@ -2,7 +2,27 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import test, { assert } from "./browserTestHarness.test";
 import { RunProgress } from "./components/RunProgress";
+import { MatrixView } from "./views/MatrixView";
+import type { ComparisonController } from "./hooks/useComparison";
 import type { Project } from "./types";
+
+test("only failed or blocked processing issues offer a retry in the comparison", () => {
+  const issue = { id: "i", phase: "mapping", unit_key: "c", reason: "Zuordnung offen", attempts: 1, status: "warning" as const };
+  const project = { id: crypto.randomUUID(), documents: [], suppliers: [], requirements: [], results: [],
+    run: { status: "completed_with_warnings" }, analysis: { processing_issues: { i: issue } } } as unknown as Project;
+  const rootElement = document.createElement("div");
+  const root = createRoot(rootElement);
+  const state = { mode: "copilot", connection: { connected: true } } as ComparisonController;
+  try {
+    for (const status of ["warning", "blocked", "failed", "resolved"] as const) {
+      project.analysis!.processing_issues!.i.status = status;
+      flushSync(() => root.render(<MatrixView state={state} project={project} onDetail={() => {}} />));
+      const retry = [...rootElement.querySelectorAll("button")].some(b => b.textContent?.trim() === "Offene Punkte erneut prüfen");
+      assert.equal(retry, status === "blocked" || status === "failed");
+      if (status === "warning") assert.ok(rootElement.querySelector("details")?.textContent?.includes("1 Hinweis"));
+    }
+  } finally { flushSync(() => root.unmount()); }
+});
 
 test("progress distinguishes provider maximum, unresolved limit and explicit legacy budget", () => {
   const project = {
@@ -37,26 +57,73 @@ test("progress distinguishes provider maximum, unresolved limit and explicit leg
 });
 
 
-test("completed warnings show processing gaps without pretending supplier failure", () => {
-  const project = {id: "partial-ui", documents: [], suppliers: [], requirements: [], results: [],
-    run: {status: "completed_with_warnings", mode: "copilot", stage: "reviewing"},
-    analysis: {processing_issues: {bad: {id: "bad", phase: "scoring", unit_key: "c1", status: "failed",
-      reason: "Punkte außerhalb der Skala", attempts: 2, criterion_id: "c1"},
-      blocked: {id: "blocked", phase: "comparison", unit_key: "r1:a", status: "blocked",
-        reason: "Referenz fehlt", attempts: 0},
-      warning: {id: "warning", phase: "scoring", unit_key: "c2", status: "warning",
-        reason: "Servicefrist unklar", attempts: 1}}}} as unknown as Project;
+test("processing issues group by status and reason, count occurrences and disclose all targets", () => {
+  const warnings = Object.fromEntries(["r1", "r2", "r3", "r4"].map(id => [id, {
+    requirement_id: id, supplier_id: "a", status: "warning", reason: "Referenz fehlt", attempts: 0,
+  }]));
+  const project = {id: "partial-ui", documents: [{ id: "doc", name: "Angebot.pdf" }],
+    suppliers: [{id: "a", name: "Firma A"}], requirements: [], results: [],
+    run: {status: "completed_with_warnings", stage: "reviewing"},
+    analysis: {processing_issues: {...warnings,
+      resolved: {status: "resolved", reason: "Erledigt"},
+      blocked: {document_id: "doc", status: "blocked", reason: "Referenz fehlt"},
+      failed: {criterion_id: "c1", status: "failed", reason: "Punkte außerhalb der Skala", attempts: 2},
+    }}} as unknown as Project;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = () => flushSync(() => root.render(<RunProgress project={project} />));
+  try {
+    render();
+    const issues = container.querySelector("details")!;
+    assert.ok(issues.open);
+    assert.equal(issues.querySelector("summary")?.textContent, "1 Fehler · 1 Blockierung · 4 Hinweise");
+    const groups = issues.querySelectorAll("li");
+    assert.equal(groups.length, 3);
+    assert.ok(groups[0].textContent?.includes("Punkte außerhalb der Skala · c1 (2 Modellversuche)"));
+    assert.ok(groups[1].textContent?.includes("Referenz fehlt · Angebot.pdf"));
+    assert.equal(groups[2].querySelector("strong")?.textContent, "4 Hinweise · Referenz fehlt");
+    const targets = groups[2].querySelector("details")!;
+    assert.ok(!targets.open);
+    targets.querySelector("summary")!.click();
+    assert.ok(targets.open);
+    for (const id of Object.keys(warnings)) assert.ok(targets.innerText.includes(id + " · Firma A"));
+    delete project.analysis!.processing_issues!.failed;
+    render();
+    assert.ok(issues.open);
+    delete project.analysis!.processing_issues!.blocked;
+    render();
+    assert.ok(!issues.open);
+    assert.equal(issues.querySelector("summary")?.textContent, "4 Hinweise");
+    issues.querySelector("summary")!.click();
+    assert.ok(issues.open);
+  } finally { flushSync(() => root.unmount()); container.remove(); }
+});
+
+test("coverage shows five distinct warnings and only nonzero open points", () => {
+  const project = { documents: [], suppliers: [], requirements: [], results: [],
+    run: {status: "completed_with_warnings"}, analysis: {
+      warnings: ["A", "B", "A", "C", "D", "E", "F", "G", "G"], review_required: [],
+    }} as unknown as Project;
   const container = document.createElement("div");
   const root = createRoot(container);
+  const render = () => flushSync(() => root.render(<RunProgress project={project} />));
   try {
-    flushSync(() => root.render(<RunProgress project={project} />));
-    const text = container.textContent ?? "";
-    assert.ok(text.includes("Fertig mit offenen Punkten"));
-    assert.ok(text.includes("1 Verarbeitungspunkte fehlgeschlagen") && text.includes("1 warten auf Vorarbeiten"));
-    assert.ok(text.includes("1 fachliche Hinweise") && text.includes("stoppen weitere Bewertungen nicht"));
-    assert.ok(text.includes("Servicefrist unklar"));
-    assert.ok(text.includes("keine nachgewiesenen Lieferantenabweichungen"));
-    assert.ok(!text.includes("In Bearbeitung"));
+    render();
+    const coverage = container.querySelector("details")!;
+    coverage.querySelector("summary")!.click();
+    assert.equal(coverage.querySelectorAll("li").length, 5);
+    assert.equal(coverage.querySelector("ul")?.textContent, "ABCDE");
+    assert.ok(!coverage.textContent?.includes("offene Punkte"));
+    const more = coverage.querySelector("button")!;
+    assert.equal(more.textContent, "2 weitere anzeigen");
+    flushSync(() => more.click());
+    assert.equal(coverage.querySelector("ul")?.textContent, "ABCDEFG");
+    flushSync(() => more.click());
+    assert.equal(coverage.querySelectorAll("li").length, 5);
+    project.analysis!.review_required = ["r1", "r2"];
+    render();
+    assert.ok(coverage.textContent?.includes("2 offene Punkte"));
   } finally { flushSync(() => root.unmount()); }
 });
 

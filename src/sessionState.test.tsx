@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import test, { assert } from "./browserTestHarness.test";
 import { useComparison, type ComparisonController } from "./hooks/useComparison";
 import { DesktopControls } from "./components/DesktopControls";
-import { useSessionFiles } from "./hooks/useSessionFiles";
+import { resetDraftDatabase, useSessionFiles } from "./hooks/useSessionFiles";
 import { useSessionState, readSession, writeSession, persistenceFailed, fileWritesPending } from "./sessionState";
 import { loadWorkspaceProject, restoreWorkspace, type WorkspaceSession } from "./workspaceSession";
 import type { Project } from "./types";
@@ -58,7 +58,8 @@ test("reload restores the selected older project, view and unsaved model choices
     assert.equal(current!.mappingOptions.reasoning_effort, "low");
     assert.equal(current!.textConcurrency, 2);
     assert.equal(current!.connection.connected, false);
-    assert.ok(!requests.some(path => path.includes("latest") || path.includes("/start")));
+    assert.ok(!requests.some(path => path.includes("latest") || path.endsWith("/start")));
+    assert.ok(requests.includes("/api/copilot/start-defaults"));
     flushSync(() => current!.setView("documents"));
     assert.equal(restoreWorkspace()?.view, "documents");
   } finally { unmount(); window.fetch = original; }
@@ -174,7 +175,7 @@ test("Beenden waits for native confirmation and leaves the page open when cancel
   window.fetch = async input => String(input).includes("/status")
     ? Response.json({ desktop: true }) : new Promise(resolve => { finish = resolve; });
   const unmount = mount(<DesktopControls />);
-  const exit = () => Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Beenden")!;
+  const exit = () => Array.from(document.querySelectorAll("button")).find(button => button.textContent?.trim() === "Beenden")!;
   try {
     await until(() => !!exit());
     flushSync(() => exit().click());
@@ -194,6 +195,14 @@ test("files selected before the rename remain readable and can be cleared", asyn
   const session = readSession("file-session", "") || crypto.randomUUID();
   writeSession("file-session", session);
   const file = new File(["Bestehendes Angebot äöü"], "Vorhandenes Angebot.txt", { type: "text/plain", lastModified: 5678 });
+  // Simulate an installation from before the rename, independent of earlier tests.
+  await resetDraftDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase("mae-upload-drafts");
+    request.onsuccess = () => resolve();
+    request.onblocked = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
   await new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("mea-upload-drafts", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("files");
@@ -206,7 +215,7 @@ test("files selected before the rename remain readable and can be cleared", asyn
       transaction.onabort = () => { db.close(); reject(transaction.error); };
     };
   });
-  let value: ReturnType<typeof useSessionFiles>;
+  let value!: ReturnType<typeof useSessionFiles>;
   function Files() { value = useSessionFiles("rename:existing-upload"); return <span>{value[0].length}</span>; }
   let unmount = mount(<Files />);
   try {
@@ -224,7 +233,7 @@ test("files selected before the rename remain readable and can be cleared", asyn
 });
 
 test("selected upload files survive remount with their exact bytes and names", async () => {
-  let value: ReturnType<typeof useSessionFiles>;
+  let value!: ReturnType<typeof useSessionFiles>;
   function Files() { value = useSessionFiles("test-upload"); return <span>{value[0].length}</span>; }
   let unmount = mount(<Files />);
   try {
@@ -250,7 +259,7 @@ test("selected upload files survive remount with their exact bytes and names", a
 test("a real page reload restores an unsaved input and selected file with exact bytes", async () => {
   let text = "";
   let change: (value: string) => void = () => {};
-  let files: ReturnType<typeof useSessionFiles>;
+  let files!: ReturnType<typeof useSessionFiles>;
   function Draft() {
     [text, change] = useSessionState("actual-reload:draft", "");
     files = useSessionFiles("actual-reload:file");

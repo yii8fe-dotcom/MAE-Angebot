@@ -40,6 +40,7 @@ export type Requirement = {
 export type Supplier = {
   id: string;
   name: string;
+  internal_notes?: string;
   document_id: string;
   document_ids?: string[];
 };
@@ -69,6 +70,7 @@ export type Project = {
   results: Result[];
   matrix?: MatrixConfiguration | null;
   analysis?: {
+    scores_outdated?: string[];
     processing_issues?: Record<string, { id: string; phase: string; unit_key: string;
       status: "failed" | "blocked" | "warning" | "resolved"; reason: string; attempts: number;
       document_id?: string | null; requirement_id?: string | null; supplier_id?: string | null;

@@ -40,8 +40,7 @@ export function DecisionHistory({ project }: { project: Project }) {
       <h2>Gespeicherte Projektversionen</h2>
       <p className="field-hint">
         Aktuell: Projektversion {project.revision ?? 1}, Matrixversion{" "}
-        {project.matrix?.revision ?? 1}. Frühere Quellen, Bewertungen und
-        Konfigurationen bleiben nachvollziehbar.
+        {project.matrix?.revision ?? 1}.
       </p>
       {error && (
         <p className="run-error" role="alert">
@@ -54,7 +53,7 @@ export function DecisionHistory({ project }: { project: Project }) {
             <thead>
               <tr>
                 <th>Version</th>
-                <th>Archiviert anlässlich</th>
+                <th>Anlass</th>
                 <th>Zeitpunkt</th>
                 <th>Gespeicherter Stand</th>
               </tr>
@@ -90,8 +89,7 @@ export function DecisionHistory({ project }: { project: Project }) {
         </div>
       ) : (
         <p>
-          Die erste Konfiguration ist gespeichert. Weitere Änderungen erscheinen
-          hier.
+          Noch keine archivierten Änderungen.
         </p>
       )}
       {snapshot && (
@@ -126,8 +124,7 @@ export function DecisionHistory({ project }: { project: Project }) {
             </div>
           )}
           <p className="field-hint">
-            Dieser historische Stand ist schreibgeschützt. Der aktuelle
-            Vergleich wird dadurch nicht verändert.
+            Schreibgeschützte Projektversion.
           </p>
         </div>
       )}

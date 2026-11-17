@@ -110,6 +110,42 @@ test("matrix stamp ignores the template and detects saved changes", () => {
   assert.ok(matrixStamp(matrix) !== matrixStamp({ ...matrix, scores: [{ points: 6 }] }));
   assert.ok(matrixStamp(matrix).length < 64);
 });
+test("new and changed points must be integers from 0 to 10, even when another supplier has 10", () => {
+  const best = { criterion_id: "c", supplier_id: "a", points: 10 };
+  const other = { ...best, supplier_id: "b", points: 7.5 };
+  const matrix = { criteria: [{ id: "c", position: "1.1", title: "Taktzeit", active: true }],
+    scores: [best, other], max_malus: 0 };
+  for (const points of [-1, 2.2, 11]) {
+    const draft = { ...matrix, scores: [best, { ...other, points }] };
+    for (const saved of [undefined, matrix, { ...matrix, scores: [best] }]) {
+      assert.ok(configurationProblems(draft, saved).some(p => p.includes("ganze Zahlen zwischen 0 und 10")));
+    }
+  }
+  for (const points of [0, 1, 10, null]) {
+    assert.equal(configurationProblems({ ...matrix, scores: [best, { ...other, points }] }, matrix).length, 0);
+  }
+});
+test("the best-score rule follows changed values across suppliers and ignores unrelated legacy rows", () => {
+  const criterion = { id: "c", position: "1.1", title: "Taktzeit", active: true };
+  const first = { criterion_id: "c", supplier_id: "a", points: 10 };
+  const second = { criterion_id: "c", supplier_id: "b", points: 0 };
+  const legacy = { ...second, criterion_id: "legacy", points: 6.5 };
+  const saved = { criteria: [criterion, { ...criterion, id: "legacy", title: "Altstand" }],
+    scores: [first, second, legacy], max_malus: 0 };
+  const changed = scores => configurationProblems({ ...saved, scores }, saved).join(" ");
+  const message = "Kriterium 1.1 (Taktzeit): Mindestens ein Lieferant muss 10 Punkte erhalten.";
+  assert.equal(changed([legacy, second, { ...first, points: 9 }]), message);
+  assert.equal(changed([legacy, second, { ...first, points: null }]), message);
+  assert.equal(changed([legacy, second]), message);
+  assert.equal(changed([legacy]), "");
+  assert.equal(changed([first, { ...second, points: 8 }, { ...legacy, confirmed: true }]), "");
+  assert.equal(changed([first, second, { ...legacy, points: 7 }]),
+    "Kriterium 1.1 (Altstand): Mindestens ein Lieferant muss 10 Punkte erhalten.");
+  const onlyZero = { ...saved, criteria: [criterion], scores: [second] };
+  assert.equal(configurationProblems(onlyZero).join(" "), message);
+  assert.equal(configurationProblems(onlyZero, { ...onlyZero, scores: [] }).join(" "), message);
+  assert.equal(configurationProblems({ ...onlyZero, criteria: [{ ...criterion, active: false }] }).length, 0);
+});
 test("validation lists from the server become readable German field messages", () => {
   const message = errorMessage([
     { loc: ["body", "scores", 2, "points"], type: "less_than_equal", ctx: { le: 10 }, msg: "Input should be less than or equal to 10" },

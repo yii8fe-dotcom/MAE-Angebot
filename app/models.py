@@ -101,6 +101,9 @@ class Supplier(BaseModel):
     name: str
     document_id: str
     document_ids: list[str] = Field(default_factory=list)
+    # Optional buyer-internal knowledge (e.g. delivery reliability, LEB/LPB results,
+    # communication experience). Scoring uses it as evidence; it is never required.
+    internal_notes: str = Field(default="", max_length=8000)
 
 
 class Evidence(BaseModel):
@@ -216,6 +219,7 @@ class StartRequest(BaseModel):
     mode: Literal["demo", "copilot"]
     model: str = Field(default="", max_length=120)
     consent: bool = False
+    consent_scope: Literal["once", "remember", "profile"] = "once"
     reader_model: str | None = Field(default=None, max_length=120)
     reasoning_effort: str | None = Field(default=None, max_length=40)
     context_tier: Literal["default", "long_context"] = "default"

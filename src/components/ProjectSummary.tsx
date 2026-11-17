@@ -1,77 +1,37 @@
-import { ArrowRight, Check, FileText, Files, LayoutGrid } from "lucide-react";
+import { ArrowRight, FileText, Files, ListChecks } from "lucide-react";
 import { runLabels, type Project } from "../types";
-export function ProjectSummary({
-  project,
-  onDocuments,
-}: {
+
+export function ProjectSummary({ project, onDocuments, onDemo, demoDisabled, demoMode }: {
   project: Project;
   onDocuments: () => void;
+  onDemo: () => void;
+  demoDisabled: boolean;
+  demoMode: boolean;
 }) {
-  const references = project.documents.filter(
-    (d) => d.kind === "reference" && d.active !== false,
-  );
-  const referencesRead = references.filter((d) => d.read_complete).length;
+  const references = project.documents.filter(d => d.kind === "reference" && d.active !== false);
+  const referencesRead = references.filter(d => d.read_complete).length;
   return (
-    <section className="project-panel">
+    <section className="project-panel" aria-label="Projektübersicht">
       <div className="project-header">
-        <div className="project-icon">
-          <LayoutGrid size={23} />
-        </div>
-        <div>
-          <h2>{project.name}</h2>
-          <p>
-            Technische Beschaffung <span>·</span>{" "}
-            {project.is_demo ? "Beispielprojekt" : "Eigene Dokumente"}
-          </p>
-        </div>
-        <span
-          className={
-            "ready-pill " + (project.run.status === "running" ? "running" : "")
-          }
-        >
-          {runLabels[project.run.status]}
-        </span>
+        <h2>{project.name}</h2>
+        {project.is_demo && <span className="project-mode">
+          {demoMode ? "Beispielprojekt · Vorbereitete Bewertungen" : "Beispielprojekt"}
+        </span>}
+        <span className={`ready-pill ${project.run.status}`}>{runLabels[project.run.status]}</span>
       </div>
       <div className="document-strip">
-        <div>
-          <span className="doc-type excel">X</span>
-          <span>
-            {project.matrix ? "Maschinenkriterien" : "Anforderungskatalog"}
-            <small>
-              {project.matrix
-                ? `${project.matrix.criteria.filter((c) => c.active).length} aktiv · ${project.requirements.length ? `${project.requirements.length} Anforderungen` : "Zuordnung ausstehend"}`
-                : `${project.requirements.length} Anforderungen`}
-            </small>
-          </span>
-          <Check size={16} />
+        <span><ListChecks size={16} />
+          {project.matrix && `${project.matrix.criteria.filter(c => c.active).length} aktive Kriterien · `}
+          {project.matrix && !project.requirements.length ? "Zuordnung ausstehend" : `${project.requirements.length} Anforderungen`}
+        </span>
+        <span><FileText size={16} />
+          {references.length ? `Referenz ${referencesRead}/${references.length} erfasst` : "Keine Referenz"}
+        </span>
+        <span><Files size={16} />{project.suppliers.length} Lieferanten</span>
+        <div className="project-actions">
+          {project.is_demo && <button className="text-button" onClick={onDemo} disabled={demoDisabled}>Neues Beispiel anlegen</button>}
+          <button className="text-button" onClick={onDocuments}>Dokumente öffnen <ArrowRight size={14} /></button>
         </div>
-        <div>
-          <span className="doc-type">
-            <FileText size={17} />
-          </span>
-          <span>
-            Referenzlastenheft
-            <small>
-              {references.length > 0 && referencesRead === references.length
-                ? "Inhalt erfasst"
-                : `${referencesRead} von ${references.length} Dateien erfasst`}
-            </small>
-          </span>
-          <Check size={16} />
-        </div>
-        <div>
-          <span className="doc-type">
-            <Files size={18} />
-          </span>
-          <span>
-            {project.suppliers.length} Lieferantenpakete
-            <small>Dateien importiert</small>
-          </span>
-          <Check size={16} />
-        </div>
-        <button className="text-button" onClick={onDocuments}>
-          Dokumente ansehen <ArrowRight size={15} />
-        </button>
       </div>
     </section>
   );

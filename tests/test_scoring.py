@@ -40,8 +40,8 @@ def test_missing_atomic_condition_is_marked_without_blocking_a_numeric_proposal(
     assert len(client.calls) == 1
     score = next(s for s in project.matrix.scores if s.supplier_id == "a")
     assert score.points == 10 and not score.confirmed
-    assert any("req:c2" in gap for gap in score.warnings)
-    assert "Ladezeit muss noch bestätigt werden." in score.warnings
+    # Data gaps inform the model; only its own material notes reach the matrix cell.
+    assert score.warnings == ["Ladezeit muss noch bestätigt werden."]
 
 
 class Store:
@@ -240,14 +240,32 @@ def test_confirmed_manual_review_is_never_replaced_by_model_proposal():
             confirmed=True,
         )
     ]
+    client.response["scores"][0]["points"] = 8
+    client.response["scores"][1]["points"] = 10
     asyncio.run(propose_scores(project, client, Store()))
+    assert len(client.calls) == 1
+    supplier_a = next(s for s in client.calls[0][1]["suppliers"] if s["supplier_id"] == "a")
+    assert supplier_a["fixed_points"] == 8
     assert project.matrix.scores[0].points == 8 and project.matrix.scores[0].confirmed
-    assert project.matrix.scores[1].points == 7 and not project.matrix.scores[1].confirmed
-    assert len(client.calls[0][1]["suppliers"]) == 2
-    assert all(
-        any("manuell bestätigte Punkte" in warning for warning in score.warnings)
-        for score in project.matrix.scores
-    )
+    assert project.matrix.scores[1].points == 10 and not project.matrix.scores[1].confirmed
+
+
+def test_row_with_a_confirmed_value_still_needs_a_ten():
+    project, client = project_fixture(), Client()
+    project.matrix.scores = [
+        ScoreReview(
+            supplier_id="a",
+            criterion_id="cycle",
+            points=8,
+            rationale="Manually reviewed comparative judgment.",
+            confirmed=True,
+        )
+    ]
+    # The model ignores the fixed value: a=8 (kept) and b=7 would leave the row without 10.
+    asyncio.run(propose_scores(project, client, Store()))
+    assert len(client.calls) == 2
+    assert project.matrix.scores[0].points == 8 and project.matrix.scores[0].confirmed
+    assert project.matrix.scores[1].points is None
 
 
 def test_oversized_source_requires_human_review_and_is_never_truncated():
@@ -292,9 +310,9 @@ def test_prior_not_evidenced_finding_does_not_hide_available_original_offer():
     assert asyncio.run(propose_scores(project, client, Store()))
     assert len(client.calls) == 1
     score = next(s for s in project.matrix.scores if s.supplier_id == "b")
-    assert score.points == 7 and not score.confirmed
-    assert any("bisheriger Befund nicht belegt" in warning for warning in score.warnings)
+    assert score.points == 7 and not score.confirmed and score.warnings == []
     supplier = next(s for s in client.calls[0][1]["suppliers"] if s["supplier_id"] == "b")
+    assert any("bisheriger Befund nicht belegt" in gap for gap in supplier["data_gaps"])
     assert supplier["evidence_available"]
     assert "10 seconds" in supplier["documents"][0]["sections"][0]["text"]
 
@@ -384,9 +402,9 @@ def test_missing_annex_remains_visible_while_the_available_offer_is_scored():
     assert len(client.calls) == 1
     supplier = next(s for s in client.calls[0][1]["suppliers"] if s["supplier_id"] == "a")
     assert supplier["unavailable_document_ids"] == ["missing-annex"]
+    assert any("missing-annex" in gap for gap in supplier["data_gaps"])
     score = next(s for s in project.matrix.scores if s.supplier_id == "a")
-    assert score.points == 10
-    assert any("missing-annex" in warning for warning in score.warnings)
+    assert score.points == 10 and score.warnings == []
 
 
 def test_no_assigned_requirements_still_compares_criterion_against_original_offers():
@@ -400,12 +418,12 @@ def test_no_assigned_requirements_still_compares_criterion_against_original_offe
     assert all(s["documents"] and s["evidence_available"] for s in payload["suppliers"])
     assert [s.points for s in project.matrix.scores] == [10, 7]
     assert all(
-        any("Keine Anforderungen zugeordnet" in w for w in s.warnings)
-        for s in project.matrix.scores
+        any("Keine Anforderungen zugeordnet" in gap for gap in s["data_gaps"])
+        for s in payload["suppliers"]
     )
 
 
-def test_upstream_gaps_reach_model_and_persist_as_supplier_scoped_warnings():
+def test_upstream_gaps_reach_model_without_flooding_the_matrix():
     from app.processing_issues import issue_key, note_issue
 
     project, client = project_fixture(), Client()
@@ -448,16 +466,10 @@ def test_upstream_gaps_reach_model_and_persist_as_supplier_scoped_warnings():
         "Einzelvergleich A noch offen.",
         "Angebotsanhang B ist unvollständig.",
     }
-    for score in project.matrix.scores:
-        assert "Referenz enthält Leselücken." in score.warnings
-        assert any("Entladebedingung ist unklar" in warning for warning in score.warnings)
-        assert any(
-            "Angebotsvergleich noch nicht vorhanden" in warning for warning in score.warnings
-        )
-        assert ("Einzelvergleich A noch offen." in score.warnings) == (score.supplier_id == "a")
-        assert ("Angebotsanhang B ist unvollständig." in score.warnings) == (
-            score.supplier_id == "b"
-        )
+    for supplier in client.calls[0][1]["suppliers"]:
+        assert any("Entladebedingung ist unklar" in gap for gap in supplier["data_gaps"])
+        assert any("Angebotsvergleich noch nicht vorhanden" in gap for gap in supplier["data_gaps"])
+    assert all(score.warnings == [] for score in project.matrix.scores)
     assert (
         project.analysis.processing_issues[issue_key("scoring", "dependency:cycle")].status
         == "resolved"
@@ -485,16 +497,43 @@ def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier
     assert any("Keine aktiven Angebotsdokumente" in w for w in project.matrix.scores[1].warnings)
 
 
-def test_model_may_leave_one_supplier_open_without_discarding_other_numeric_scores():
+def test_every_readable_offer_receives_points_instead_of_an_open_cell():
+    from app.scoring import PointResponse, _payload, _validate_proposals
+
     project, client = project_fixture(), Client()
     client.response["scores"][1]["points"] = None
     client.response["scores"][1]["rationale"] = (
         "Die angegebenen Betriebsbedingungen sind nicht vergleichbar."
     )
+    payload = _payload(project, project.matrix.criteria[0])
+    with pytest.raises(ValueError, match="lesbarem Angebot"):
+        _validate_proposals(PointResponse.model_validate(client.response), payload)
     assert asyncio.run(propose_scores(project, client, Store()))
-    assert len(client.calls) == 1
-    assert [s.points for s in project.matrix.scores] == [10, None]
-    assert not any(s.confirmed for s in project.matrix.scores)
+    assert len(client.calls) == 2
+    assert all(s.points is None for s in project.matrix.scores)
+
+
+def test_points_are_whole_numbers_and_internal_information_reaches_the_model():
+    from app.scoring import PointResponse
+
+    project, client = project_fixture(), Client()
+    with pytest.raises(ValueError):
+        PointResponse.model_validate(
+            {"complete": True, "scores": [{"supplier_id": "a", "points": 7.5, "rationale": "x"}]}
+        )
+    project.suppliers[1].internal_notes = "LEB 2025: 92 %, Liefertermine stets eingehalten."
+    assert asyncio.run(propose_scores(project, client, Store()))
+    suppliers = {s["supplier_id"]: s for s in client.calls[0][1]["suppliers"]}
+    assert "internal_information" not in suppliers["a"]
+    assert suppliers["b"]["internal_information"].startswith("LEB 2025")
+    assert all(s.points == int(s.points) for s in project.matrix.scores)
+
+
+def test_score_warnings_are_limited_to_two_short_notes():
+    project, client = project_fixture(), Client()
+    client.response["scores"][0]["warnings"] = ["Hinweis 1", "Hinweis 1", "Hinweis 2", "Hinweis 3"]
+    assert asyncio.run(propose_scores(project, client, Store()))
+    assert project.matrix.scores[0].warnings == ["Hinweis 1", "Hinweis 2"]
 
 
 def test_scoring_archives_and_migrates_only_known_historical_factual_gates():

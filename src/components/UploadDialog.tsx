@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   Sparkles,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { api } from "../api";
 import { useSessionState } from "../sessionState";
@@ -22,6 +23,8 @@ import { Modal } from "./Modal";
 import { ManualRequirementsEditor } from "./ManualRequirementsEditor";
 import { WeightingEditor } from "./WeightingEditor";
 import { weightProblems } from "../matrixLogic";
+
+const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified]);
 
 export function UploadDialog({
   onClose,
@@ -77,6 +80,10 @@ export function UploadDialog({
     setProfileId(id);
   }
   function validate(files: File[]) {
+    if (files.some(f => !/\.(pdf|md|txt|docx)$/i.test(f.name))) {
+      setError("Wähle Dateien im Format PDF, DOCX, MD oder TXT.");
+      return false;
+    }
     if (files.some((f) => f.size > 10 * 1024 * 1024 || f.size === 0)) {
       setError(
         "Bitte Dateien mit Inhalt und höchstens 10 MB je Datei auswählen.",
@@ -142,8 +149,7 @@ export function UploadDialog({
     >
       <form className="modal-body" onSubmit={submit}>
         <p className="modal-intro">
-          Wähle den Maschinentyp. Die hinterlegte Bewertungsmatrix und der
-          Standardkatalog werden automatisch übernommen.
+          Der Maschinentyp bestimmt Bewertungsmatrix und Standardkatalog.
         </p>
         <label className="field-label" htmlFor="project-name">
           Projektname
@@ -151,7 +157,7 @@ export function UploadDialog({
         <input
           className="text-input"
           id="project-name"
-          placeholder="z. B. Montageanlage Linie 4"
+
           required
           maxLength={120}
           value={name}
@@ -181,8 +187,7 @@ export function UploadDialog({
           </select>
           {standard && (
             <p className="field-hint">
-              Standardversion {standard.revision} · {standard.profiles.length}{" "}
-              Maschinenprofile
+              Standardversion {standard.revision}
               <button
                 type="button"
                 className="text-button"
@@ -207,7 +212,7 @@ export function UploadDialog({
           )}
           {profile && (
             <>
-              <p className="standard-profile-name">{profile.name}</p>
+
               <div className="standard-counts">
                 <span>{profile.criteria.length} Bewertungskriterien</span>
                 <span>
@@ -256,7 +261,7 @@ export function UploadDialog({
               </details>
               <details className="standard-preview">
                 <summary>
-                  Eigene Anforderungen ergänzen (optional)
+                  Eigene Anforderungen
                   {requirements.length ? ` · ${requirements.length}` : ""}
                 </summary>
                 <ManualRequirementsEditor
@@ -266,14 +271,14 @@ export function UploadDialog({
                 />
               </details>
               <p className="field-hint">
-                Weitere Bewertungskriterien kannst du nach dem
-                Anlegen unter „Kriterien &amp; Gewichtung“ ergänzen.
+                Weitere Kriterien ergänzt du später unter „Kriterien &amp; Gewichtung“.
               </p>
               <WeightingEditor criteria={profile.criteria} defaults={profile.weights}
                 value={weights} onChange={setWeights} disabled={loading} />
             </>
           )}
         </section>
+        <p className="field-hint" id="import-formats">PDF, DOCX, MD oder TXT · max. 10 MB je Datei</p>
         <div className="upload-grid">
           <label className={"upload-box " + (reference ? "has-file" : "")}>
             <span className="upload-icon">
@@ -281,9 +286,10 @@ export function UploadDialog({
             </span>
             <strong>Referenzlastenheft</strong>
             <span>{reference?.name ?? "Dokument auswählen"}</span>
-            <small>PDF, MD, TXT, Word (.docx) · max. 10 MB</small>
+
             <input
               aria-label="Referenzlastenheft hochladen"
+              aria-describedby="import-formats"
               type="file"
               accept=".pdf,.md,.txt,.docx"
               required={!reference}
@@ -305,23 +311,28 @@ export function UploadDialog({
                 ? `${offers.length} Angebote ausgewählt`
                 : "Bis zu acht Angebote auswählen"}
             </span>
-            <small>PDF, MD, TXT, Word (.docx) · jeweils max. 10 MB</small>
+
             <input
               aria-label="Lieferantenangebote hochladen"
+              aria-describedby="import-formats"
               type="file"
               accept=".pdf,.md,.txt,.docx"
               multiple
               required={!offers.length}
-              disabled={!offersReady}
+              disabled={!offersReady || loading}
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);
-                if (files.length > 8) {
+                e.target.value = "";
+                if (!validate(files)) return;
+                const combined = new Map(offers.map(file => [fileKey(file), file]));
+                for (const file of files) {
+                  if (!combined.has(fileKey(file))) combined.set(fileKey(file), file);
+                }
+                if (combined.size > 8) {
                   setError("Bitte höchstens acht Angebote auswählen.");
-                  e.target.value = "";
-                  setOffers([]);
                   return;
                 }
-                setOffers(validate(files) ? files : []);
+                setOffers([...combined.values()]);
               }}
             />
             {!!offers.length && <Check className="upload-check" size={18} />}
@@ -329,16 +340,20 @@ export function UploadDialog({
         </div>
         {!!offers.length && (
           <ul className="selected-files">
-            {offers.map((f, i) => (
-              <li key={f.name + i}>
+            {offers.map(f => (
+              <li key={fileKey(f)}>
                 <FileText size={14} />
                 {f.name}
+                <button className="icon-button" type="button" aria-label={`${f.name} entfernen`}
+                  disabled={loading} onClick={() => { setOffers(offers.filter(file => file !== f)); setError(""); }}>
+                  <X size={14} />
+                </button>
               </li>
             ))}
           </ul>
         )}
         <label className="field-label" htmlFor="pdf-reader">
-          Wie sollen PDFs gelesen werden?
+          PDF-Erfassung
         </label>
         <select
           id="pdf-reader"
@@ -346,19 +361,17 @@ export function UploadDialog({
           onChange={(e) => setReader(e.target.value)}
         >
           <option value="copilot_vision">
-            GitHub Copilot liest die Seitenbilder (Standard)
+            Copilot – Seitenbilder (Standard)
           </option>
           <option value="pdf_extractor">
-            Vorhandenen lokalen PDF-Extractor verwenden
+            Lokaler PDF-Extractor
           </option>
         </select>
         <p className="field-hint">
-          Markdown-, Text- und Word-Dateien werden direkt als Text eingelesen.{" "}
           {reader === "copilot_vision"
-            ? "Auch Scans werden unterstützt. Jede PDF-Seite wird bei Analysestart als Bild an das ausgewählte Copilot-Modell mit Bildverständnis gesendet."
-            : "Der vorhandene PDF-Extractor muss separat laufen. Copilot bewertet danach seine erfassten Inhalte."}{" "}
-          Beim Anlegen werden Dateien lokal gespeichert. Für die Analyse wird
-          ein verbundener Copilot-Zugang benötigt.
+            ? "Beim Analysestart erhält Copilot jede PDF-Seite als Bild, auch bei Scans."
+            : "Starte den PDF-Extractor separat. Zur Bewertung erhält Copilot den erfassten Inhalt."}{" "}
+          Deine Dateien werden lokal gespeichert. Danach öffnet sich die Analysevorbereitung.
         </p>
         {error && (
           <div className="error-banner" role="alert">

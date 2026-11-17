@@ -1,29 +1,28 @@
-import { Check, CircleHelp, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, Check, CircleHelp, CircleX, Clock3, Contrast, LoaderCircle } from "lucide-react";
 import { labels, type Status } from "../types";
-export function StatusBadge({
-  status,
-  running = false,
-}: {
+
+const statusIcons = {
+  fulfilled: Check,
+  partial: Contrast,
+  not_fulfilled: CircleX,
+  not_evidenced: CircleHelp,
+  contradictory: ArrowLeftRight,
+};
+
+export function statusLabel(status?: Status, running = false) {
+  return status ? labels[status] : running ? "Wird geprüft" : "Ausstehend";
+}
+
+export function StatusBadge({ status, running = false, label }: {
   status?: Status;
   running?: boolean;
+  label?: string;
 }) {
-  if (!status)
-    return (
-      <span className={"pending-status " + (running ? "evaluating" : "")}>
-        {running ? <LoaderCircle size={13} className="spin" /> : <span />}
-        {running ? "Wird geprüft" : "Ausstehend"}
-      </span>
-    );
+  const Icon = status ? statusIcons[status] : running ? LoaderCircle : Clock3;
   return (
-    <span className={"status-badge " + status}>
-      {status === "fulfilled" ? (
-        <Check size={13} />
-      ) : status === "not_evidenced" ? (
-        <CircleHelp size={13} />
-      ) : (
-        <TriangleAlert size={13} />
-      )}{" "}
-      {labels[status]}
+    <span className={`status-badge ${status ?? (running ? "active" : "pending")}`}>
+      <Icon size={15} aria-hidden="true" className={!status && running ? "spin" : undefined} />
+      {label ?? statusLabel(status, running)}
     </span>
   );
 }

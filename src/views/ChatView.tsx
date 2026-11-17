@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, BookOpen, LoaderCircle, MessageSquare, Plus, Settings2, Square } from "lucide-react";
+import { ArrowUp, BookOpen, LoaderCircle, Plus, Settings2, Square } from "lucide-react";
 import { api } from "../api";
 import { updateSession, useSessionState } from "../sessionState";
 import type { ChatMessage, ChatState } from "../chatTypes";
@@ -10,9 +10,9 @@ import { contextLabel, effortLabel } from "../modelOptions";
 import type { Doc, Project } from "../types";
 
 const starters = [
-  "Welche wesentlichen Unterschiede gibt es zwischen den Angeboten?",
-  "Welche offenen Punkte sollten wir mit den Lieferanten klären?",
-  "Erkläre mir die kritischsten Abweichungen mit Quellen.",
+  { label: "Angebotsunterschiede", question: "Welche wesentlichen Unterschiede gibt es zwischen den Angeboten?" },
+  { label: "Offene Lieferantenfragen", question: "Welche offenen Punkte sollten wir mit den Lieferanten klären?" },
+  { label: "Kritische Abweichungen mit Belegen", question: "Erkläre mir die kritischsten Abweichungen mit Quellen." },
 ];
 
 export function ChatView({ state, project }: { state: ComparisonController; project: Project }) {
@@ -121,7 +121,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
   return (
     <section className="chat-panel" aria-label="Freier Analyse-Chat">
       <div className="chat-toolbar">
-        <div><h2><MessageSquare size={21} /> Analyse-Chat</h2><p>{project.name} · Prüfversion {chat?.conversation?.revision ?? project.revision ?? 1}</p></div>
+        <div><h2>{project.name}</h2><p>Prüfversion {chat?.conversation?.revision ?? project.revision ?? 1}</p></div>
         <div className="action-group">
           {!!chat?.conversations.length && <select aria-label="Gespeicherten Chat auswählen" value={chat.conversation?.id ?? ""} disabled={!!pending || posting}
             onChange={e => setSelectedId(e.target.value || null)}>
@@ -133,19 +133,19 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
           <button className="button secondary" disabled={!ready || !!pending || posting} onClick={() => void newChat()}><Plus size={16} /> Neuer Chat</button>
         </div>
       </div>
-      {!ready && <div className="information-note"><BookOpen size={20} /><p>Schließe zuerst die Analyse ab. Danach kannst du hier frei über die Ergebnisse, Anforderungen und Angebote sprechen.</p></div>}
-      {ready && project.is_demo && <p className="chat-notice">Dieser Vergleich enthält fiktive Beispielbewertungen. Der Chat liefert echte Antworten über GitHub Copilot und nutzt dein Kontingent.</p>}
-      {stale && <p className="chat-notice">Dieser Verlauf gehört zu einer früheren Prüfversion. Öffne einen neuen Chat, um die aktuellen Daten zu besprechen.</p>}
+      {!ready && <div className="information-note"><BookOpen size={20} /><p>Der Chat ist nach Abschluss der Analyse verfügbar.</p></div>}
+      {ready && project.is_demo && <p className="chat-notice">Beispieldaten. Chatantworten kommen von GitHub Copilot und nutzen dein Kontingent.</p>}
+      {stale && <p className="chat-notice">Frühere Prüfversion. Öffne für aktuelle Daten einen neuen Chat.</p>}
       {error && <div className="error-banner" role="alert">{error}</div>}
       <div className="chat-messages" ref={messageArea} onScroll={() => { const area = messageArea.current; if (area) followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 100; }} role="log" aria-label="Chatverlauf" aria-live="polite">
-        {!messages.length && <div className="chat-empty"><MessageSquare size={34} /><h3>Was möchtest du über den Vergleich wissen?</h3>
-          <p>Frage frei nach Unterschieden, Belegen oder offenen Punkten. Die Antworten verändern keine gespeicherten Bewertungen.</p>
-          <div className="chat-starters">{starters.map(text => <button key={text} disabled={!ready || posting} onClick={() => setQuestion(text)}>{text}</button>)}</div>
+        {!messages.length && <div className="chat-empty">
+          <p>Chatantworten ändern keine Bewertungen.</p>
+          <div className="chat-starters">{starters.map(({ label, question }) => <button key={label} disabled={!ready || posting} onClick={() => setQuestion(question)}>{label}</button>)}</div>
         </div>}
         {messages.map(message => <div key={message.id} className="chat-turn">
           <article className="chat-question"><strong>Du</strong><p>{message.question}</p></article>
           <article className="chat-answer"><div className="chat-answer-label"><strong>GitHub Copilot</strong><span>{message.model} · {effortLabel(message.reasoning_effort)}</span></div>
-            {message.status === "running" ? <p className="chat-working"><LoaderCircle className="spin" size={17} /> Copilot prüft die Vergleichsdaten und formuliert die Antwort …</p>
+            {message.status === "running" ? <p className="chat-working"><LoaderCircle className="spin" size={17} /> Copilot antwortet …</p>
               : message.status === "completed" ? <ChatAnswerText text={message.answer ?? ""} />
               : <p role="status">{message.error}</p>}
             {message.citations.length > 0 && <details className="chat-citations"><summary><BookOpen size={16} /> {message.citations.length} Quellen prüfen</summary>
@@ -161,16 +161,16 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
         </div>)}
       </div>
       <form className="chat-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-        <label className="field-label" htmlFor="analysis-chat-question">Deine Frage zur Analyse</label>
+        <label className="field-label" htmlFor="analysis-chat-question">Frage</label>
         <textarea id="analysis-chat-question" value={question} maxLength={8000} rows={3}
-          placeholder="Zum Beispiel: Warum wurde das Angebot von Lieferant A bei der Taktzeit nur teilweise erfüllt bewertet?"
+
           disabled={!ready || stale} onChange={event => setQuestion(event.target.value)}
           onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void send(); } }} />
         <div className="chat-send-row"><button type="button" className="text-button" disabled={!!pending} onClick={() => state.setView("connection")}><Settings2 size={15} /> {modelInfo?.name ?? model} · {effortLabel(options.reasoning_effort)} · {contextLabel(modelInfo, options.context_tier)}</button>
           {pending ? <button type="button" className="button secondary" disabled={posting} onClick={() => void cancel()}><Square size={15} /> Antwort stoppen</button>
             : <button type="submit" className="button primary" disabled={!ready || stale || !question.trim() || posting}>{posting ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={17} />} Mit Copilot fragen</button>}
         </div>
-        <p className="field-hint">Mit Senden gehen deine Frage, der Chatverlauf und passende Daten dieses Vergleichs an GitHub Copilot. Antworten fachlich prüfen. Strg + Enter sendet; Enter fügt einen Absatz ein.</p>
+        <p className="field-hint">Beim Senden erhält GitHub Copilot deine Frage, den Chatverlauf und passende Vergleichsdaten. Strg+Enter sendet, Enter fügt einen Absatz ein.</p>
       </form>
       {source && <DocumentDrawer key={`${source.doc.id}:${source.page}`} doc={source.doc} projectId={project.id} initialPage={source.page} onClose={() => setSource(null)} />}
     </section>

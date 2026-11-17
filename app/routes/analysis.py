@@ -9,6 +9,7 @@ from ..project_changes import editable, record_change
 from ..prompts import SYSTEM_PROMPT, build_prompt, validate_assessment
 from ..response_validation import RequiredText
 from ..retrieval import review_source_fingerprint
+from .connection import has_profile_consent, remember_consent
 
 router = APIRouter()
 
@@ -23,8 +24,23 @@ async def start(project_id: str, body: StartRequest, request: Request):
     # A just-paused run may still be closing its SDK client.
     await request.app.state.engine.settle()
     project = request.app.state.store.get(project_id)
+    if body.mode == "copilot" and body.consent:
+        if body.consent_scope == "profile" and not has_profile_consent(request):
+            raise HTTPException(
+                412, "Bitte die Übertragung an den aktuellen Copilot-Zugang erneut freigeben."
+            )
+        if body.consent_scope == "remember":
+            remember_consent(request)
     request.app.state.engine.start(project, body)
     return project
+
+
+@router.post("/api/projects/{project_id}/start-preview")
+def start_preview(project_id: str, body: StartRequest, request: Request):
+    """What a start with these settings keeps and assesses again; nothing is changed."""
+    from ..engine import start_impact
+
+    return start_impact(request.app.state.store.get(project_id), body)
 
 
 @router.post("/api/projects/{project_id}/control")
