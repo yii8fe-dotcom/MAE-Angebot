@@ -10,6 +10,8 @@ from app.matrix_models import (
 )
 from app.matrix_standard import MatrixStandardStore, bundled_template, standard_configuration
 from app.scoring_defaults import (
+    BEST_TEN_RUBRIC_VERSION,
+    BEST_TEN_SCORING_RUBRIC,
     DEFAULT_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC,
     LEGACY_RUBRIC_VERSION,
@@ -144,10 +146,20 @@ def test_standard_promotion_allows_project_rubric_edits_and_provenance_changes(t
     assert preview["criteria"] == []
 
 
-@pytest.mark.parametrize("version", [None, LEGACY_RUBRIC_VERSION])
-def test_unchanged_known_legacy_rule_upgrades_without_mutating_other_criterion_fields(version):
+@pytest.mark.parametrize(
+    "rubric,version",
+    [
+        (LEGACY_SCORING_RUBRIC, None),
+        (LEGACY_SCORING_RUBRIC, LEGACY_RUBRIC_VERSION),
+        (BEST_TEN_SCORING_RUBRIC, None),
+        (BEST_TEN_SCORING_RUBRIC, BEST_TEN_RUBRIC_VERSION),
+    ],
+)
+def test_unchanged_known_legacy_rule_upgrades_without_mutating_other_criterion_fields(
+    rubric, version
+):
     criterion = create_configuration(bundled_template()).criteria[0]
-    criterion.rubric = LEGACY_SCORING_RUBRIC
+    criterion.rubric = rubric
     criterion.rubric_default_version = version
     before = criterion.model_dump(exclude={"rubric", "rubric_default_version"})
 

@@ -393,6 +393,21 @@ class ComparisonReceipt(StrictEvidenceModel):
     job_id: str
 
 
+class CriterionEvidenceEntry(StrictEvidenceModel):
+    criterion_id: str
+    fact: RequiredText
+    evidence: list[SourceCitation]
+
+
+class CriterionEvidenceResponse(StrictEvidenceModel):
+    entries: list[CriterionEvidenceEntry]
+
+
+class CriterionEvidenceSheet(CriterionEvidenceResponse):
+    input_fingerprint: str
+    failed_run_id: str | None = None
+
+
 class EvidenceState(StrictEvidenceModel):
     requirement_context_ids: dict[str, list[str]] = Field(default_factory=dict)
     version: str = "mea-evidence-v2"
@@ -416,6 +431,7 @@ class EvidenceState(StrictEvidenceModel):
     comparison_plan: ComparisonPlan | None = None
     comparison_sessions: dict[str, ComparisonSessionRecord] = Field(default_factory=dict)
     comparison_receipts: dict[str, ComparisonReceipt] = Field(default_factory=dict)
+    criterion_evidence: dict[str, CriterionEvidenceSheet] = Field(default_factory=dict)
     planned_comparison_packets: int = 0
     candidate_graph: dict[str, list[str]] = Field(default_factory=dict)
     global_reference_fragment_ids: list[str] = Field(default_factory=list)

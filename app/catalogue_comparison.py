@@ -575,7 +575,8 @@ async def compare_catalogue(project, runner, inputs=None):
             else:
                 project.results.remove(result)
                 project.analysis.comparison_receipts.pop(pair_key(supplier.id, identifier), None)
-        projection = offer_projection(documents) if len(valid) < len(requirements) else []
+        # Also needed when every row is reused: the evidence sheet may open the session.
+        projection = offer_projection(documents)
         if missing and projection:
             projection[0]["missing_document_ids"] = sorted(missing)
         conversation = SupplierConversation(runner, supplier.id, projection, identity)
@@ -739,6 +740,11 @@ async def compare_catalogue(project, runner, inputs=None):
                             provider_failure_reason=stop.error.provider_failure_reason,
                             retry_exhaustion=stop.error.retry_exhaustion,
                         ) from None
+            from .criterion_evidence import collect_criterion_evidence
+
+            await collect_criterion_evidence(
+                project, runner, supplier, documents, conversation, fragments
+            )
         except BaseException:
             await conversation.close("interrupted", interrupted=True)
             raise

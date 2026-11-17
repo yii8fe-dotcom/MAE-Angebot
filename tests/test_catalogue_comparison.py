@@ -113,9 +113,20 @@ class FakeSession:
                         }
                     ],
                 }
-                for r in payload["requirements"]
+                for r in payload.get("requirements", [])
             ]
             response = {"results": rows}
+            if request["task"] == "criterion_evidence":
+                response = {
+                    "entries": [
+                        {
+                            "criterion_id": c["id"],
+                            "fact": "Keine Aussage im Angebot",
+                            "evidence": [],
+                        }
+                        for c in payload["criteria"]
+                    ]
+                }
             if self.owner.behavior:
                 response = await self.owner.behavior(self, request, response)
             content = response if isinstance(response, str) else json.dumps(response)
