@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -44,7 +45,10 @@ async def lifespan(app):
 
 
 app = FastAPI(title="MAE Agent", version="0.1.0", lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+# Loopback names only: no test or single-label hosts that a LAN resolver could rebind.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+# A separate frontend dev server is opt-in and never trusted by the desktop app.
+DEV_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
 
 
 @app.middleware("http")
@@ -56,11 +60,9 @@ async def local_access(request: Request, call_next):
                 {"detail": "Bitte die Oberfläche über MAE-Agent.exe öffnen."}, status_code=403
             )
         origin = request.headers.get("origin")
-        allowed = {
-            str(request.base_url).rstrip("/"),
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-        }
+        allowed = {str(request.base_url).rstrip("/")}
+        if not desktop and os.environ.get("MAE_DEV_ORIGINS") == "1":
+            allowed |= DEV_ORIGINS
         if origin and origin not in allowed:
             return JSONResponse(
                 {"detail": "Diese Anfrage stammt nicht von der lokalen Oberfläche."},

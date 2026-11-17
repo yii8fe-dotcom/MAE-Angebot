@@ -5,6 +5,7 @@ tables below have stable names/columns; application code is their only writer.
 No binary template is required for the local renderer or Windows package.
 """
 
+from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from .retrieval import fingerprint
@@ -225,6 +226,16 @@ def apply_contract(book, *, matrix):
         target = book[sheet]
         if tuple(c.value for c in target[1]) != columns:
             raise ValueError(f"Das Berichtsblatt {sheet} enthält unerwartete Spalten.")
+        # Excel repairs a workbook whose sheet-level AutoFilter overlaps a table; the
+        # table carries its own header filter.
+        target.auto_filter.ref = None
+        if target.max_row < 2:
+            # Excel also rejects a table without any data row. Keep the stable table
+            # contract with one empty data row instead.
+            target.append([None] * len(columns))
+            for cell in target[2]:
+                cell.font = Font(size=11, color="243447")
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
         table = Table(displayName=name, ref=target.dimensions)
         table._initialise_columns()
         for column, expected in zip(table.tableColumns, columns, strict=True):

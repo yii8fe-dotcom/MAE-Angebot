@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import sys
 from contextlib import suppress
 from pathlib import Path
@@ -261,9 +262,38 @@ def friendly_error(exc: Exception) -> str:
         return "Die Copilot-Komponente fehlt oder ist unvollständig. Bitte die Anwendung erneut vollständig installieren."
     if any(s in text for s in ("quota", "rate limit", "429", "budget")):
         return "Das Copilot-Nutzungslimit wurde erreicht. Die bisherigen Ergebnisse sind gespeichert; bitte später fortsetzen."
-    if any(s in text for s in ("401", "403", "auth", "token", "permission", "policy")):
+    # Context-length errors usually mention tokens; check them before access errors.
+    if any(
+        s in text
+        for s in (
+            "context length",
+            "context_length",
+            "context window",
+            "maximum context",
+            "token limit",
+            "too many tokens",
+            "too long",
+            "prompt token count",
+            "exceeds the limit",
+        )
+    ):
+        return "Der Dokumentumfang passt nicht in das gewählte Modell. Es wurden keine Inhalte stillschweigend gekürzt."
+    if re.search(r"\b40[13]\b", text) or any(
+        s in text
+        for s in (
+            "unauthorized",
+            "unauthorised",
+            "forbidden",
+            "invalid token",
+            "bad credentials",
+            "authentication",
+            "not authorized",
+            "permission denied",
+            "policy",
+        )
+    ):
         return "Copilot lehnt den Zugriff ab. Bitte GitHub-Zugang, Copilot-Berechtigung und Unternehmensrichtlinien prüfen."
-    if any(s in text for s in ("context", "token limit", "too long")):
+    if "context" in text:
         return "Der Dokumentumfang passt nicht in das gewählte Modell. Es wurden keine Inhalte stillschweigend gekürzt."
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return "Copilot hat nicht rechtzeitig geantwortet. Der Prüfschritt wurde gestoppt und kann erneut gestartet werden."

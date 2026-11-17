@@ -202,8 +202,12 @@ def validate_configuration(matrix, project):
             seen.add(key)
     if any(s.criterion_id not in ids for s in matrix.scores):
         raise ValueError("Eine Punktbewertung verweist auf ein unbekanntes Kriterium.")
-    if any(m.mandatory_id not in mandatory_ids for m in matrix.mandatory_reviews):
-        raise ValueError("Eine Muss-Bewertung verweist auf eine unbekannte Forderung.")
+    # A must criterion that later gained mapped requirements (or lost "must") is judged
+    # through its Einzelurteile. Its former overall review has no target any more and
+    # must not block unrelated edits such as weights or score confirmations.
+    matrix.mandatory_reviews = [
+        m for m in matrix.mandatory_reviews if m.mandatory_id in mandatory_ids
+    ]
     for score in matrix.scores:
         if score.confirmed and (score.points is None or not score.rationale.strip()):
             raise ValueError(

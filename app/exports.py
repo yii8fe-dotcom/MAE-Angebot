@@ -1,5 +1,6 @@
 import io
 import math
+import re
 import zipfile
 from datetime import UTC, datetime
 
@@ -9,15 +10,37 @@ from openpyxl.utils import get_column_letter
 
 from .models import LABELS
 
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
 
-def safe_cell(value):
-    # Keep text literal even when a document begins with an Excel formula character.
+
+def safe_cell(value, *, guard=True):
+    """Literal text for one cell.
+
+    A visible cell beginning with an Excel formula character keeps the leading
+    apostrophe (formula-injection guard). Langtexte pieces are continuation fragments
+    and use guard=False: they must reassemble to the exact original, and
+    literal_text_cells() stores any leading "=" as text, never as a formula.
+    Excel cannot store C0 control characters; vertical tab and form feed become line
+    breaks, any other one a visible replacement character instead of a failed export.
+    """
     text = str(value if value is not None else "")
+    text = _CONTROL_CHARACTERS.sub("�", text.replace("\x0b", "\n").replace("\x0c", "\n"))
     if len(text.encode("utf-16-le")) > 65_520:
         raise ValueError(
             "Ein Exportfeld überschreitet die Excel-Zellgrenze. Bitte das vollständige Projekt als JSON herunterladen; es wurde nichts gekürzt."
         )
-    return "'" + text if text.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@") else text
+    if guard and text.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+
+def literal_text_cells(book):
+    """These exports contain no formulas: text beginning with "=" stays a text cell."""
+    for sheet in book:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
 
 
 def style_sheet(sheet, widths):
@@ -56,6 +79,7 @@ def style_sheet(sheet, widths):
 
 
 def workbook_bytes(book):
+    literal_text_cells(book)
     book.properties.created = datetime(2000, 1, 1, tzinfo=UTC)
     book.properties.modified = datetime(2000, 1, 1, tzinfo=UTC)
     output = io.BytesIO()
@@ -108,7 +132,7 @@ def export_workbook(project):
         overflow = book["Langtexte"]
         identifier = f"TEXT-{overflow.max_row}"
         for index, start in enumerate(range(0, len(text), 1000), 1):
-            overflow.append([identifier, index, safe_cell(text[start : start + 1000])])
+            overflow.append([identifier, index, safe_cell(text[start : start + 1000], guard=False)])
         return f"Vollständiger Text: Langtexte / {identifier}"
 
     def write(target, values):
@@ -225,6 +249,7 @@ def export_workbook(project):
     append_pipeline_audit(book, project, write, style_sheet)
     if "Langtexte" in book.sheetnames:
         style_sheet(book["Langtexte"], [25, 12, 120])
+    literal_text_cells(book)
     apply_contract(book, matrix=project.matrix is not None)
     return workbook_bytes(book)
 

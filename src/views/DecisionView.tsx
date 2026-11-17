@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useSessionState } from "../sessionState";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { removeSession, useSessionState } from "../sessionState";
 import {
   Check,
   Download,
@@ -19,7 +19,12 @@ import type {
 import { MatrixConfigEditor } from "../components/MatrixConfigEditor";
 import { DecisionReviews } from "../components/DecisionReviews";
 import { DecisionHistory } from "../components/DecisionHistory";
-import { normalizeDirectScenario } from "../matrixLogic";
+import {
+  configurationProblems,
+  matrixStamp,
+  normalizeDirectScenario,
+  withValidMandatoryReviews,
+} from "../matrixLogic";
 import { ManualRequirementsEditor } from "../components/ManualRequirementsEditor";
 import { StandardPromotion } from "../components/StandardPromotion";
 import { standardEntries } from "../standardMatrix";
@@ -47,6 +52,7 @@ function previewLabel(value: unknown): string {
   }
   return String(value);
 }
+type StoredDraft = Omit<MatrixConfiguration, "template">;
 export function DecisionView({
   project,
   onUpdate,
@@ -56,11 +62,14 @@ export function DecisionView({
   onUpdate: (project: Project) => void;
   onDetail: (detail: Detail) => void;
 }) {
-  const [draft, setDraft] = useSessionState<MatrixConfiguration | null>(`decision:${project.id}:draft`,
-    project.matrix ?? null,
-  );
-  const [dirty, setDirty] = useSessionState(`decision:${project.id}:dirty`, false);
-  const [baseline, setBaseline] = useSessionState(`decision:${project.id}:baseline`, JSON.stringify(project.matrix));
+  // Only an edited draft is kept for F5, without the large immutable template.
+  // The baseline is a small stamp of the saved matrix the draft started from.
+  const draftKey = `decision:${project.id}:draft`;
+  const dirtyKey = `decision:${project.id}:dirty`;
+  const baselineKey = `decision:${project.id}:baseline`;
+  const [storedDraft, setStoredDraft] = useSessionState<StoredDraft | null>(draftKey, null);
+  const [dirtyFlag, setDirty] = useSessionState(dirtyKey, false);
+  const [baseline, setBaseline] = useSessionState(baselineKey, "");
   const [summary, setSummary] = useState<DecisionSummary | null>(null);
   const [tab, setTab] = useSessionState<
     "decision" | "configuration" | "review" | "history"
@@ -75,9 +84,22 @@ export function DecisionView({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const matrix = project.matrix;
-  const staleDraft = dirty && baseline !== JSON.stringify(matrix);
+  const usableDraft = storedDraft && typeof storedDraft === "object"
+    && Array.isArray(storedDraft.criteria) && Array.isArray(storedDraft.scenarios)
+    ? storedDraft : null;
+  const dirty = dirtyFlag && usableDraft !== null;
+  const draft: MatrixConfiguration | null = matrix
+    ? dirty && usableDraft
+      ? { ...usableDraft, template: matrix.template }
+      : matrix
+    : null;
+  const stamp = useMemo(() => matrixStamp(matrix), [matrix]);
+  const staleDraft = dirty && baseline !== stamp;
   const rubricContext = useRef("");
-  rubricContext.current = JSON.stringify([project.id, matrix, project.run.status]);
+  rubricContext.current = `${project.id}|${stamp}|${project.run.status}`;
+  // Latest values for handlers that finish after an await.
+  const live = useRef({ dirty, draft, stamp });
+  live.current = { dirty, draft, stamp };
   const base = `/api/projects/${project.id}`;
   const resultsVersion = project.results
     .map(
@@ -86,12 +108,17 @@ export function DecisionView({
     )
     .join("|");
   useEffect(() => {
-    if (matrix && !dirty) {
-      setDraft(structuredClone(matrix));
-      setBaseline(JSON.stringify(matrix));
-      setProfileId(matrix.profile_id);
+    if (matrix && !dirty) setProfileId(matrix.profile_id);
+  }, [matrix?.profile_id]);
+  useEffect(() => {
+    // Saved, discarded or older full-size drafts no longer occupy session storage.
+    if (!dirtyFlag && (storedDraft !== null || baseline !== "")) {
+      removeSession(draftKey);
+      removeSession(baselineKey);
+    } else if (dirtyFlag && usableDraft === null) {
+      removeSession(dirtyKey);
     }
-  }, [matrix]);
+  }, [dirtyFlag, storedDraft, baseline, draftKey, baselineKey]);
   useEffect(() => {
     if (!matrix) return;
     const controller = new AbortController();
@@ -103,10 +130,18 @@ export function DecisionView({
     return () => controller.abort();
   }, [base, matrix?.revision, resultsVersion, project.run.status]);
   function edit(next: MatrixConfiguration) {
-    setDraft(next);
+    const { template: _template, ...rest } = next;
+    const started = !live.current.dirty;
     setDirty(true);
+    if (started) setBaseline(live.current.stamp);
+    setStoredDraft(rest);
     setNotice("");
     setPreview(null);
+  }
+  function discardDraft() {
+    removeSession(draftKey);
+    removeSession(baselineKey);
+    removeSession(dirtyKey);
   }
   async function action(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -125,17 +160,17 @@ export function DecisionView({
     }
   }
   async function save(next: MatrixConfiguration) {
+    const problems = configurationProblems(next);
+    if (problems.length) throw new Error(problems.join(" "));
     const saved = await api<Project>(`${base}/matrix`, {
       method: "PUT",
       body: JSON.stringify({
-        ...next,
+        ...withValidMandatoryReviews(next),
         scenarios: next.scenarios.map(cleanScenario),
       }),
     });
     onUpdate(saved);
-    setDraft(saved.matrix ?? null);
-    setBaseline(JSON.stringify(saved.matrix));
-    setDirty(false);
+    discardDraft();
     setPreview(null);
     setSummary(await api<DecisionSummary>(`${base}/decision`));
     setNotice("Änderungen gespeichert. Die Entscheidung wurde neu berechnet.");
@@ -242,9 +277,7 @@ export function DecisionView({
               <button
                 className="button secondary"
                 onClick={() => {
-                  setDraft(structuredClone(matrix));
-                  setBaseline(JSON.stringify(matrix));
-                  setDirty(false);
+                  discardDraft();
                   setProfileId(matrix.profile_id);
                   setPreview(null);
                 }}
@@ -272,6 +305,19 @@ export function DecisionView({
               <Save size={16} />
             )}
             Änderungen speichern
+          </button>
+          <button
+            className="text-button"
+            disabled={!!busy}
+            onClick={() => {
+              if (!window.confirm("Ungespeicherte Änderungen an Kriterien, Gewichten und Bewertungen verwerfen?")) return;
+              discardDraft();
+              setProfileId(matrix.profile_id);
+              setPreview(null);
+              setNotice("");
+            }}
+          >
+            Entwurf verwerfen
           </button>
         </div>
       )}
@@ -405,22 +451,21 @@ export function DecisionView({
                       "Der Projektstand hat sich geändert. Bitte den aktuellen Stand prüfen und die Standardregeln erneut ergänzen.",
                     );
                   }
-                  setDraft((current) =>
-                    current && {
-                      ...current,
-                      criteria: current.criteria.map((c) =>
-                        c.rubric.trim()
-                          ? c
-                          : {
-                              ...c,
-                              rubric: defaults.rubric,
-                              rubric_default_version: defaults.version,
-                            },
-                      ),
-                    },
-                  );
-                  setDirty(true);
-                  setPreview(null);
+                  // Apply to the draft as edited meanwhile, not to the one at click time.
+                  const current = live.current.draft;
+                  if (!current) return;
+                  edit({
+                    ...current,
+                    criteria: current.criteria.map((c) =>
+                      c.rubric.trim()
+                        ? c
+                        : {
+                            ...c,
+                            rubric: defaults.rubric,
+                            rubric_default_version: defaults.version,
+                          },
+                    ),
+                  });
                   setNotice(
                     "Standardregeln im Entwurf ergänzt. Bitte prüfen und Änderungen speichern.",
                   );
@@ -463,9 +508,10 @@ export function DecisionView({
                           }),
                         },
                       );
+                const current = live.current.draft ?? draft;
                 edit({
-                  ...draft,
-                  scenarios: draft.scenarios.map((s) =>
+                  ...current,
+                  scenarios: current.scenarios.map((s) =>
                     s.id === normalized.id ? normalized : s,
                   ),
                 });

@@ -143,22 +143,77 @@ async def plan_packets(project, runner):
     valid = await runner.collect(["catalogue"], plan, phase="comparison_planning", key=str)
     if valid:
         response, job_id = valid[0][1]
-        project.analysis.comparison_plan = ComparisonPlan(
-            fingerprint=identity,
-            job_id=job_id,
-            packets=[
-                ComparisonPacket(
-                    id="packet-" + fingerprint([index, p.model_dump()])[:24], **p.model_dump()
-                )
-                for index, p in enumerate(response.packets)
-            ],
+        packets = [p.model_dump() for p in response.packets]
+        resolve_issue(project, "comparison_planning", "fallback")
+    else:
+        # A rejected planning answer must not stop every supplier comparison. Packets
+        # in catalogue order are a neutral, reproducible grouping without semantic claims.
+        packets = fallback_packets(project.requirements, project.run.comparison_batch_size)
+        job_id = FALLBACK_PLAN_JOB
+        note_issue(
+            project,
+            "comparison_planning",
+            "fallback",
+            warning=True,
+            reason="Die Paketplanung ist fehlgeschlagen; die Anforderungen werden ersatzweise "
+            "in Katalogreihenfolge verglichen.",
         )
+    project.analysis.comparison_plan = ComparisonPlan(
+        fingerprint=identity,
+        job_id=job_id,
+        packets=[
+            ComparisonPacket(id="packet-" + fingerprint([index, p])[:24], **p)
+            for index, p in enumerate(packets)
+        ],
+    )
     runner.save()
     return True
 
 
+FALLBACK_PLAN_JOB = "fallback:catalogue-order"
+
+
+def fallback_packets(requirements, batch_size):
+    identifiers = list(dict.fromkeys(r.id for r in requirements))
+    return [
+        {"topic": "Katalogreihenfolge", "requirement_ids": identifiers[i : i + batch_size]}
+        for i in range(0, len(identifiers), batch_size)
+    ]
+
+
+class _ProviderOutage(Exception):
+    """Internal stop signal after consecutive recoverable provider failures."""
+
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
+
+
 def pair_key(supplier_id, requirement_id):
     return fingerprint([supplier_id, requirement_id])
+
+
+def human_review(result):
+    return bool(result.reviewed_at and result.reviewer.strip())
+
+
+def current_human_review(project, result):
+    """A human finding stays bound to unchanged factual sources, not to model or plan."""
+    if not human_review(result) or not result.review_source_fingerprint:
+        return False
+    from .prompts import validate_assessment
+
+    try:
+        if result.review_source_fingerprint != review_source_fingerprint(
+            project, result.requirement_id, result.supplier_id
+        ):
+            return False
+        # Section IDs can change without a new file version (e.g. a newer Word
+        # importer). The review's quotes must still exist in the current originals.
+        validate_assessment(result, project, result.supplier_id)
+    except (ValueError, StopIteration):
+        return False
+    return True
 
 
 def output_receipt(result):
@@ -387,8 +442,9 @@ async def compare_catalogue(project, runner):
     project.run.stage = "comparing"
     plan = project.analysis.comparison_plan
     if plan is None:
-        # An unsuccessful new plan cannot lend old comparisons its provenance.
-        project.results = []
+        # Without a catalogue no model comparison keeps its provenance. Human findings
+        # are bound to their sources, not to a plan, and are never discarded here.
+        project.results = [r for r in project.results if human_review(r)]
         project.analysis.comparison_receipts = {}
         project.analysis.offers_complete = False
         runner.save()
@@ -427,6 +483,8 @@ async def compare_catalogue(project, runner):
         if session.status == "active":
             session.status, session.close_reason = "interrupted", "restart"
     runner.save()
+    # Shared by all supplier workers: an outage affects every concurrent session.
+    outage = {"failures": 0, "limit": max(project.run.text_concurrency, 3)}
 
     async def supplier_worker(supplier):
         dependency = "supplier:" + supplier.id
@@ -490,13 +548,24 @@ async def compare_catalogue(project, runner):
         legacy_identity = fingerprint([legacy_shared, supplier.model_dump(), projection])
         fragments = [f for d in documents for f in source_units(d, {}).values()]
         if not any(f.text.strip() for f in fragments):
+            reviewed = set()
             for result in list(project.results):
                 if result.supplier_id == supplier.id:
+                    if result.requirement_id in requirements and current_human_review(
+                        project, result
+                    ):
+                        reviewed.add(result.requirement_id)
+                        resolve_issue(
+                            project, "comparison", pair_key(supplier.id, result.requirement_id)
+                        )
+                        continue
                     project.results.remove(result)
                     project.analysis.comparison_receipts.pop(
                         pair_key(supplier.id, result.requirement_id), None
                     )
             for requirement in requirements.values():
+                if requirement.id in reviewed:
+                    continue
                 note_issue(
                     project,
                     "comparison",
@@ -509,6 +578,7 @@ async def compare_catalogue(project, runner):
             runner.save()
             return
         valid = set()
+        reviewed = set()
         packet_ids = {i: p.id for p in plan.packets for i in p.requirement_ids}
 
         def row_identity(identifier):
@@ -518,13 +588,21 @@ async def compare_catalogue(project, runner):
             if result.supplier_id != supplier.id:
                 continue
             identifier = result.requirement_id
+            if identifier in requirements and current_human_review(project, result):
+                # The review route verified its quotes against the offer and reference;
+                # unchanged sources keep them valid independent of model, prompt or plan.
+                valid.add(identifier)
+                reviewed.add(identifier)
+                continue
+            if identifier in requirements and human_review(result):
+                warning = (
+                    f"Fachliche Prüfung {identifier} / {supplier.id} bezieht sich auf "
+                    "geänderte Quellen und wird durch einen neuen Vergleich ersetzt; "
+                    "bitte erneut fachlich prüfen."
+                )
+                if warning not in project.analysis.warnings:
+                    project.analysis.warnings.append(warning)
             receipt = project.analysis.comparison_receipts.get(pair_key(supplier.id, identifier))
-            manual = bool(
-                result.reviewed_at
-                and result.reviewer.strip()
-                and result.review_source_fingerprint
-                == review_source_fingerprint(project, identifier, supplier.id)
-            )
             if (
                 identifier in requirements
                 and receipt
@@ -533,7 +611,7 @@ async def compare_catalogue(project, runner):
                     row_identity(identifier),
                     fingerprint([legacy_identity, packet_ids[identifier], identifier]),
                 }
-                and (receipt.output_fingerprint == output_receipt(result) or manual)
+                and receipt.output_fingerprint == output_receipt(result)
             ):
                 from .evidence_pipeline import _validate_packet
 
@@ -637,18 +715,53 @@ async def compare_catalogue(project, runner):
                         identifier,
                         "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich.",
                     )
+                # Item recovery must not turn a provider outage into hours of retries
+                # over every remaining packet of every supplier.
+                outage["failures"] += 1
+                if outage["failures"] >= outage["limit"]:
+                    raise _ProviderOutage(error)
+                return
+            outage["failures"] = 0
+            pending = [i for i in identifiers if i in rejected]
+            if job.provider_output_incomplete and not job.context_lost and len(pending) > 1:
+                # A truncated answer is an output-size limit, not a content error. The
+                # same packet would be truncated again; repeat the open rows in halves.
+                await conversation.close("output_incomplete")
+                middle = len(pending) // 2
+                await packet(pending[:middle], correction, errors)
+                await packet(pending[middle:], correction, errors)
                 return
             if job.context_lost:
                 await conversation.close("context_lost", interrupted=True)
             if rejected and not correction:
                 await packet(
-                    [i for i in identifiers if i in rejected],
+                    pending,
                     True,
                     [e for entries in rejected.values() for e in entries],
                 )
 
+        def not_started(groups):
+            answered = {r.requirement_id for r in project.results if r.supplier_id == supplier.id}
+            for group in groups:
+                for identifier in group.requirement_ids:
+                    key = pair_key(supplier.id, identifier)
+                    issue = project.analysis.processing_issues.get(issue_key("comparison", key))
+                    if identifier in valid or identifier in answered:
+                        continue
+                    if issue and issue.status != "resolved":
+                        continue
+                    note_issue(
+                        project,
+                        "comparison",
+                        key,
+                        supplier_id=supplier.id,
+                        requirement_id=identifier,
+                        reason="Vergleich wegen wiederholter Providerfehler nicht gestartet.",
+                    )
+            runner.save()
+
         try:
-            for group in plan.packets:
+            for index, group in enumerate(plan.packets):
                 runner.check_pause()
                 identifiers = []
                 for identifier in group.requirement_ids:
@@ -656,14 +769,23 @@ async def compare_catalogue(project, runner):
                         issue = project.analysis.processing_issues.get(
                             issue_key("comparison", pair_key(supplier.id, identifier))
                         )
-                        if not issue or issue.status != "warning":
+                        if identifier in reviewed or not issue or issue.status != "warning":
                             resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
                     else:
                         identifiers.append(identifier)
                 if identifiers:
                     project.run.current_supplier = supplier.id
                     project.run.current_requirement = identifiers[0]
-                    await packet(identifiers)
+                    try:
+                        await packet(identifiers)
+                    except _ProviderOutage as stop:
+                        not_started(plan.packets[index:])
+                        raise ProviderTaskError(
+                            "Der Vergleich wurde nach wiederholten Providerfehlern angehalten. "
+                            + str(stop.error),
+                            provider_failure_reason=stop.error.provider_failure_reason,
+                            retry_exhaustion=stop.error.retry_exhaustion,
+                        ) from None
                 runner.save()
         except BaseException:
             await conversation.close("interrupted", interrupted=True)

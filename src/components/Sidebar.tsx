@@ -13,7 +13,7 @@ import type { ComparisonController } from "../hooks/useComparison";
 import { DesktopControls } from "./DesktopControls";
 
 export function Sidebar({ state }: { state: ComparisonController }) {
-  const { project, history, view, setView, connection, loadProject } = state;
+  const { project, history, view, setView, connection, loadProject, busy } = state;
   const complete = project?.results.length ?? 0;
   const total =
     (project?.requirements.length ?? 0) * (project?.suppliers.length ?? 0);
@@ -34,6 +34,7 @@ export function Sidebar({ state }: { state: ComparisonController }) {
             <select
               aria-label="Vergleich auswählen"
               value={project?.id ?? ""}
+              disabled={!!busy}
               onChange={(e) => void loadProject(e.target.value)}
             >
               {history.map((h) => (

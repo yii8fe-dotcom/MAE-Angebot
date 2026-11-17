@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -99,6 +100,31 @@ async def add_document(
     document = await asyncio.to_thread(
         read_document, file.filename or "document", data, kind, pdf_reader, store.directory
     )
+    assets = store.directory / "assets" / document.id
+    # PDFs are stored under a fresh random ID while parsing; other originals only
+    # when accepted. A rejected upload must not leave its own folder behind.
+    created = bool(document.page_count) or not assets.exists()
+    try:
+        return _accept_document(
+            store,
+            project_id,
+            version,
+            document,
+            data,
+            kind,
+            supplier_id,
+            name,
+            replaces_document_id,
+        )
+    except BaseException:
+        if created:
+            shutil.rmtree(assets, ignore_errors=True)
+        raise
+
+
+def _accept_document(
+    store, project_id, version, document, data, kind, supplier_id, name, replaces_document_id
+):
     # File parsing yields to the event loop; reject stale concurrent writes.
     previous = store.get(project_id)
     editable(previous)
@@ -107,7 +133,10 @@ async def add_document(
             "Der Vergleich wurde während des Uploads geändert. Bitte erneut hochladen."
         )
     updated = previous.model_copy(deep=True)
-    if any(d.id == document.id for d in updated.documents):
+    if any(d.id == document.id for d in updated.documents) or any(
+        d.active and d.sha256 == document.sha256 for d in updated.documents
+    ):
+        # Identical content under another name or a new PDF ID is still a duplicate.
         raise ValueError("Diese Datei ist bereits im Vergleich vorhanden.")
     old = next((d for d in updated.documents if d.id == replaces_document_id and d.active), None)
     if replaces_document_id and (not old or old.kind != kind):

@@ -4,11 +4,27 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from .budgeting import BudgetExceededError
-from .evidence_models import DocumentStructurePlan, DocumentStructureResponse
+from .evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
 from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 from .retrieval import assert_complete_coverage, document_fragments, fingerprint, partition_text
-from .structured_tasks import IncompleteTaskError, make_prompt
+from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
 from .validation_feedback import invalid_field
+
+REJECTED_ELEMENT = (
+    "Für ein Originalelement wurde keine gültige Strukturierung geliefert; es bleibt als "
+    "eigener Themenblock erhalten. Bezüge zu benachbarten Abschnitten bitte fachlich prüfen."
+)
+UNCHECKED_SEAM = (
+    "Ein Übergang zwischen zwei Lesefenstern konnte nicht gemeinsam geprüft werden; die "
+    "Themenblöcke beider Seiten bleiben getrennt. Abschnittsübergreifende Bezüge bitte prüfen."
+)
+
+
+def _rejected_structure(error):
+    """A model answer that failed partition/ID checks or reported complete=false."""
+    return isinstance(error, (TaskValidationError, IncompleteTaskError)) and getattr(
+        error, "response_failure_reason", None
+    ) in {"source_validation", "model_incomplete"}
 
 
 @dataclass
@@ -213,10 +229,19 @@ def _windows(document, units, runner):
     return windows
 
 
-async def structure_document(document, runner):
+FALLBACK_WINDOW = 4
+
+
+async def structure_document(document, runner, rejections=None):
+    """Plan one document. Rejected small windows fall back to one block per element.
+
+    `rejections` collects the final rejection errors of such windows so the caller can
+    keep the stage open for a later retry instead of reporting a fully checked plan.
+    """
     units = source_units(document)
     jobs, windows, groups, global_ids, uncertainties = [], [], [], set(), []
     model_id_maps = {}
+    rejections = [] if rejections is None else rejections
 
     async def read_window(window):
         model_ids = structure_id_map(window)
@@ -228,12 +253,33 @@ async def structure_document(document, runner):
                 DocumentStructureResponse,
                 lambda value: validate_structure(value, model_ids, model_ids),
             )
-        except (BudgetExceededError, IncompleteTaskError) as error:
+        except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
             from .structured_tasks import can_split
 
-            if not can_split(error):
+            rejected = _rejected_structure(error)
+            if not (can_split(error) or rejected):
                 raise
             items = list(window.items())
+            if rejected and len(items) <= FALLBACK_WINDOW:
+                # A rejected answer must not discard the whole document. Small
+                # windows keep each element as its own block (always a valid
+                # partition), the missing model judgment stays visible and the
+                # stage stays open for a retry. Larger windows are narrowed first,
+                # which bounds the extra calls of a persistently failing model.
+                windows.append(window)
+                groups.extend(
+                    DocumentGroup(
+                        topic=fragment.label or identifier,
+                        role="uncertain",
+                        primary_ids=[identifier],
+                        uncertainty=REJECTED_ELEMENT,
+                    )
+                    for identifier, fragment in items
+                )
+                if REJECTED_ELEMENT not in uncertainties:
+                    uncertainties.append(REJECTED_ELEMENT)
+                rejections.append((list(window), error))
+                return
             if len(items) == 1:
                 try:
                     parts = _split_unit(*items[0])
@@ -262,6 +308,7 @@ async def structure_document(document, runner):
     for left, right in pairwise(windows):
         runner.check_pause()
         left_ids, right_ids = list(left), list(right)
+        response = None
         while True:
             ids = left_ids + right_ids
             boundary_units = {i: units[i] for i in ids}
@@ -293,15 +340,27 @@ async def structure_document(document, runner):
                     lambda value, scope=model_ids: validate_structure(value, scope, scope),
                 )
                 break
-            except BudgetExceededError:
+            except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
+                from .structured_tasks import can_split
+
+                if not (can_split(error) or _rejected_structure(error)):
+                    raise
                 if len(left_ids) == len(right_ids) == 1:
-                    raise BudgetExceededError(
-                        "Selbst beide Grenzstellen passen nicht gemeinsam ins Budget; Übergangsprüfung bleibt offen."
-                    ) from None
+                    # Both windows keep their own validated plan. Dropping the whole
+                    # document because one seam cannot be reviewed loses far more.
+                    # A rejected answer (not a deterministic size limit) stays open
+                    # and is requested again on resume.
+                    if _rejected_structure(error):
+                        rejections.append((left_ids + right_ids, error))
+                    break
                 if len(left_ids) >= len(right_ids) and len(left_ids) > 1:
                     left_ids = left_ids[len(left_ids) // 2 :]
                 else:
                     right_ids = right_ids[: max(1, len(right_ids) // 2)]
+        if response is None:
+            if UNCHECKED_SEAM not in uncertainties:
+                uncertainties.append(UNCHECKED_SEAM)
+            continue
         jobs.append(job)
         model_id_maps[job] = model_ids
         response = decode_structure(response, model_ids)
@@ -419,9 +478,10 @@ async def structure_documents(project, runner, documents):
         runner.save()
         # Use the same durable failure/resume handling as extraction. A terminal
         # rejected structure response must be eligible for an explicit later retry.
+        rejections = []
         plans = await runner.collect(
             [document],
-            lambda item: structure_document(item, runner),
+            lambda item, rejections=rejections: structure_document(item, runner, rejections),
             phase="document_structuring",
             key=lambda item: item.id,
             target=lambda item: {"document_id": item.id},
@@ -433,6 +493,22 @@ async def structure_documents(project, runner, documents):
         runner.assert_current()
         project.analysis.document_plans[document.id] = plan
         units = source_units(document, plan.spans)
+        # The document stays usable with its fallback blocks, but the stage remains
+        # open and the rejected answers are requested again on an explicit resume.
+        rejected_key = document.id + ":rejected-structure"
+        if rejections:
+            for _, error in rejections:
+                runner.allow_retry_on_resume(error)
+            note_issue(
+                project,
+                "document_structuring",
+                rejected_key,
+                error=rejections[0][1],
+                document_id=document.id,
+                fragment_ids=[units[i].id for ids, _ in rejections for i in ids if i in units],
+            )
+        else:
+            resolve_issue(project, "document_structuring", rejected_key)
         for job_id in plan.jobs:
             response = runner.project.analysis.jobs[job_id].result
             for group in response["groups"]:

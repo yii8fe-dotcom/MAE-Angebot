@@ -97,9 +97,47 @@ def test_status_rules_and_full_context_limit():
 
 
 def test_spreadsheet_formulas_are_literal_and_never_truncated():
+    import io
+
+    from openpyxl import load_workbook
+
+    from app.demo import create_demo
+    from app.exports import catalog_workbook
+
     assert safe_cell("=HYPERLINK(1)").startswith("'=")
+    # Control characters Excel cannot store no longer fail the whole export.
+    assert safe_cell("A\x0bB\x0cC\x01") == "A\nB\nC�"
+    # Continuation pieces stay exact; a leading "=" is still never a formula.
+    assert safe_cell("=1+1", guard=False) == "=1+1"
+    project = create_demo()
+    project.requirements[0].text = "=HYPERLINK(1)"
+    sheet = load_workbook(io.BytesIO(catalog_workbook(project))).active
+    assert (sheet["C2"].value, sheet["C2"].data_type) == ("'=HYPERLINK(1)", "s")
     with pytest.raises(ValueError, match="Zellgrenze"):
         safe_cell("x" * 32768)
+
+
+def test_report_export_keeps_long_texts_exact_and_survives_control_characters():
+    import io
+    from collections import defaultdict
+
+    from openpyxl import load_workbook
+
+    from app.demo import create_demo
+
+    project = create_demo()
+    # The second 1000-character piece begins with "- " (and could begin with "=").
+    long_text = "A" * 1000 + "- Toleranz ±0,1 mm " + "B" * 700
+    project.requirements[0].text = long_text
+    project.requirements[1].text = "Zeile\x0bUmbruch\x0cSeite"
+    book = load_workbook(io.BytesIO(export_workbook(project)))
+    pieces = defaultdict(list)
+    for identifier, _, piece in book["Langtexte"].iter_rows(min_row=2, values_only=True):
+        if identifier:
+            pieces[identifier].append(piece or "")
+    assert long_text in {"".join(parts) for parts in pieces.values()}
+    texts = {c.value for row in book.worksheets[0].iter_rows() for c in row}
+    assert "Zeile\nUmbruch\nSeite" in texts
 
 
 def test_api_missing_auth_and_origin(client):

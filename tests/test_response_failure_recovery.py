@@ -214,7 +214,10 @@ def test_resume_reuses_output_overflow_parents_and_retries_only_invalid_children
             if j.response_failure_reason in {"json_invalid", "output_budget"}
         ]
         assert len(rejected) > 1
-        assert sum(j.response_retry_on_resume for j in rejected) == 1
+        # Every finally rejected part may be retried on resume (siblings of a rejected
+        # part are still processed); split parents are reused, never re-requested.
+        flagged = [j for j in rejected if j.response_retry_on_resume]
+        assert flagged and all(j.response_failure_reason == "json_invalid" for j in flagged)
         split_parents = {
             json.loads(j.prompt)["source_data"]["source_fragments"][0]["id"]
             for j in rejected

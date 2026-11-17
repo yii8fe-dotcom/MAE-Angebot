@@ -154,7 +154,7 @@ def test_normal_application_start_loads_archive_without_model_calls(tmp_path, mo
         raise AssertionError("Opening a recorded project must never request inference")
 
     monkeypatch.setattr(engine, "new_client", forbidden_client)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url="http://127.0.0.1") as client:
         listed = client.get("/api/projects").json()
         assert len(listed) == 1 and listed[0]["id"] == expected.id
         project = client.get("/api/projects/latest").json()

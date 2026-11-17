@@ -141,6 +141,33 @@ def test_unreviewed_atomic_must_judgment_cannot_decide_final_eligibility(status)
     assert reviewed.rows[0].eligibility == ("eligible" if status == "fulfilled" else "excluded")
 
 
+def test_saved_manual_must_requirement_keeps_decision_open_before_reanalysis():
+    from app.matrix_models import ManualRequirement
+
+    matrix = configuration()
+    suppliers = populate(matrix, (10,))
+    assert calculate_decision(matrix, suppliers, [], []).complete
+    # Saved in the matrix, not yet copied into the requirement list by an analysis.
+    matrix.manual_requirements = [
+        ManualRequirement(
+            id="manual-estop", title="Not-Halt", text="Not-Halt nach EN ISO 13850.", priority="Muss"
+        )
+    ]
+    decision = calculate_decision(matrix, suppliers, [], [])
+    assert not decision.complete and decision.rows[0].eligibility == "unclear"
+    results = [
+        {
+            "supplier_id": "0",
+            "requirement_id": "manual-estop",
+            "status": "fulfilled",
+            "reviewed_at": "2026-11-17T12:00:00+00:00",
+        }
+    ]
+    assert calculate_decision(matrix, suppliers, results, []).complete
+    matrix.manual_requirements[0].priority = "Soll"
+    assert calculate_decision(matrix, suppliers, [], []).complete
+
+
 def test_manual_must_reviews_and_criteria_without_requirement_links():
     matrix = configuration()
     suppliers = populate(matrix, (10,))

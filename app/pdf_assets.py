@@ -7,12 +7,22 @@ from uuid import uuid4
 
 import pypdfium2 as pdfium
 
+from .budgeting import BudgetExceededError
 from .documents import MAX_FILE_BYTES, clean_name
 from .models import Document
 from .store import DATA_DIR
 
 RENDER_DPI = 200
+MAX_PAGE_PIXELS = 32_000_000
 _PDFIUM_LOCK = threading.Lock()  # PDFium must not run on concurrent threads.
+
+
+class PageRenderError(BudgetExceededError):
+    """One page cannot become a page image; only that page remains an open point."""
+
+
+def page_pixels(width: float, height: float) -> float:
+    return width * height * (RENDER_DPI / 72) ** 2
 
 
 def asset_dir(document: Document, root: Path = DATA_DIR) -> Path:
@@ -31,12 +41,26 @@ def prepare_pdf(name, data, kind, reader="copilot_vision", root: Path = DATA_DIR
             count = len(pdf)
             if not 1 <= count <= 100:
                 raise ValueError("Der Prototyp unterstützt 1 bis 100 Seiten pro PDF.")
+            # Reject before any page is read and billed; a later run would stop at this page.
+            oversized = [
+                index + 1
+                for index in range(count)
+                if page_pixels(*pdf.get_page_size(index)) > MAX_PAGE_PIXELS
+            ]
     except ValueError:
         raise
     except Exception as exc:
         raise ValueError(
             "Die PDF konnte nicht geöffnet werden. Bitte eine gültige, unverschlüsselte Datei verwenden."
         ) from exc
+    if oversized:
+        raise ValueError(
+            "PDF-Seite "
+            + ", ".join(map(str, oversized))
+            + " überschreitet bei 200 dpi das Bildlimit von 32 Millionen Pixeln "
+            "(z. B. Großformatzeichnung). Bitte diese Seiten getrennt oder in kleinerem "
+            "Format bereitstellen; es wird nicht automatisch verkleinert."
+        )
     digest = hashlib.sha256(data).hexdigest()
     doc = Document(
         id=uuid4().hex[:20],
@@ -64,21 +88,36 @@ def render_page(document: Document, page_number: int, root: Path = DATA_DIR) -> 
         if output.exists():
             return output
         with pdfium.PdfDocument(directory / "source.pdf") as pdf:
-            pdf.init_forms()
-            page = pdf[page_number - 1]
-            width, height = page.get_size()
-            if width * height * (RENDER_DPI / 72) ** 2 > 32_000_000:
-                raise ValueError(
-                    "Diese großformatige PDF-Seite überschreitet das Bildlimit bei 200 dpi. Sie wird nicht automatisch verkleinert."
-                )
-            bitmap = page.render(scale=RENDER_DPI / 72)
-            temporary = output.with_suffix(f".{uuid4().hex}.tmp")
+            failed = PageRenderError(
+                f"PDF-Seite {page_number} konnte nicht als Seitenbild erzeugt werden "
+                "und bleibt als offener Punkt am Original zu prüfen."
+            )
             try:
-                with bitmap.to_pil() as image:
-                    image.save(temporary, format="PNG")
-                temporary.replace(output)
+                pdf.init_forms()
+                page = pdf[page_number - 1]
+            except pdfium.PdfiumError as error:
+                raise failed from error
+            try:
+                width, height = page.get_size()
+                if page_pixels(width, height) > MAX_PAGE_PIXELS:
+                    # Recoverable per page: the run continues and the page stays an open point.
+                    raise PageRenderError(
+                        f"PDF-Seite {page_number} überschreitet bei 200 dpi das Bildlimit von "
+                        "32 Millionen Pixeln. Sie wird nicht automatisch verkleinert und bleibt "
+                        "als offener Punkt am Original zu prüfen."
+                    )
+                try:
+                    bitmap = page.render(scale=RENDER_DPI / 72)
+                except pdfium.PdfiumError as error:
+                    raise failed from error
+                temporary = output.with_suffix(f".{uuid4().hex}.tmp")
+                try:
+                    with bitmap.to_pil() as image:
+                        image.save(temporary, format="PNG")
+                    temporary.replace(output)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                    bitmap.close()
             finally:
-                temporary.unlink(missing_ok=True)
-                bitmap.close()
                 page.close()
     return output

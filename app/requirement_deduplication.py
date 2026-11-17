@@ -106,6 +106,19 @@ async def deduplicate_requirements(project, runner):
     project.analysis.metrics["deduplicated_requirements"] = len(kept)
     project.analysis.metrics["merged_duplicates"] = len(raw) - len(kept)
     removed = {identifier for identifier, canonical in id_map.items() if identifier != canonical}
+    reviewed = sorted(
+        {r.requirement_id for r in project.results if r.requirement_id in removed and r.reviewed_at}
+    )
+    if reviewed:
+        # A human review belongs to the merged-away wording; it cannot silently move
+        # to the kept entry, but its removal must not go unnoticed either.
+        warning = (
+            f"{len(reviewed)} fachlich geprüfte Anforderung(en) wurden als Dublette "
+            f"zusammengeführt ({', '.join(reviewed)}). Die Prüfung gilt nicht automatisch "
+            "für die beibehaltene Anforderung; bitte diese fachlich prüfen."
+        )
+        if warning not in project.analysis.warnings:
+            project.analysis.warnings.append(warning)
     project.results = [r for r in project.results if r.requirement_id not in removed]
     for issue in project.analysis.processing_issues.values():
         if issue.requirement_id in removed:

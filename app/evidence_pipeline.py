@@ -38,8 +38,14 @@ from .retrieval import (
     unique_citations,
     validate_citations,
 )
-from .structured_tasks import IncompleteTaskError, StructuredTaskRunner, can_split, make_prompt
-from .validation_feedback import invalid_field, prefix_feedback
+from .structured_tasks import (
+    IncompleteTaskError,
+    StructuredTaskRunner,
+    TaskValidationError,
+    can_split,
+    make_prompt,
+)
+from .validation_feedback import combine_errors, invalid_field, prefix_feedback
 from .work_pool import PauseRequested
 
 EVIDENCE_VERSION = "mae-evidence-v13-catalogue-batched"
@@ -71,6 +77,27 @@ def supplier_documents(project, supplier):
     if not documents or any(d.kind != "offer" for d in documents):
         raise ValueError("Das aktive Lieferantenpaket fehlt oder enthält kein Angebotsdokument.")
     return documents
+
+
+MANUAL_SOURCE = "Manuell festgelegte Anforderung"
+
+
+def explicit_catalogue(project):
+    """Catalogue entries supplied by the user, never requirements an analysis extracted.
+
+    In catalogue_batched mode project.requirements holds the extracted specification
+    after a run. Treating it as the catalogue again maps every requirement against
+    the extracted list itself on the next start.
+    """
+    analysed = {
+        a.id for a in [*project.analysis.extracted_requirements, *project.analysis.requirements]
+    }
+    return [
+        r
+        for r in project.requirements
+        if r.id not in analysed
+        and not (getattr(r, "evidence", None) and r.original_source != MANUAL_SOURCE)
+    ]
 
 
 def _check_pause(project, store):
@@ -123,18 +150,17 @@ def _validate_source_response(result, fragments, primary=None):
     if isinstance(result, ReferenceContextResponse):
         validate_citations(result.evidence, fragments)
         return
-    items = result.requirements if isinstance(result, ReferenceResponse) else result.claims
-    for index, item in enumerate(items):
+    field = "requirements" if isinstance(result, ReferenceResponse) else "claims"
+    # Check EVERY item before rejecting: the single correction round must learn
+    # about all violations, otherwise a large packet fails on the second bad quote.
+    errors = []
+    for index, item in enumerate(getattr(result, field)):
         try:
             validate_citations(item.evidence, fragments)
         except ValueError as error:
-            for entry in getattr(error, "validation_feedback", []):
-                entry["field"] = [
-                    "requirements" if isinstance(result, ReferenceResponse) else "claims",
-                    index,
-                    *entry["field"],
-                ]
-            raise
+            prefix_feedback(error, field, index)
+            errors.append(error)
+            continue
         if primary is not None and not any(
             evidence.document_id == fragment.document_id
             and evidence.section_id == fragment.section_id
@@ -142,23 +168,29 @@ def _validate_source_response(result, fragments, primary=None):
             for evidence in item.evidence
             for fragment in primary
         ):
-            raise invalid_field(
-                "Die neue Aussage braucht mindestens einen Originalbeleg aus primary_fragment_ids. Kontext allein darf hier keine zusätzliche Aussage erzeugen; dessen eigener primärer Auftrag ist zuständig.",
-                "requirements" if isinstance(result, ReferenceResponse) else "claims",
-                index,
-                "evidence",
-                rule="primary_source_anchor",
-                model_reason="A new obligation needs an original citation from primary_fragment_ids. Context-only obligations belong to their own primary task.",
+            errors.append(
+                invalid_field(
+                    "Die neue Aussage braucht mindestens einen Originalbeleg aus primary_fragment_ids. Kontext allein darf hier keine zusätzliche Aussage erzeugen; dessen eigener primärer Auftrag ist zuständig.",
+                    field,
+                    index,
+                    "evidence",
+                    rule="primary_source_anchor",
+                    model_reason="A new obligation needs an original citation from primary_fragment_ids. Context-only obligations belong to their own primary task.",
+                )
             )
         if isinstance(item, AtomicRequirementRecord) and (item.id or item.criterion_ids):
-            raise invalid_field(
-                "Die Extraktion darf keine Kriterien- oder Anforderungs-IDs erfinden.",
-                "requirements",
-                index,
-                "id" if item.id else "criterion_ids",
-                rule="no_generated_ids",
-                model_reason="Do not invent criterion or requirement IDs during extraction.",
+            errors.append(
+                invalid_field(
+                    "Die Extraktion darf keine Kriterien- oder Anforderungs-IDs erfinden.",
+                    "requirements",
+                    index,
+                    "id" if item.id else "criterion_ids",
+                    rule="no_generated_ids",
+                    model_reason="Do not invent criterion or requirement IDs during extraction.",
+                )
             )
+    if errors:
+        raise errors[0] if len(errors) == 1 else combine_errors(errors)
 
 
 def _validate_condition_packet(result, fragments, request):
@@ -242,7 +274,7 @@ async def _reference_pass(project, runner, fragments):
     bundles = as_bundles(fragments)
 
     async def extract(bundle):
-        return await bundle_source_task(runner, bundle, "reference", EXTRACT, ReferenceResponse)
+        return await extract_bundle(runner, bundle, "reference", EXTRACT, ReferenceResponse)
 
     extracted = await runner.collect(
         bundles,
@@ -255,7 +287,9 @@ async def _reference_pass(project, runner, fragments):
         },
     )
     runner.assert_current()
-    for bundle, results in extracted:
+    for bundle, (results, failures) in extracted:
+        # collect() resolved this unit's old issue; rejected parts reopen it.
+        note_partial_failures(project, "reference_extraction", bundle, failures)
         for actual, response, job in results:
             for fragment in actual:
                 _record_coverage(project, runner.store, fragment, "reference", job)
@@ -322,8 +356,8 @@ async def bundle_source_task(runner, bundle, kind, instruction, response_model, 
             ),
         )
         return [(bundle.primary, result, job)]
-    except (IncompleteTaskError, BudgetExceededError) as error:
-        if not can_split(error):
+    except (IncompleteTaskError, BudgetExceededError, TaskValidationError) as error:
+        if not (can_split(error) or _rejected_extraction(kind, error)):
             raise
         try:
             parts = split_bundle(bundle)
@@ -331,15 +365,82 @@ async def bundle_source_task(runner, bundle, kind, instruction, response_model, 
             # Keep the terminal model failure and its durable job identity.
             # A minimum-sized source is not itself proof of an input overflow.
             raise error from None
-        children = []
+        children, failures = [], []
         for child in parts:
             runner.check_pause()
-            children.extend(
-                await bundle_source_task(
-                    runner, child, kind, instruction, response_model, extra_payload
+            try:
+                children.extend(
+                    await bundle_source_task(
+                        runner, child, kind, instruction, response_model, extra_payload
+                    )
                 )
-            )
+            except PartialBundleError as partial:
+                children.extend(partial.results)
+                failures.extend(partial.failures)
+            except (IncompleteTaskError, BudgetExceededError, TaskValidationError) as failure:
+                # Extraction parts are independent catalogue sources: one rejected
+                # part must not discard its validated siblings. Other task kinds
+                # keep their all-or-nothing contract.
+                if kind not in EXTRACTION_KINDS or not _item_failure(failure):
+                    raise
+                runner.allow_retry_on_resume(failure)
+                failures.append((child, failure))
+        if failures:
+            raise PartialBundleError(children, failures)
         return children
+
+
+EXTRACTION_KINDS = {"reference", "claim_extraction"}
+# Malformed JSON/schema is no evidence of packet size and is not split (unchanged policy).
+# A complete=false answer is the model's own size signal; citation failures grow with
+# the number of extracted items, so a smaller part has a real chance to validate.
+_REJECTED_RESPONSES = {"source_validation", "model_incomplete"}
+
+
+class PartialBundleError(Exception):
+    """Some split parts of one source bundle stayed rejected; validated parts remain usable."""
+
+    def __init__(self, results, failures):
+        super().__init__("Teile des Quellenpakets wurden nicht gültig verarbeitet.")
+        self.results = results
+        self.failures = failures
+
+
+def _rejected_extraction(kind, error):
+    """A rejected extraction answer is retried in smaller parts instead of being dropped.
+
+    Large topic blocks make one imperfect quote or a complete=false answer likely; the
+    whole block then vanished from the catalogue. Smaller parts keep every rule intact.
+    """
+    return (
+        kind in EXTRACTION_KINDS
+        and isinstance(error, (TaskValidationError, IncompleteTaskError))
+        and getattr(error, "response_failure_reason", None) in _REJECTED_RESPONSES
+    )
+
+
+def _item_failure(error):
+    return isinstance(error, BudgetExceededError) or getattr(error, "recoverable_for_item", False)
+
+
+async def extract_bundle(runner, bundle, kind, instruction, response_model):
+    """Return (validated part results, rejected parts) for one extraction bundle."""
+    try:
+        return await bundle_source_task(runner, bundle, kind, instruction, response_model), []
+    except PartialBundleError as partial:
+        return partial.results, partial.failures
+
+
+def note_partial_failures(project, phase, bundle, failures):
+    if failures:
+        note_issue(
+            project,
+            phase,
+            bundle.id,
+            error=failures[0][1],
+            document_id=bundle.primary[0].document_id,
+            fragment_ids=[f.id for child, _ in failures for f in child.primary],
+        )
 
 
 async def _map_requirements(project, runner):
@@ -347,7 +448,7 @@ async def _map_requirements(project, runner):
 
     project.run.stage = "mapping"
     matrix = getattr(project, "matrix", None)
-    catalog = getattr(project, "catalog_requirements", []) or project.requirements
+    catalog = getattr(project, "catalog_requirements", []) or explicit_catalogue(project)
     if matrix:
         candidates = [_criterion_payload(c) for c in matrix.criteria if c.active]
     else:

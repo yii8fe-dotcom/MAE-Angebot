@@ -67,9 +67,11 @@ def comparison_diagnostics(project):
         "progress": comparison_progress(project),
         "packets": [p.model_dump(exclude={"topic"}) for p in plan.packets] if plan else [],
         "plan_fingerprint": plan.fingerprint if plan else None,
-        "sessions": [s.model_dump() for s in project.analysis.comparison_sessions.values()],
+        "sessions": [s.model_dump() for s in tuple(project.analysis.comparison_sessions.values())],
         "calls": [
-            j.model_dump(include=job_fields) for j in project.analysis.jobs.values() if j.session_id
+            j.model_dump(include=job_fields)
+            for j in tuple(project.analysis.jobs.values())
+            if j.session_id
         ],
         "cache_scope": "Provider telemetry only; cross-session cache reuse is not assumed.",
         "raw_context_export": "MAE-Projekt.json: session job_ids resolve ordered prompts and response_text.",
@@ -77,14 +79,19 @@ def comparison_diagnostics(project):
 
 
 def comparison_progress(project):
+    # Sync handlers read in a worker thread while the run inserts journal entries on
+    # the event loop. tuple(dict.values()) copies atomically; Python-level iteration
+    # over the live dict can fail with "dictionary changed size during iteration".
     analysis = project.analysis
-    current = [s for s in analysis.comparison_sessions.values() if s.run_id == project.run.id]
+    current = [
+        s for s in tuple(analysis.comparison_sessions.values()) if s.run_id == project.run.id
+    ]
     call_ids = {i for s in current for i in s.job_ids}
-    calls = [j for j in analysis.jobs.values() if j.id in call_ids]
+    calls = [j for j in tuple(analysis.jobs.values()) if j.id in call_ids]
     valid = {(r.supplier_id, r.requirement_id) for r in project.results}
     opened = {
         (i.supplier_id, i.requirement_id)
-        for i in analysis.processing_issues.values()
+        for i in tuple(analysis.processing_issues.values())
         if i.phase == "comparison" and i.status != "resolved" and i.supplier_id and i.requirement_id
     }
     processed = valid | opened
@@ -167,12 +174,14 @@ def project_view(project, summary=False):
             {(record.document_id, record.section_id) for record in coverage if record.complete}
         ),
         processing_issue_counts=dict(
-            Counter(i.status for i in analysis.processing_issues.values())
+            Counter(i.status for i in tuple(analysis.processing_issues.values()))
         ),
         effective_job_output_limits=sorted(
             {j.effective_output_limit for j in jobs if j.effective_output_limit is not None}
         ),
-        stages={key: stage.model_dump(exclude={"jobs"}) for key, stage in analysis.stages.items()},
+        stages={
+            key: stage.model_dump(exclude={"jobs"}) for key, stage in tuple(analysis.stages.items())
+        },
         comparison_progress=comparison_progress(project),
     )
     return result

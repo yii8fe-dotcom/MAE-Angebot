@@ -2,6 +2,7 @@ import type { MatrixConfiguration, WeightScenario } from "../matrixTypes";
 import { groupNames } from "../matrixTypes";
 import { Plus } from "lucide-react";
 import { standardEntries } from "../standardMatrix";
+import { weightSumLabel } from "../matrixLogic";
 
 export function NumericField({
   label,
@@ -226,12 +227,9 @@ export function MatrixConfigEditor({
             </div>
             <p className="field-hint">
               Summe Hauptgruppen:{" "}
-              {Object.values(scenario.main)
-                .reduce<number>((n, v) => n + (v ?? 0), 0)
-                .toLocaleString("de", {
-                  style: "percent",
-                  maximumFractionDigits: 4,
-                })}
+              {weightSumLabel(
+                Object.values(scenario.main).reduce<number>((n, v) => n + (v ?? 0), 0),
+              )}
               . Leere Werte bleiben unbekannt; 0 % ist eine bewusste Eingabe.
             </p>
             <details className="decision-details">

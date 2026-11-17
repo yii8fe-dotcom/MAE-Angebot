@@ -171,6 +171,10 @@ def calculate_decision(
     for criterion in active:
         if criterion.must:
             must_ids.update(criterion.requirement_ids)
+    # A manual Muss requirement counts from the moment it is saved, not only after the
+    # next analysis copies it into the requirement list: without an assessment it must
+    # keep the decision open instead of allowing a final ranking.
+    must_ids.update(r.id for r in matrix.manual_requirements if r.priority == "Muss")
     rows = []
     for supplier in suppliers:
         sid = _get(supplier, "id")

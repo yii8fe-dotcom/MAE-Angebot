@@ -1,6 +1,7 @@
 """Transactional local checkpoints and immutable revisions; legacy JSON is retained."""
 
 import json
+import logging
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,7 @@ from .paths import data_directory, resource_root
 
 ROOT = resource_root()
 DATA_DIR = data_directory()
+logger = logging.getLogger(__name__)
 
 
 class ProjectStore:
@@ -56,10 +58,27 @@ class ProjectStore:
         # Also migrate embedded journals in older SQLite snapshots atomically.
         for project in self.projects.values():
             self.save(project)
-        for path in self.directory.glob("*.json"):
-            if path.stem not in self.projects:
+        for path in sorted(self.directory.glob("*.json")):
+            # Legacy checkpoints were named "<project id>.json". Exports, revision
+            # downloads or diagnostics saved here must never replace SQLite state
+            # and must never prevent the application from starting.
+            if path.stem in self.projects:
+                continue
+            try:
                 project = Project.model_validate_json(path.read_text(encoding="utf-8"))
-                self.save(project)
+            except (OSError, ValueError) as error:
+                logger.warning(
+                    "Legacy-Datei %s wurde nicht importiert: %s", path.name, type(error).__name__
+                )
+                continue
+            if project.id != path.stem or project.id in self.projects:
+                logger.warning(
+                    "Legacy-Datei %s wurde nicht importiert: Dateiname und Projektkennung "
+                    "stimmen nicht überein oder das Projekt existiert bereits.",
+                    path.name,
+                )
+                continue
+            self.save(project)
         for project in self.projects.values():
             if project.run.status == "running":
                 project.run.status = "paused"
@@ -140,9 +159,15 @@ class ProjectStore:
         )
         return next_cache
 
-    def save(self, project: Project):
+    def save(self, project: Project, *, archive: Project | None = None, reason: str = ""):
+        """Persist a checkpoint; an optional prior revision is archived atomically."""
         with self.lock:
             with self._connect() as db:
+                if archive is not None:
+                    db.execute(
+                        "INSERT OR IGNORE INTO revisions VALUES (?,?,?,?,?)",
+                        (archive.id, archive.revision, reason, now(), archive.model_dump_json()),
+                    )
                 cache = self._write(db, project)
             self._journal_cache[project.id] = cache
             self.projects[project.id] = project
@@ -199,4 +224,4 @@ class ProjectStore:
         return self.projects[project_id]
 
     def latest(self):
-        return max(self.projects.values(), key=lambda p: p.created_at, default=None)
+        return max(tuple(self.projects.values()), key=lambda p: p.created_at, default=None)

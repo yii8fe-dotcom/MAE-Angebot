@@ -45,8 +45,17 @@ class SupplierConversation:
         self.receipt = None
         self.history = []
         self.observed_history_tokens = 0
-        self.observed_output_per_requirement = 0.0
+        # Provider output per call: (total output tokens incl. reasoning, row count).
+        self.output_observations = []
         self._event_sink = None
+
+    @property
+    def observed_output_per_requirement(self):
+        """Average output per row; one-row calls carry a fixed reasoning overhead and
+        are used only until a multi-row observation exists."""
+        samples = [s for s in self.output_observations if s[1] > 1] or self.output_observations
+        rows = sum(count for _, count in samples)
+        return sum(tokens for tokens, _ in samples) / rows if rows else 0.0
 
     def _prompt(self, requirements, correction, errors, first):
         task = "comparison_batch_correction" if correction else "comparison_batch"
@@ -89,7 +98,14 @@ class SupplierConversation:
                 }
             )
         )
-        demand = max(minimum, math.ceil(self.observed_output_per_requirement * len(requirements)))
+        # An estimate never demands more than the whole confirmed output budget.
+        demand = max(
+            minimum,
+            min(
+                self.runner.budget.output_tokens,
+                math.ceil(self.observed_output_per_requirement * len(requirements)),
+            ),
+        )
         while True:
             prompt = encoded(body)
             whole = "\n".join(
@@ -146,7 +162,12 @@ class SupplierConversation:
             try:
                 return self._prompt(requirements, correction, errors, False)
             except BudgetExceededError:
+                # Only an overgrown history is solved by a fresh session. If the complete
+                # first prompt does not fit either, the packet itself is too large: keep
+                # this session and let the caller split the packet.
+                fresh = self._prompt(requirements, correction, errors, True)
                 await self.close("context_budget")
+                return fresh
         # Verify the *complete* first prompt before opening an SDK session. A huge
         # offer must not cause endless empty sessions or a truncated fallback.
         return self._prompt(requirements, correction, errors, True)
@@ -396,9 +417,7 @@ class SupplierConversation:
                     last_input + (job.output_tokens or 0) if last_input else 0
                 )
                 if job.output_tokens:
-                    self.observed_output_per_requirement = max(
-                        self.observed_output_per_requirement, job.output_tokens / len(requirements)
-                    )
+                    self.output_observations.append((job.output_tokens, len(requirements)))
                 if configuration_mismatch:
                     raise ProviderTaskError(
                         "Der Provider bestätigt eine andere Modellkonfiguration."

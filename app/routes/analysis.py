@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
 from ..copilot_adapter import configured
@@ -13,11 +15,14 @@ router = APIRouter()
 
 @router.post("/api/projects/{project_id}/start")
 async def start(project_id: str, body: StartRequest, request: Request):
-    project = request.app.state.store.get(project_id)
+    request.app.state.store.get(project_id)
     if body.mode == "copilot" and not configured():
         raise ValueError(
             "GitHub Copilot ist noch nicht konfiguriert. Bitte zuerst den Zugang unter 'Copilot verbinden' prüfen."
         )
+    # A just-paused run may still be closing its SDK client.
+    await request.app.state.engine.settle()
+    project = request.app.state.store.get(project_id)
     request.app.state.engine.start(project, body)
     return project
 
@@ -99,6 +104,15 @@ class ReviewRequest(Assessment):
     evidence: list[Evidence]
     rationale: RequiredText
     clarification: str = ""
+    # "<created_at>|<reviewed_at or ''>" of the result the reviewer saw, "" if none.
+    # None keeps older clients working without the concurrency check.
+    expected_result_stamp: str | None = Field(default=None, max_length=200)
+    # Exact requirement text the reviewer saw; detects changes while no result existed.
+    expected_requirement_text: str | None = None
+
+
+def result_stamp(result):
+    return f"{result.created_at}|{result.reviewed_at or ''}" if result else ""
 
 
 @router.put("/api/projects/{project_id}/results/review")
@@ -121,8 +135,18 @@ def review(project_id: str, body: ReviewRequest, request: Request):
         ),
         None,
     )
+    if (
+        body.expected_result_stamp is not None and body.expected_result_stamp != result_stamp(prior)
+    ) or (
+        body.expected_requirement_text is not None
+        and body.expected_requirement_text != requirement.text
+    ):
+        raise HTTPException(
+            409,
+            "Die Bewertung wurde zwischenzeitlich geändert. Bitte die Ansicht neu laden und erneut prüfen.",
+        )
     result = Result(
-        **body.model_dump(),
+        **body.model_dump(exclude={"expected_result_stamp", "expected_requirement_text"}),
         mode=prior.mode if prior else "copilot",
         model=prior.model if prior else "human-review",
         reviewed_at=now(),
@@ -151,5 +175,5 @@ def revisions(project_id: str, request: Request):
 
 
 @router.get("/api/projects/{project_id}/revisions/{revision}")
-def revision(project_id: str, revision: int, request: Request):
+def revision(project_id: str, revision: Annotated[int, Path(ge=1, le=2**63 - 1)], request: Request):
     return request.app.state.store.revision(project_id, revision)

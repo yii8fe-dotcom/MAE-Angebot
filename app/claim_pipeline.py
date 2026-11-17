@@ -42,7 +42,12 @@ def validate_routes(response, claims, requirements):
 
 
 async def extract_claims(project, runner, fragments):
-    from .evidence_pipeline import _record_coverage, as_bundles, bundle_source_task
+    from .evidence_pipeline import (
+        _record_coverage,
+        as_bundles,
+        extract_bundle,
+        note_partial_failures,
+    )
 
     claims, uncertain = {}, set()
     project.analysis.coverage = {
@@ -52,7 +57,7 @@ async def extract_claims(project, runner, fragments):
     bundles = as_bundles(fragments)
 
     async def extract(bundle):
-        return await bundle_source_task(
+        return await extract_bundle(
             runner,
             bundle,
             "claim_extraction",
@@ -73,13 +78,16 @@ async def extract_claims(project, runner, fragments):
     valid_ids = {b.id for b, _ in extracted}
     uncertain.update(f.id for b in bundles if b.id not in valid_ids for f in b.sources)
     runner.assert_current()
-    for bundle, results in extracted:
+    for bundle, (results, failures) in extracted:
+        # Rejected parts stay visible: their originals are compared as uncertain sources.
+        note_partial_failures(project, "offer_claim_extraction", bundle, failures)
+        uncertain.update(f.id for child, _ in failures for f in child.sources)
         for actual, response, job in results:
             for fragment in actual:
                 _record_coverage(project, runner.store, fragment, "offer", job)
             if response.uncertainty or bundle.uncertainty or bundle.role == "uncertain":
                 uncertain.update(f.id for f in bundle.sources)
-                if response.uncertainty not in project.analysis.warnings:
+                if response.uncertainty and response.uncertainty not in project.analysis.warnings:
                     project.analysis.warnings.append(response.uncertainty)
             for draft in response.claims:
                 identifier = (

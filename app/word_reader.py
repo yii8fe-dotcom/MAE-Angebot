@@ -13,7 +13,8 @@ from xml.etree import ElementTree as ET
 
 from .models import DocumentImage, Section
 
-WORD_IMPORT_VERSION = "word-ooxml-v2"
+# v3: legacy form-field values, symbol-font characters and linear OMML formulas.
+WORD_IMPORT_VERSION = "word-ooxml-v3"
 WORD_NAMESPACES = {
     "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "http://purl.oclc.org/ooxml/wordprocessingml/main",
@@ -35,6 +36,217 @@ def properties(node):
         "attributes": attrs(node),
         "children": [properties(c) for c in node],
     }
+
+
+def _symbol_font():
+    table = {}
+    for start, characters in (
+        (0x20, " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅"),
+        (0x41, "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_"),
+        (0x61, "αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼"),
+        (0xA0, "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…"),
+        (0xC0, "ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑"),
+    ):
+        table.update({start + offset: char for offset, char in enumerate(characters)})
+    table.update({0xBF: "↵", 0xF1: "〉", 0xF2: "∫"})
+    return table
+
+
+# Word stores symbol-font glyphs as w:sym codes (often F0xx). Unmapped codes stay
+# explicitly unprocessed instead of being guessed.
+SYMBOL_FONTS = {
+    "symbol": _symbol_font(),
+    "wingdings": {
+        0x4A: "☺",
+        0x4C: "☹",
+        0x6C: "●",
+        0x6E: "■",
+        0x6F: "□",
+        0x71: "❑",
+        0x72: "❒",
+        0x75: "◆",
+        0x76: "❖",
+        0x77: "⬥",
+        0x78: "⌧",
+        0xA1: "○",
+        0xA7: "▪",
+        0xA8: "☐",
+        0xD8: "➢",
+        0xF0: "⇨",
+        0xFB: "✗",
+        0xFC: "✓",
+        0xFD: "☒",
+        0xFE: "☑",
+    },
+    "wingdings2": {0x4F: "✗", 0x50: "✓", 0x52: "☑", 0x54: "☒", 0xA3: "☐"},
+}
+
+
+def symbol_text(raw):
+    font = "".join(raw.get("font", "").split()).lower()
+    try:
+        code = int(raw.get("char", ""), 16)
+    except ValueError:
+        return ""
+    table = SYMBOL_FONTS.get(font)
+    if 0xF000 <= code <= 0xF0FF:
+        code -= 0xF000
+        if table is None:
+            return ""
+    if table is not None:
+        return table.get(code, "")
+    if code < 0x20 or 0xD800 <= code <= 0xDFFF or code > 0x10FFFF:
+        return ""
+    return chr(code)
+
+
+def _on(node):
+    return node is not None and attrs(node).get("val", "true").lower() not in {"0", "false", "off"}
+
+
+def form_field_text(field_char):
+    """Visible value of a legacy checkbox or dropdown form field (FORMCHECKBOX/FORMDROPDOWN)."""
+    data = next((c for c in field_char if local(c.tag) == "ffData"), None)
+    if data is None:
+        return ""
+    checkbox = next((c for c in data if local(c.tag) == "checkBox"), None)
+    if checkbox is not None:
+        checked = next((c for c in checkbox if local(c.tag) == "checked"), None)
+        if checked is None:
+            checked = next((c for c in checkbox if local(c.tag) == "default"), None)
+        return "☒" if _on(checked) else "☐"
+    dropdown = next((c for c in data if local(c.tag) == "ddList"), None)
+    if dropdown is not None:
+        entries = [attrs(c).get("val", "") for c in dropdown if local(c.tag) == "listEntry"]
+        chosen = next((c for c in dropdown if local(c.tag) == "result"), None)
+        if chosen is None:
+            chosen = next((c for c in dropdown if local(c.tag) == "default"), None)
+        index = attrs(chosen).get("val", "0") if chosen is not None else "0"
+        if index.isdigit() and int(index) < len(entries):
+            return entries[int(index)]
+    return ""
+
+
+_MATH_PASSTHROUGH = {
+    "oMath",
+    "r",
+    "e",
+    "num",
+    "den",
+    "sub",
+    "sup",
+    "deg",
+    "fName",
+    "lim",
+    "box",
+    "ins",
+    "moveTo",
+    "smartTag",
+    "customXml",
+    "sdt",
+    "sdtContent",
+    "hyperlink",
+}
+_MATH_IGNORED = {
+    "del",
+    "moveFrom",
+    "bookmarkStart",
+    "bookmarkEnd",
+    "proofErr",
+    "commentRangeStart",
+    "commentRangeEnd",
+    "permStart",
+    "permEnd",
+    "lastRenderedPageBreak",
+}
+
+
+def omml_text(node):
+    """Readable linear text of an OMML formula plus the structures it cannot express.
+
+    Concatenating the text nodes would turn the fraction 1/2 into "12". Unknown
+    structures keep their text but are returned, so the caller records them.
+    """
+    unknown = set()
+
+    def child(parent, name):
+        return (
+            next((c for c in parent if local(c.tag) == name), None) if parent is not None else None
+        )
+
+    def prop(parent, properties, name, default):
+        element = child(child(parent, properties), name)
+        return default if element is None else attrs(element).get("val", default)
+
+    def arg(parent, name):
+        element = child(parent, name)
+        return render(element) if element is not None else ""
+
+    def all_of(parent, name):
+        return [render(c) for c in parent if local(c.tag) == name]
+
+    def render(current):
+        tag = local(current.tag)
+        if tag in _MATH_IGNORED or tag.endswith("Pr"):
+            return ""
+        if tag == "t":
+            return current.text or ""
+        if tag == "tab":
+            return "\t"
+        if tag in {"br", "cr"}:
+            return "\n"
+        if tag == "sym":
+            symbol = symbol_text(attrs(current))
+            if not symbol:
+                unknown.add("sym")
+            return symbol
+        if tag == "oMathPara":
+            return "\n".join(all_of(current, "oMath"))
+        if tag == "f":
+            if prop(current, "fPr", "type", "bar") == "noBar":
+                unknown.add("f:noBar")
+            return f"({arg(current, 'num')})/({arg(current, 'den')})"
+        if tag == "sSup":
+            return f"{arg(current, 'e')}^({arg(current, 'sup')})"
+        if tag == "sSub":
+            return f"{arg(current, 'e')}_({arg(current, 'sub')})"
+        if tag == "sSubSup":
+            return f"{arg(current, 'e')}_({arg(current, 'sub')})^({arg(current, 'sup')})"
+        if tag == "sPre":
+            return f"_({arg(current, 'sub')})^({arg(current, 'sup')}){arg(current, 'e')}"
+        if tag == "rad":
+            degree = arg(current, "deg")
+            return (f"({degree})" if degree.strip() else "") + f"√({arg(current, 'e')})"
+        if tag == "d":
+            begin = prop(current, "dPr", "begChr", "(")
+            end = prop(current, "dPr", "endChr", ")")
+            separator = prop(current, "dPr", "sepChr", "|")
+            return begin + separator.join(all_of(current, "e")) + end
+        if tag == "nary":
+            sub, sup = arg(current, "sub"), arg(current, "sup")
+            return (
+                prop(current, "naryPr", "chr", "∫")
+                + (f"_({sub})" if sub.strip() else "")
+                + (f"^({sup})" if sup.strip() else "")
+                + f"({arg(current, 'e')})"
+            )
+        if tag == "func":
+            body = arg(current, "e")
+            return arg(current, "fName") + (body if body[:1] in "([{" and body else f"({body})")
+        if tag == "limLow":
+            return f"{arg(current, 'e')}_({arg(current, 'lim')})"
+        if tag == "limUpp":
+            return f"{arg(current, 'e')}^({arg(current, 'lim')})"
+        if tag == "eqArr":
+            return "; ".join(all_of(current, "e"))
+        if tag == "m":
+            rows = [", ".join(all_of(row, "e")) for row in current if local(row.tag) == "mr"]
+            return "[" + "; ".join(rows) + "]"
+        if tag not in _MATH_PASSTHROUGH:
+            unknown.add(tag)
+        return "".join(render(c) for c in current)
+
+    return render(node), sorted(unknown)
 
 
 def structural_children(node, wanted):
@@ -229,11 +441,31 @@ class _Inventory:
         # The full paragraph remains byte-for-byte character faithful. Anchors carry
         # character offsets, so inline images/text boxes can be located within it.
         text, anchors, formatting, fields = [], [], [], []
+        open_fields = []  # [visible legacy form value, has its own result runs]
+        math_gaps = {}
 
         def inline(current):
             tag = local(current.tag)
             if tag in {"del", "moveFrom"}:
                 return
+            if tag in {"oMath", "oMathPara"}:
+                rendered, unknown = omml_text(current)
+                offset = sum(len(t) for t in text)
+                fields.append({"offset": offset, "tag": tag, "length": len(rendered)})
+                if unknown:
+                    math_gaps[id(current)] = unknown
+                    anchors.append((current, offset))
+                text.append(rendered)
+                return
+            if tag == "sym":
+                # Symbol-font characters are text (±, Ø, ☑ …), not embedded objects.
+                symbol = symbol_text(attrs(current))
+                if symbol:
+                    fields.append(
+                        {"offset": sum(len(t) for t in text), "tag": tag, **attrs(current)}
+                    )
+                    text.append(symbol)
+                    return
             if tag in {
                 "txbxContent",
                 "blip",
@@ -261,14 +493,25 @@ class _Inventory:
             elif tag in {"pPr", "rPr"}:
                 formatting.append({"offset": sum(len(t) for t in text), **properties(current)})
             elif tag in {"instrText", "fldChar"}:
-                fields.append(
-                    {
-                        "offset": sum(len(t) for t in text),
-                        "tag": tag,
-                        "text": current.text or "",
-                        **attrs(current),
-                    }
-                )
+                entry = {
+                    "offset": sum(len(t) for t in text),
+                    "tag": tag,
+                    "text": current.text or "",
+                    **attrs(current),
+                }
+                fields.append(entry)
+                kind = attrs(current).get("fldCharType") if tag == "fldChar" else None
+                if kind == "begin":
+                    open_fields.append([form_field_text(current), False])
+                elif kind == "separate" and open_fields:
+                    open_fields[-1][1] = True
+                elif kind == "end" and open_fields:
+                    # Checkbox and dropdown fields have no result runs; Word keeps
+                    # their visible state only in ffData.
+                    value, has_result = open_fields.pop()
+                    if value and not has_result:
+                        entry["form_value"] = value
+                        text.append(value)
             elif tag == "hyperlink":
                 fields.append(
                     {
@@ -345,6 +588,24 @@ class _Inventory:
                     target,
                 )
                 self.pending.append((section, target, note_kind, attrs(anchor).get("id"), offset))
+            elif tag in {"oMath", "oMathPara"}:
+                self.unsupported(
+                    part,
+                    anchor,
+                    "Formelstruktur nur teilweise als Text erfasst ("
+                    + ", ".join(math_gaps[id(anchor)])
+                    + "); Formel am Original prüfen.",
+                    section.id,
+                )
+            elif tag == "sym":
+                raw = attrs(anchor)
+                self.unsupported(
+                    part,
+                    anchor,
+                    "Symbolzeichen ohne bekannte Unicode-Zuordnung "
+                    f"(Schrift {raw.get('font', '?')}, Zeichen {raw.get('char', '?')}).",
+                    section.id,
+                )
             else:
                 self.unsupported(
                     part,
@@ -442,7 +703,8 @@ class _Inventory:
     def blocks(self, part, node, parent=None, context=None):
         for child in node:
             tag = local(child.tag)
-            if tag == "p":
+            if tag in {"p", "oMath", "oMathPara"}:
+                # Block-level formulas are read like a paragraph, never flattened.
                 self.paragraph(part, child, parent, context)
             elif tag == "tbl":
                 self.table(part, child, parent)

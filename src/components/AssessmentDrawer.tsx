@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSessionState } from "../sessionState";
+import { removeSession, useSessionState } from "../sessionState";
 import {
   ArrowUpRight,
   CircleHelp,
@@ -7,11 +7,22 @@ import {
   FileText,
   ShieldCheck,
 } from "lucide-react";
-import { api } from "../api";
+import { api, type ReviewRequest } from "../api";
 import type { Detail, Doc, Project, Result, Status } from "../types";
 import { labels } from "../types";
 import { Modal } from "./Modal";
 import { StatusBadge } from "./StatusBadge";
+
+/** Unsaved review; `version` and `requirementText` describe what the draft was started from. */
+type ReviewDraft = {
+  version: string;
+  requirementText: string;
+  reviewer: string;
+  status: Status;
+  rationale: string;
+  clarification: string;
+  evidence: Result["evidence"];
+};
 
 export function AssessmentDrawer({
   project,
@@ -42,19 +53,39 @@ export function AssessmentDrawer({
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const draftKey = `assessment:${project.id}:${detail.requirement.id}:${detail.supplier.id}:${result?.created_at}:${result?.reviewed_at}`;
+  // The draft belongs to the pair, not to one result version: a result written
+  // meanwhile is announced instead of silently replacing typed text.
+  const version = result ? `${result.created_at}|${result.reviewed_at ?? ""}` : "";
+  const draftKey = `assessment:${project.id}:${detail.requirement.id}:${detail.supplier.id}`;
   const [reviewOpen, setReviewOpen] = useSessionState(draftKey + ":open", false);
-  const [reviewer, setReviewer] = useSessionState(draftKey + ":reviewer", result?.reviewer ?? "");
-  const [reviewStatus, setReviewStatus] = useSessionState<Status>(draftKey + ":status",
-    result?.status ?? "not_evidenced",
-  );
-  const [rationale, setRationale] = useSessionState(draftKey + ":rationale", result?.rationale ?? "");
-  const [clarification, setClarification] = useSessionState(draftKey + ":clarification",
-    result?.clarification ?? "",
-  );
-  const [evidence, setEvidence] = useSessionState<Result["evidence"]>(draftKey + ":evidence",
-    result?.evidence ?? [],
-  );
+  const [storedReview, setStoredReview] = useSessionState<ReviewDraft | null>(draftKey + ":draft", null);
+  const review: ReviewDraft = storedReview && typeof storedReview === "object"
+    && Array.isArray(storedReview.evidence)
+    ? storedReview
+    : {
+        version,
+        requirementText: detail.requirement.text,
+        reviewer: result?.reviewer ?? "",
+        status: result?.status ?? "not_evidenced",
+        rationale: result?.rationale ?? "",
+        clarification: result?.clarification ?? "",
+        evidence: result?.evidence ?? [],
+      };
+  const { reviewer, rationale, clarification, evidence } = review;
+  const reviewStatus = review.status;
+  const resultChanged = !!storedReview
+    && (review.version !== version || review.requirementText !== detail.requirement.text);
+  const changeReview = (patch: Partial<Omit<ReviewDraft, "version" | "requirementText">>) =>
+    setStoredReview({ ...review, ...patch });
+  const setReviewer = (value: string) => changeReview({ reviewer: value });
+  const setReviewStatus = (value: Status) => changeReview({ status: value });
+  const setRationale = (value: string) => changeReview({ rationale: value });
+  const setClarification = (value: string) => changeReview({ clarification: value });
+  const setEvidence = (value: Result["evidence"]) => changeReview({ evidence: value });
+  // An unsaved matrix draft would become stale (matrix version changes) with this save.
+  const [decisionDraft] = useSessionState(`decision:${project.id}:dirty`, false);
+  const decisionDirty = !!project.matrix && decisionDraft;
+  const running = project.run.status === "running";
   const supplierDocuments = new Set([
     detail.supplier.document_id,
     ...(detail.supplier.document_ids ?? []),
@@ -70,24 +101,29 @@ export function AssessmentDrawer({
     setBusy(true);
     setError("");
     try {
+      const body: ReviewRequest = {
+        requirement_id: detail.requirement.id,
+        supplier_id: detail.supplier.id,
+        status: reviewStatus,
+        rationale,
+        evidence,
+        clarification,
+        reviewer,
+        // The server rejects the review (409) if the pair changed since the draft was
+        // started or the requirement text differs from the one the draft was written
+        // against. A stale draft therefore sends its own base version, never the current.
+        expected_result_stamp: review.version ?? version,
+        expected_requirement_text: review.requirementText ?? detail.requirement.text,
+      };
       const next = await api<Project>(
         `/api/projects/${project.id}/results/review`,
-        {
-          method: "PUT",
-          body: JSON.stringify({
-            requirement_id: detail.requirement.id,
-            supplier_id: detail.supplier.id,
-            status: reviewStatus,
-            rationale,
-            evidence,
-            clarification,
-            reviewer,
-          }),
-        },
+        { method: "PUT", body: JSON.stringify(body) },
       );
       onUpdate(next);
       setReviewOpen(false);
+      removeSession(draftKey + ":draft");
     } catch (e) {
+      // The draft stays untouched, e.g. after a 409 for a meanwhile changed result.
       setError(
         e instanceof Error
           ? e.message
@@ -272,11 +308,35 @@ export function AssessmentDrawer({
         <hr />
         <button
           className="button secondary"
-          disabled={project.run.status === "running" || busy}
+          disabled={busy || (!reviewOpen && (running || decisionDirty))}
           onClick={() => setReviewOpen(!reviewOpen)}
         >
           {reviewOpen ? "Prüfung schließen" : "Fachlich prüfen / korrigieren"}
         </button>
+        {decisionDirty && (
+          <p className="field-hint" role="status">
+            Die Entscheidungsmatrix enthält ungespeicherte Änderungen. Bitte diese
+            zuerst unter „Entscheidungsmatrix“ speichern oder den Entwurf verwerfen;
+            eine fachliche Prüfung erzeugt eine neue Projektversion.
+          </p>
+        )}
+        {resultChanged && (
+          <div className="information-note" role="status">
+            <Clock3 size={18} />
+            <p>
+              Die Bewertung wurde zwischenzeitlich aktualisiert. Dein Entwurf bleibt
+              erhalten; bitte den aktuellen Stand oben prüfen.{" "}
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => removeSession(draftKey + ":draft")}
+              >
+                Entwurf verwerfen und aktuellen Stand übernehmen
+              </button>
+            </p>
+          </div>
+        )}
         {reviewOpen && (
           <form
             className="assessment-review"
@@ -427,7 +487,7 @@ export function AssessmentDrawer({
             <button
               className="button primary"
               disabled={
-                busy || !reviewer.trim() || rationale.trim().length < 10
+                busy || running || decisionDirty || !reviewer.trim() || rationale.trim().length < 10
               }
               type="submit"
             >

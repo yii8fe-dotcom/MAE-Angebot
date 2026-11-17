@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { groupNames, type Criterion, type WeightScenario } from "../matrixTypes";
-import { normalizeDirectScenario, weightProblems } from "../matrixLogic";
+import { normalizeDirectScenario, weightProblems, weightSumLabel } from "../matrixLogic";
 import { NumericField } from "./MatrixConfigEditor";
 
 const percent = (value: number) => value.toLocaleString("de", { style: "percent", maximumFractionDigits: 4 });
@@ -31,7 +31,7 @@ export function WeightingEditor({ criteria, defaults, value, onChange, disabled 
           percent max={100} value={scenario.main[group]}
           onChange={v => update({ ...scenario, main: { ...scenario.main, [group]: v } })} />)}
       </div>
-      <p className="field-hint">Summe Hauptgruppen: {percent(Object.values(scenario.main).reduce<number>((sum, v) => sum + (v ?? 0), 0))}</p>
+      <p className="field-hint">Summe Hauptgruppen: {weightSumLabel(Object.values(scenario.main).reduce<number>((sum, v) => sum + (v ?? 0), 0))}</p>
       <details className="decision-details"><summary>Unterkriterien gewichten</summary>
         {Object.entries(groupNames).map(([group, label]) => {
           const members = criteria.filter(c => c.active && c.group_id === group);
@@ -39,7 +39,7 @@ export function WeightingEditor({ criteria, defaults, value, onChange, disabled 
             {members.map(c => <NumericField key={c.id} label={`${c.position} · ${c.title} (%)`}
               percent max={100} value={scenario.sub[c.id]}
               onChange={v => update({ ...scenario, sub: { ...scenario.sub, [c.id]: v } })} />)}
-          </div><p className="field-hint">Summe {label}: {percent(members.reduce((sum, c) => sum + (scenario.sub[c.id] ?? 0), 0))}</p></div>;
+          </div><p className="field-hint">Summe {label}: {weightSumLabel(members.reduce((sum, c) => sum + (scenario.sub[c.id] ?? 0), 0))}</p></div>;
         })}
       </details>
       {hasRules && <label className="check-field"><input type="checkbox"

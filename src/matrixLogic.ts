@@ -1,4 +1,55 @@
-import { groupNames, type Criterion, type WeightScenario } from "./matrixTypes";
+import { groupNames, type Criterion, type MatrixConfiguration, type WeightScenario } from "./matrixTypes";
+
+/** Same id set as the backend: overall must checks plus must criteria without mapped requirements. */
+export function withValidMandatoryReviews(config: MatrixConfiguration): MatrixConfiguration {
+  const ids = new Set([
+    ...config.mandatory.map((m) => m.id),
+    ...config.criteria.filter((c) => c.must && !c.requirement_ids.length).map((c) => c.id),
+  ]);
+  return {
+    ...config,
+    mandatory_reviews: config.mandatory_reviews.filter((r) => ids.has(r.mandatory_id)),
+  };
+}
+
+/** Readable checks for values the server would otherwise reject without a field name. */
+export function configurationProblems(config: MatrixConfiguration): string[] {
+  const problems: string[] = [];
+  for (const score of config.scores) {
+    if (score.points != null && (!Number.isFinite(score.points) || score.points < 0 || score.points > 10)) {
+      const title = config.criteria.find((c) => c.id === score.criterion_id)?.title ?? score.criterion_id;
+      problems.push(`Punkte für „${title}“ müssen zwischen 0 und 10 liegen.`);
+    }
+  }
+  if (!Number.isFinite(config.max_malus) || config.max_malus < 0 || config.max_malus > 1)
+    problems.push("Der maximale Malus muss zwischen 0 und 100 % liegen.");
+  if ((config.manual_requirements ?? []).some((r) => !r.title.trim() || !r.text.trim()))
+    problems.push("Eigene Anforderungen benötigen eine Bezeichnung und einen Anforderungstext.");
+  return problems;
+}
+
+/** Small change marker of a saved matrix. The immutable template is left out. */
+export function matrixStamp(matrix: MatrixConfiguration | null | undefined): string {
+  if (!matrix) return "";
+  const text = JSON.stringify({ ...matrix, template: null });
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second ^ code, 0x5bd1e995);
+  }
+  return `${matrix.revision}:${text.length}:${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
+}
+
+const sumFormat = { style: "percent", maximumFractionDigits: 4 } as const;
+/** An invalid sum must never read as "100 %" because of rounding. */
+export function weightSumLabel(sum: number): string {
+  const text = sum.toLocaleString("de", sumFormat);
+  if (Math.abs(sum - 1) <= 1e-8 || text !== (1).toLocaleString("de", sumFormat)) return text;
+  // Outside the 1e-8 tolerance ten decimals always show the deviation, e.g. 99,999999 %.
+  return sum.toLocaleString("de", { style: "percent", maximumFractionDigits: 10 });
+}
 
 export function weightProblems(scenario: WeightScenario, criteria: Criterion[]): string[] {
   const problems: string[] = [];

@@ -3,6 +3,7 @@ import { api } from "../api";
 import { compatibleModelOptions, defaultModelOptions } from "../modelOptions";
 import type { Connection, HistoryItem, Project, View } from "../types";
 import type { WeightScenario } from "../matrixTypes";
+import { withValidMandatoryReviews } from "../matrixLogic";
 import { writeSession } from "../sessionState";
 import { loadWorkspaceProject, restoreWorkspace } from "../workspaceSession";
 
@@ -35,6 +36,26 @@ export function useComparison() {
 
   const refreshHistory = () =>
     api<HistoryItem[]>("/api/projects").then(setHistory);
+  /** A late response never replaces another selected comparison or a newer saved state. */
+  function applyProject(next: Project, onlyNewer = false) {
+    setProject((current) =>
+      current && current.id !== next.id
+        ? current
+        : current && onlyNewer && next.run.updated_at < current.run.updated_at
+          ? current
+          : next,
+    );
+  }
+  /** Mutation routes return the raw project; the summary adds progress-only fields. */
+  function refreshSummary(id: string) {
+    void api<Project>("/api/projects/" + id + "?summary=true")
+      .then((next) => applyProject(next, true))
+      .catch(() => {});
+  }
+  function updateProject(next: Project) {
+    applyProject(next);
+    refreshSummary(next.id);
+  }
   function selectProject(next: Project) {
     setProject(next);
     setMode(next.run.mode ?? (next.is_demo ? "demo" : "copilot"));
@@ -113,7 +134,7 @@ export function useComparison() {
           },
         );
         if (!controller.signal.aborted) {
-          setProject(next);
+          applyProject(next, true);
           stamp = `${next.id}:${next.revision ?? 1}:${next.run.id ?? ""}:${next.run.updated_at}`;
           setPollError("");
           if (next.run.status !== "running")
@@ -173,13 +194,13 @@ export function useComparison() {
         const saved = await api<Project>(`/api/projects/${project.id}/matrix`, {
           method: "PUT",
           body: JSON.stringify({
-            ...project.matrix,
+            ...withValidMandatoryReviews(project.matrix),
             scenarios: project.matrix.scenarios.map(s => s.id === project.matrix!.active_scenario_id ? weights : s),
           }),
         });
-        setProject(saved);
+        applyProject(saved);
       }
-      setProject(
+      updateProject(
         await api<Project>(`/api/projects/${project.id}/start`, {
           method: "POST",
           body: JSON.stringify({
@@ -204,7 +225,7 @@ export function useComparison() {
   const control = (command: "pause" | "cancel") =>
     action(command, async () => {
       if (project)
-        setProject(
+        updateProject(
           await api<Project>(`/api/projects/${project.id}/control`, {
             method: "POST",
             body: JSON.stringify({ action: command }),
@@ -270,7 +291,7 @@ export function useComparison() {
     confirmLive,
     setConfirmLive,
     selectProject,
-    updateProject: setProject,
+    updateProject,
     refreshHistory,
     loadDemo,
     loadProject,

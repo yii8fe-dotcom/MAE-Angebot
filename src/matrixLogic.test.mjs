@@ -1,5 +1,12 @@
 import test, { assert } from "./browserTestHarness.test.ts";
-import { normalizeDirectScenario } from "./matrixLogic.ts";
+import {
+  configurationProblems,
+  matrixStamp,
+  normalizeDirectScenario,
+  weightSumLabel,
+  withValidMandatoryReviews,
+} from "./matrixLogic.ts";
+import { errorMessage } from "./api.ts";
 const groups = ["quality", "performance", "service", "supplier"];
 const criteria = groups.map((group) => ({
   id: group,
@@ -64,4 +71,50 @@ test("zero sums and conflicting rules never invent weights", () => {
     () => normalizeDirectScenario(conflict, criteria),
     /widerspricht/,
   );
+});
+test("weight sums that fail validation never read as 100 %", () => {
+  assert.ok(weightSumLabel(0.99999999).startsWith("99,999999"));
+  assert.ok(weightSumLabel(1.00000002).startsWith("100,000002"));
+  assert.equal(weightSumLabel(0.1 + 0.2 + 0.7), weightSumLabel(1));
+  assert.ok(weightSumLabel(0.4).startsWith("40"));
+});
+test("overall must reviews follow the backend id set before saving", () => {
+  const config = {
+    criteria: [
+      { id: "mapped", must: true, requirement_ids: ["r1"] },
+      { id: "open", must: true, requirement_ids: [] },
+    ],
+    mandatory: [{ id: "safety" }],
+    mandatory_reviews: ["mapped", "open", "safety"].map((id) => ({ supplier_id: "s", mandatory_id: id })),
+  };
+  const result = withValidMandatoryReviews(config);
+  assert.equal(result.mandatory_reviews.map((r) => r.mandatory_id).join(","), "open,safety");
+  assert.equal(config.mandatory_reviews.length, 3);
+});
+test("configuration problems name points, malus and manual requirements", () => {
+  const config = {
+    criteria: [{ id: "c", title: "Taktzeit" }],
+    scores: [{ criterion_id: "c", points: 12 }],
+    max_malus: 1.5,
+    manual_requirements: [{ title: " ", text: "Sollwert" }],
+  };
+  const problems = configurationProblems(config).join(" ");
+  assert.ok(problems.includes("Taktzeit") && problems.includes("0 und 10"));
+  assert.ok(problems.includes("Malus"));
+  assert.ok(problems.includes("Bezeichnung"));
+  assert.equal(configurationProblems({ ...config, scores: [], max_malus: 0.05, manual_requirements: [] }).length, 0);
+});
+test("matrix stamp ignores the template and detects saved changes", () => {
+  const matrix = { template: { profiles: [] }, revision: 3, scores: [{ points: 5 }] };
+  assert.equal(matrixStamp(matrix), matrixStamp({ ...matrix, template: { profiles: [{ id: "x" }] } }));
+  assert.ok(matrixStamp(matrix) !== matrixStamp({ ...matrix, scores: [{ points: 6 }] }));
+  assert.ok(matrixStamp(matrix).length < 64);
+});
+test("validation lists from the server become readable German field messages", () => {
+  const message = errorMessage([
+    { loc: ["body", "scores", 2, "points"], type: "less_than_equal", ctx: { le: 10 }, msg: "Input should be less than or equal to 10" },
+  ]);
+  assert.equal(message, "Bitte die Angaben prüfen. Punktbewertungen › Nr. 3 › Punkte: darf höchstens 10 sein.");
+  assert.equal(errorMessage("Lesbarer Fehler"), "Lesbarer Fehler");
+  assert.equal(errorMessage([]), null);
 });

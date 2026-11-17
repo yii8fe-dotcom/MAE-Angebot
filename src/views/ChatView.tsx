@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, LoaderCircle, MessageSquare, Plus, Settings2, Square } from "lucide-react";
 import { api } from "../api";
-import { useSessionState } from "../sessionState";
+import { updateSession, useSessionState } from "../sessionState";
 import type { ChatMessage, ChatState } from "../chatTypes";
 import { ChatAnswerText } from "../components/ChatAnswerText";
 import { DocumentDrawer } from "../components/DocumentDrawer";
@@ -18,7 +18,10 @@ const starters = [
 export function ChatView({ state, project }: { state: ComparisonController; project: Project }) {
   const [chat, setChat] = useState<ChatState | null>(null);
   const [selectedId, setSelectedId] = useSessionState<string | null>(`chat:${project.id}:selected`, null);
-  const [question, setQuestion] = useSessionState(`chat:${project.id}:${selectedId ?? "current"}:question`, "");
+  const questionKey = (id: string | null) => `chat:${project.id}:${id ?? "current"}:question`;
+  const [question, setQuestion] = useSessionState(questionKey(selectedId), "");
+  const latestQuestion = useRef(question);
+  latestQuestion.current = question;
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
   const [source, setSource] = useState<{ doc: Doc; page: number } | null>(null);
@@ -94,7 +97,14 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
     setPosting(true); setError("");
     try {
       const next = await api<ChatState>(base + "/conversations", { method: "POST" });
-      setChat(next); setSelectedId(next.conversation?.id ?? null); setPendingRequest(null);
+      const nextId = next.conversation?.id ?? null;
+      // A question typed before "Neuer Chat" moves along into the new chat.
+      const carried = latestQuestion.current;
+      if (carried.trim() && nextId !== selectedId) {
+        updateSession(questionKey(nextId), carried);
+        setQuestion("");
+      }
+      setChat(next); setSelectedId(nextId); setPendingRequest(null);
     } catch (e) { setError(e instanceof Error ? e.message : "Der Chat konnte nicht geöffnet werden."); }
     finally { setPosting(false); }
   }

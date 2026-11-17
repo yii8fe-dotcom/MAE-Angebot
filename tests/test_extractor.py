@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import json
 
 import httpx
 import pytest
@@ -55,7 +54,9 @@ def test_preserves_tables_marks_missing_pages_and_rejects_wrong_source():
     )
     payload = canonical(doc)
     sections, _ = canonical_sections(payload, doc)
-    assert json.loads(sections[0].text) == payload["pages"][0]["blocks"]
+    # Complete JSON blocks stay authoritative; the text is their readable wording.
+    assert sections[0].blocks == payload["pages"][0]["blocks"]
+    assert sections[0].text == "| Taktzeit | 28 s |"
     assert canonical_read_complete(sections, doc.page_count)
     payload["pages"].pop()
     sections, warnings = canonical_sections(payload, doc)
@@ -148,7 +149,7 @@ def test_partial_pdf_preparation_keeps_original_content_and_visible_warning(
     assert asyncio.run(prepare_documents(project, object(), store))
     assert not doc.read_complete
     assert len(doc.sections) == 1 and doc.sections[0].blocks == original_blocks
-    assert json.loads(doc.sections[0].text) == original_blocks
+    assert doc.sections[0].text == "| Taktzeit | 28 s |"
     assert any("Nicht erfasste PDF-Seiten: 2" in warning for warning in doc.warnings)
     assert any("Seite 1" in warning and "FAILED" in warning for warning in doc.warnings)
     issues = list(project.analysis.processing_issues.values())

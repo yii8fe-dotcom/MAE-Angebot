@@ -188,6 +188,14 @@ def transient_error(error: Exception) -> bool:
         return False
     if isinstance(error, (TimeoutError, ConnectionError)):
         return True
+    reason = provider_failure_reason(error)
+    if reason in {"auth", "quota"}:
+        return False
+    if reason in _ITEM_RECOVERABLE_REASONS:
+        # Keep retry and item recovery consistent: a reason that may only become
+        # recoverable after observed retries (e.g. 504, stream disconnect, timeout
+        # text) must actually be retried instead of aborting the whole run.
+        return True
     # Quota and authentication failures require a changed external state, not retries.
     return any(
         value in text
@@ -611,10 +619,7 @@ class StructuredTaskRunner:
             try:
                 value = await operation(item)
             except Exception as error:
-                if isinstance(error, (TaskValidationError, IncompleteTaskError)):
-                    job = self.project.analysis.jobs.get(getattr(error, "_response_job_id", None))
-                    if job and error.recoverable_for_item:
-                        self.publish_job(job.model_copy(update={"response_retry_on_resume": True}))
+                self.allow_retry_on_resume(error)
                 if recoverable(error):
                     # A later quota/auth/storage failure may prevent the pool from
                     # returning. Publish this completed failure before continuing.
@@ -655,6 +660,13 @@ class StructuredTaskRunner:
                 valid.append((item, outcome.values[index]))
         self.save()
         return valid
+
+    def allow_retry_on_resume(self, error):
+        """A finally rejected answer may be requested again after an explicit resume."""
+        if isinstance(error, (TaskValidationError, IncompleteTaskError)):
+            job = self.project.analysis.jobs.get(getattr(error, "_response_job_id", None))
+            if job and error.recoverable_for_item:
+                self.publish_job(job.model_copy(update={"response_retry_on_resume": True}))
 
     def publish_job(self, job):
         # The sole job writer. Workers never receive the Project or store. No await

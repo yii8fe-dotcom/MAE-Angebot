@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.copilot_models import resolve_budgets, task_timeout
 from app.document_structure import (
+    REJECTED_ELEMENT,
     decode_structure,
     document_bundles,
     source_units,
@@ -760,12 +761,20 @@ def test_rejected_structure_can_resume_without_repeating_valid_document(tmp_path
                             {"topic": "Fremd", "role": "content", "primary_ids": ["foreign"]}
                         ],
                     }
+            if kind == "claim_extraction" and not any(
+                "Festpreis" in f["text"] for f in payload["source_fragments"]
+            ):
+                return {"complete": True, "claims": []}
             return await normal(kind, payload, *args)
 
         model.run_structured_task = reply
         assert await run_evidence_pipeline(project, model, store)
         assert project.analysis.stages["document_structuring"].status == "partial"
-        assert not project.results
+        # The rejected document is no longer dropped: it keeps one block per element
+        # with a visible uncertainty until the retried structure replaces it.
+        fallback = project.analysis.document_plans[rejected]
+        assert REJECTED_ELEMENT in fallback.uncertainties
+        assert all(g.role == "uncertain" for g in fallback.groups)
         assert project.documents[0].id in project.analysis.document_plans
         failed = [j for j in project.analysis.jobs.values() if j.response_retry_on_resume]
         assert len(failed) == 1 and failed[0].kind == "document_structuring"

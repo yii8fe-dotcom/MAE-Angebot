@@ -167,7 +167,11 @@ def _payload(project, criterion):
                 )
                 results.append({"requirement_id": requirement.id, "status": "not_processed"})
                 continue
-            quoted = evidence(result.evidence, allowed)
+            # A human review may legitimately quote the reference specification; the
+            # batched model packets stay restricted to the original offer.
+            quoted = evidence(
+                result.evidence, allowed | reference_ids if result.reviewed_at else allowed
+            )
             has_offer = any(c["document_id"] in offer_ids for c in quoted)
             if result.status in ("not_evidenced", "contradictory"):
                 label = "nicht belegt" if result.status == "not_evidenced" else "widersprüchlich"

@@ -73,8 +73,9 @@ def canonical_sections(payload, document):
                 f"Seite {page['number']}: Die Erfassung ist unvollständig oder ungeklärt "
                 f"(Status: {page['state']}). Vorhandene Originalblöcke bleiben verfügbar."
             )
-        # Preserve every block, cell, span, warning and source reference, rather than flattening tables.
-        text = json.dumps(blocks, ensure_ascii=False, indent=2) if blocks else ""
+        # The blocks keep every cell, span, warning and source reference. The section
+        # text is their readable original wording, so verbatim quotes can be checked.
+        text = "\n\n".join(t for t in (block_text(block) for block in blocks) if t)
         sections.append(
             Section(
                 id=f"p{page['number']}",
@@ -98,6 +99,126 @@ def canonical_sections(payload, document):
                 f"Seite {page['number']}: Der Extractor verlangt eine fachliche Prüfung."
             )
     return sections, warnings
+
+
+_TEXT_KEYS = ("text", "markdown", "content", "caption")
+_CHILD_KEYS = ("blocks", "children", "items", "paragraphs", "lines", "spans")
+_STRUCTURAL_KEYS = {"type", "id", "block_id", "state", "kind", "role"}
+
+
+def _strings(value, key=None):
+    if isinstance(value, str):
+        if key not in _STRUCTURAL_KEYS and value.strip():
+            yield value
+    elif isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from _strings(child, child_key)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _strings(child, key)
+
+
+def _cell_column(cell):
+    for key in ("col", "column", "column_index"):
+        if type(cell.get(key)) is int:
+            return cell[key]
+    return None
+
+
+def _cell_text(cell):
+    if isinstance(cell, str):
+        return cell
+    return block_text(cell) if isinstance(cell, dict) else ""
+
+
+def _table_text(rows):
+    lines = ["| " + " | ".join(" ".join(c.split()) for c in row) + " |" for row in rows if row]
+    if len(lines) > 1:
+        lines.insert(1, "|" + " --- |" * max(len(row) for row in rows))
+    return "\n".join(lines)
+
+
+def _cells_table(cells):
+    grouped = {}
+    for cell in cells:
+        row = cell.get("row", cell.get("row_index"))
+        grouped.setdefault(row if type(row) is int else None, []).append(cell)
+    order = sorted(k for k in grouped if k is not None) + ([None] if None in grouped else [])
+    positions = [_cell_column(c) for c in cells if _cell_column(c) is not None]
+    base = min(positions, default=0)
+    width = max(positions, default=-1) - base + 1
+    rows = []
+    for key in order:
+        entries = grouped[key]
+        if all(_cell_column(c) is not None for c in entries):
+            # Keep explicit column positions: a missing cell stays an empty column
+            # instead of shifting the following values one column to the left.
+            positioned = {_cell_column(c) - base: block_text(c) for c in entries}
+            rows.append([positioned.get(i, "") for i in range(width)])
+        else:
+            rows.append([block_text(c) for c in entries])
+    return _table_text(rows)
+
+
+def block_text(block):
+    """Readable original wording of one canonical block; the JSON block stays authoritative."""
+    parts = [
+        block[key] for key in _TEXT_KEYS if isinstance(block.get(key), str) and block[key].strip()
+    ]
+    cells = block.get("cells")
+    if isinstance(cells, list) and cells and all(isinstance(c, dict) for c in cells):
+        parts.append(_cells_table(cells))
+    rows = block.get("rows")
+    if isinstance(rows, list) and rows:
+        if all(isinstance(r, dict) and isinstance(r.get("cells"), list) for r in rows):
+            rows = [r["cells"] for r in rows]
+        if all(isinstance(r, list) for r in rows):
+            parts.append(_table_text([[_cell_text(c) for c in r] for r in rows]))
+    # Nested original content is always kept, also below a caption or heading of the
+    # parent; only a child text identical to an already included part is skipped.
+    for key in _CHILD_KEYS:
+        children = block.get(key)
+        if isinstance(children, list):
+            for text in (block_text(c) for c in children if isinstance(c, dict)):
+                if text and text not in parts:
+                    parts.append(text)
+    if not parts and any(_strings(block)):
+        # Unknown block shape with text: keep its complete original data readable.
+        parts.append(json.dumps(block, ensure_ascii=False))
+    return "\n".join(parts)
+
+
+def stored_extraction_current(document, root=DATA_DIR):
+    """Reuse a stored canonical result of this exact PDF that already covers every page.
+
+    A page whose capture finished but needs review (e.g. PARTIAL_REQUIRES_REVIEW) is a
+    final result; a failed or unprocessed page (extraction_completed false) is not and
+    stays eligible for a new extraction on resume.
+    """
+    if [s.page_number for s in document.sections] != list(range(1, document.page_count + 1)):
+        return False
+    if any(s.reader_metadata.get("extraction_completed") != 1 for s in document.sections):
+        return False
+    try:
+        payload = json.loads(
+            (asset_dir(document, root) / "extractor-canonical.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(payload, dict)
+        and payload.get("source_sha256") == document.sha256
+        and payload.get("source_page_count") == document.page_count
+    )
+
+
+_EXTRACTOR_WARNING = re.compile(r"^(Nicht erfasste PDF-Seiten: |Seite \d+: )")
+
+
+def replace_extractor_warnings(existing, new):
+    """A new extraction result replaces, never appends to, the previous result's warnings."""
+    kept = [w for w in existing if not _EXTRACTOR_WARNING.match(w)]
+    return list(dict.fromkeys([*kept, *new]))
 
 
 def canonical_read_complete(sections, page_count):

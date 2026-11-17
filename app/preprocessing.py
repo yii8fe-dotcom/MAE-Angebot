@@ -1,11 +1,26 @@
 from .copilot_models import session_options
 from .diagnostics import operation, record
-from .extractor_adapter import canonical_read_complete, extract_document
+from .extractor_adapter import (
+    canonical_read_complete,
+    extract_document,
+    replace_extractor_warnings,
+    stored_extraction_current,
+)
 from .models import Section
-from .processing_issues import note_issue, resolve_issue
+from .pdf_assets import PageRenderError
+from .processing_issues import issue_key, note_issue, resolve_issue
 from .retrieval import fingerprint
 from .structured_tasks import StructuredTaskRunner
 from .vision_reader import read_page, read_word_image, word_image_fingerprint
+
+VISION_WARNING = (
+    "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei qualifiziert; "
+    "unsichere Angaben am Original prüfen."
+)
+
+
+def _page_order(section):
+    return section.page_number or 0
 
 
 async def prepare_word_images(project, document, client, guard):
@@ -155,7 +170,9 @@ async def prepare_documents(project, client, store):
         if project.run.pause_requested:
             project.run.status = "paused"
             return False
-        if document.name.lower().endswith(".docx"):
+        # The importer version identifies Word documents even when a long file name
+        # was shortened before the ".docx" suffix was kept (older uploads).
+        if document.importer_version or document.name.lower().endswith(".docx"):
             from .work_pool import PauseRequested
 
             try:
@@ -168,14 +185,18 @@ async def prepare_documents(project, client, store):
         if document.read_complete:
             continue
         if document.reader == "pdf_extractor":
-            store.save(project)
-            with operation("pdf.extractor", document_id=document.id, stage="reading"):
-                sections, warnings, provider = await extract_document(document, store.directory)
-            guard.assert_current()
-            document.sections = sections
-            document.warnings.extend(warnings)
-            document.reader_model = provider
-            document.read_complete = canonical_read_complete(sections, document.page_count)
+            # A stored canonical result for this exact PDF that covers every page is
+            # final for capture; open review states stay warnings instead of
+            # triggering a complete new (possibly different) extraction on each start.
+            if not stored_extraction_current(document, store.directory):
+                store.save(project)
+                with operation("pdf.extractor", document_id=document.id, stage="reading"):
+                    sections, warnings, provider = await extract_document(document, store.directory)
+                guard.assert_current()
+                document.sections = sections
+                document.warnings = replace_extractor_warnings(document.warnings, warnings)
+                document.reader_model = provider
+            document.read_complete = canonical_read_complete(document.sections, document.page_count)
             if document.read_complete:
                 resolve_issue(project, "document_reading", document.id)
             else:
@@ -189,7 +210,11 @@ async def prepare_documents(project, client, store):
                 )
             guard.save()
             continue
+        if document.page_count < 1:
+            # Not a page document: an empty page range must never count as complete capture.
+            continue
         done = {s.id for s in document.sections}
+        render_failures = {}
         for number in range(1, document.page_count + 1):
             if f"p{number}" in done:
                 continue
@@ -199,18 +224,26 @@ async def prepare_documents(project, client, store):
             project.run.current_page = number
             store.save(project)
 
-            async def read_and_save_page(page, document=document):
-                section, warnings = await read_page(
-                    client,
-                    document,
-                    page,
-                    project.run.reader_model or project.run.model,
-                    store.directory,
-                    **session_options(project.run, reader=True),
-                )
+            async def read_and_save_page(page, document=document, render_failures=render_failures):
+                try:
+                    section, warnings = await read_page(
+                        client,
+                        document,
+                        page,
+                        project.run.reader_model or project.run.model,
+                        store.directory,
+                        **session_options(project.run, reader=True),
+                    )
+                except PageRenderError as error:
+                    render_failures[page] = str(error)
+                    raise
                 guard.assert_current()
-                document.sections.append(section)
-                document.warnings.extend(f"Seite {page}: {w}" for w in warnings)
+                # Pages read on a later start keep their original document position.
+                document.sections = sorted([*document.sections, section], key=_page_order)
+                prefix = f"Seite {page}: "
+                document.warnings = [w for w in document.warnings if not w.startswith(prefix)] + [
+                    prefix + w for w in warnings
+                ]
                 document.reader_model = project.run.reader_model or project.run.model
                 guard.save()
 
@@ -221,12 +254,19 @@ async def prepare_documents(project, client, store):
                 key=lambda page, document=document: f"{document.id}:p{page}",
                 target=lambda page, document=document: {"document_id": document.id},
             )
+            if number in render_failures:
+                # The page stays an open point with its own code-owned reason.
+                issue = project.analysis.processing_issues.get(
+                    issue_key("document_reading", f"{document.id}:p{number}")
+                )
+                if issue:
+                    issue.reason = render_failures[number]
+                    guard.save()
         document.read_complete = {s.id for s in document.sections} >= {
             f"p{n}" for n in range(1, document.page_count + 1)
         }
-        document.warnings.append(
-            "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei qualifiziert; unsichere Angaben am Original prüfen."
-        )
+        if VISION_WARNING not in document.warnings:
+            document.warnings.append(VISION_WARNING)
         store.save(project)
     project.run.stage = "document_structuring"
     record("stage.changed", stage="document_structuring")

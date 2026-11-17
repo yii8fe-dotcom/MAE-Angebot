@@ -50,6 +50,30 @@ export function writeSession<T>(key: string, value: T) {
   }
 }
 
+function publish(key: string) {
+  listeners.get(key)?.forEach(notify => notify());
+}
+
+/** Sets a draft that belongs to another key, e.g. when a draft moves to a new chat. */
+export function updateSession<T>(key: string, value: T) {
+  cache.set(key, value);
+  writeSession(key, value);
+  publish(key);
+}
+
+/** Deletes a draft completely; mounted readers fall back to their initial value. */
+export function removeSession(key: string) {
+  try {
+    sessionStorage.removeItem(prefix + key);
+    sessionStorage.removeItem(legacyPrefix + key);
+  } catch {
+    /* storage unavailable: nothing persisted to remove */
+  }
+  cache.delete(key);
+  if (failures.has(key)) persistenceStatus(key, true);
+  publish(key);
+}
+
 /** Per-tab drafts survive F5. Server data and live-task state are always fetched fresh. */
 export function useSessionState<T>(key: string, initial: T | (() => T)) {
   const snapshot = useCallback((): T => {
@@ -69,10 +93,8 @@ export function useSessionState<T>(key: string, initial: T | (() => T)) {
   const setValue = useCallback((action: SetStateAction<T>) => {
     const next = typeof action === "function"
       ? (action as (current: T) => T)(snapshot()) : action;
-    cache.set(key, next);
     // Write in the input handler, before another reload/navigation event can run.
-    writeSession(key, next);
-    listeners.get(key)?.forEach(notify => notify());
+    updateSession(key, next);
   }, [key, snapshot]);
   return [value, setValue] as const;
 }

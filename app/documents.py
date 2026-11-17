@@ -5,17 +5,89 @@ import re
 import unicodedata
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from openpyxl import load_workbook
+from openpyxl.utils import range_boundaries
 
 from .models import Document, Requirement, Section
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_REQUIREMENTS = 250
+MAX_NAME_LENGTH = 180
 
 
 def clean_name(name: str) -> str:
-    return Path(name.replace("\\", "/")).name[:180] or "Dokument"
+    base = Path(name.replace("\\", "/")).name or "Dokument"
+    if len(base) <= MAX_NAME_LENGTH:
+        return base
+    # Shorten the stem, never the file type: readers and resume logic depend on it.
+    suffix = Path(base).suffix
+    if not suffix or len(suffix) > 16:
+        return base[:MAX_NAME_LENGTH]
+    return base[: MAX_NAME_LENGTH - len(suffix)] + suffix
+
+
+_EXCEL_ESCAPE = re.compile(r"_x(00[01][0-9A-Fa-f])_")  # Excel's escape for C0 characters
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
+
+
+def clean_cell_text(value: str, *, excel: bool = False) -> str:
+    """Catalog text without characters that XML/Excel cannot store.
+
+    Excel stores control characters as _xHHHH_; vertical tab (Word line break)
+    and form feed become line breaks, other C0 control characters a space.
+    """
+    if excel:
+        value = _EXCEL_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), value)
+    value = value.replace("\x0b", "\n").replace("\x0c", "\n")
+    return _CONTROL_CHARACTERS.sub(" ", value)
+
+
+def _merged_ranges(data: bytes, worksheet_path: str) -> list[str]:
+    with (
+        zipfile.ZipFile(io.BytesIO(data)) as archive,
+        archive.open(worksheet_path.lstrip("/")) as source,
+    ):
+        ranges = []
+        for _, node in ET.iterparse(source):
+            if node.tag.rsplit("}", 1)[-1] == "mergeCell" and node.get("ref"):
+                ranges.append(node.get("ref"))
+            node.clear()
+        return ranges
+
+
+def _fill_merged_cells(rows, merges, header_row, columns, sheet_name, warnings):
+    """Rows inside a vertically merged block repeat that block's visible top value.
+
+    Identifiers are unique per row: a merged ID cell is not copied (that would turn a
+    previously importable catalogue into a duplicate-ID error); such rows keep the
+    generated ID as before.
+    """
+    mapped = {column for key, column in columns.items() if key != "id"}
+    blank = {i for i, row in enumerate(rows) if not any(str(v or "").strip() for v in row)}
+    for reference in merges:
+        min_col, min_row, max_col, max_row = range_boundaries(reference)
+        top = min_row - 1
+        if max_row == min_row or top <= header_row or top >= len(rows):
+            continue
+        filled = False
+        for column in sorted(c for c in mapped if min_col - 1 <= c <= max_col - 1):
+            value = rows[top][column] if column < len(rows[top]) else None
+            if value is None:
+                continue
+            for index in range(top + 1, min(max_row, len(rows))):
+                if index in blank:
+                    continue
+                row = rows[index]
+                row.extend([None] * (column + 1 - len(row)))
+                row[column] = value
+                filled = True
+        if filled:
+            warnings.append(
+                f"Verbundene Zellen {sheet_name}!{reference}: Der sichtbare Wert wurde für "
+                "jede enthaltene Anforderungszeile übernommen."
+            )
 
 
 def text_decode(content: bytes) -> str:
@@ -112,10 +184,14 @@ def read_catalog(name: str, data: bytes) -> tuple[Document, list[Requirement]]:
                             raise ValueError(
                                 f"Formel in {sheet.title}!{cell.coordinate}: Bitte vor dem Import in einen festen Wert umwandeln."
                             )
-                        values.append(cell.value)
+                        value = cell.value
+                        values.append(
+                            clean_cell_text(value, excel=True) if isinstance(value, str) else value
+                        )
                     rows.append(values)
                 if find_header(rows):
-                    sheets.append((sheet.title, rows))
+                    merges = _merged_ranges(data, sheet._worksheet_path)
+                    sheets.append((sheet.title, rows, merges))
             book.close()
         except ValueError:
             raise
@@ -129,18 +205,23 @@ def read_catalog(name: str, data: bytes) -> tuple[Document, list[Requirement]]:
             dialect = csv.Sniffer().sniff(content[:10000], delimiters=";,\t")
         except csv.Error:
             dialect = csv.excel
-        sheets.append(("CSV", list(csv.reader(io.StringIO(content), dialect))))
+        rows = [
+            [clean_cell_text(value) for value in row]
+            for row in csv.reader(io.StringIO(content), dialect)
+        ]
+        sheets.append(("CSV", rows, []))
     else:
         raise ValueError("Für den Anforderungskatalog werden XLSX und CSV unterstützt.")
     if len(sheets) != 1:
         raise ValueError(
             "Bitte genau ein sichtbares Anforderungsblatt mit der Spalte 'Anforderung' oder 'Beschreibung' bereitstellen. Die Excel-Vorlage zeigt das Format."
         )
-    sheet_name, rows = sheets[0]
+    sheet_name, rows, merges = sheets[0]
     header = find_header(rows)
     if not header:
         raise ValueError("Die Spalte 'Anforderung' oder 'Beschreibung' fehlt.")
     header_row, columns = header
+    _fill_merged_cells(rows, merges, header_row, columns, sheet_name, warnings)
     requirements = []
     seen = set()
     for index, row in enumerate(rows[header_row + 1 :], start=header_row + 2):

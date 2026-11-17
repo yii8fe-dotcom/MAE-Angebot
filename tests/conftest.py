@@ -30,11 +30,16 @@ def catalog_bytes():
     return catalog_workbook(create_demo())
 
 
+# The application trusts loopback hosts only; TestClient's default "testserver" is rejected.
+LOCAL_BASE_URL = "http://127.0.0.1"
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     from app import main
 
     monkeypatch.setattr(main, "open_store", lambda: ProjectStore(tmp_path))
     monkeypatch.delenv("COPILOT_GITHUB_TOKEN", raising=False)
-    with TestClient(main.app) as http:
+    monkeypatch.delenv("MAE_DEV_ORIGINS", raising=False)
+    with TestClient(main.app, base_url=LOCAL_BASE_URL) as http:
         yield http

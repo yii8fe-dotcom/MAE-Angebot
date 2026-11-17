@@ -19,7 +19,7 @@ from .diagnostics import (
     preserve_failure,
     record,
 )
-from .evidence_pipeline import EVIDENCE_VERSION, run_evidence_pipeline
+from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .prompts import validate_assessment
@@ -41,6 +41,24 @@ class Engine:
             if current is not None and current is not project:
                 raise ValueError("Der Vergleich wurde inzwischen geändert. Bitte neu laden.")
             self._start(project, request)
+
+    async def settle(self, timeout=15):
+        """Wait for runs that are no longer active but still close their SDK client.
+
+        A pause publishes the paused state before the provider connection is
+        closed. A resume in that window must neither fail as "already running"
+        nor start a second client next to the closing one.
+        """
+        closing = set()
+        for identifier, task in tuple(self.tasks.items()):
+            current = self.store.projects.get(identifier)
+            if not task.done() and (current is None or current.run.status != "running"):
+                closing.add(task)
+        if not closing:
+            return
+        _, pending = await asyncio.wait(closing, timeout=timeout)
+        if pending:
+            raise ValueError("Die vorherige Analyse wird noch beendet. Bitte kurz warten.")
 
     def _start(self, project: Project, request: StartRequest):
         if any(not task.done() for task in self.tasks.values()):
@@ -66,6 +84,10 @@ class Engine:
             raise ValueError(
                 "Für die Analyse sind ein Referenzlastenheft und mindestens ein Lieferant erforderlich."
             )
+        # The live project is prepared in place (running tasks and callers share it).
+        # Keep the prior state so a failed checkpoint never leaves a phantom run.
+        before = project.model_copy(deep=True)
+        archive_reason = None
         if request.mode == "copilot":
             from .documents import read_document
             from .word_reader import WORD_IMPORT_VERSION, original_word_bytes
@@ -117,7 +139,8 @@ class Engine:
                     if reparsed
                     else "Modell, Effort, Kontext, Prüfumfang oder Pipelineversion geändert"
                 )
-                self.store.archive(project, reason)
+                # Archived together with the new state in one transaction below.
+                archive_reason = reason
                 project.revision += 1
                 project.history.append(
                     {
@@ -183,8 +206,9 @@ class Engine:
                 project.documents = [reparsed.get(d.id, d) for d in project.documents]
                 project.analysis.reference_complete = project.analysis.offers_complete = False
             if not project.matrix and not project.catalog_requirements:
+                # Extracted requirements of an earlier run are not a user catalogue.
                 project.catalog_requirements = [
-                    r.model_copy(deep=True) for r in project.requirements
+                    r.model_copy(deep=True) for r in explicit_catalogue(project)
                 ]
             project.run.reader_model = reader
             project.run.reader_uses_evaluation_settings = not bool(request.reader_model)
@@ -224,7 +248,16 @@ class Engine:
         project.run.error = None
         project.run.pause_requested = False
         project.run.started_at = project.run.started_at or now()
-        self.store.save(project)
+        try:
+            if archive_reason:
+                self.store.save(project, archive=before, reason=archive_reason)
+            else:
+                self.store.save(project)
+        except BaseException:
+            # Nothing was published: restore the unchanged project in place.
+            for name in type(project).model_fields:
+                setattr(project, name, getattr(before, name))
+            raise
         self.tasks[project.id] = asyncio.create_task(self._run(project))
 
     async def _run(self, project):

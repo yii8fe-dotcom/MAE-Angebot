@@ -17,6 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from .decision import calculate_decision
+from .documents import clean_cell_text
 from .matrix_import import CRITERIA_SHEETS
 from .matrix_models import GROUPS
 from .paths import resource_root
@@ -59,14 +60,13 @@ class Sheet:
                 raise ValueError(f"Ungültige Zahl für {address}.")
             ET.SubElement(cell, tag("v")).text = str(value)
         else:
-            value = str(value)
+            # Control characters cannot be stored in XML; line-break-like ones stay breaks.
+            value = clean_cell_text(str(value))
             if len(value.encode("utf-16-le")) // 2 > 32767:
                 raise ValueError(
                     "Ein Text überschreitet die Excel-Zellgrenze. "
                     "Bitte den vollständigen Prüfbericht herunterladen."
                 )
-            if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value):
-                raise ValueError("Ein Text enthält ungültige Excel-Steuerzeichen.")
             cell.set("t", "str" if formula else "inlineStr")
             if formula:
                 ET.SubElement(cell, tag("v")).text = value
