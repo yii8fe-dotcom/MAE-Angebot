@@ -344,24 +344,16 @@ class ProcessingIssue(StrictEvidenceModel):
     validation_feedback: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class ComparisonGroup(StrictEvidenceModel):
+class ComparisonPacket(StrictEvidenceModel):
+    id: str
     topic: RequiredText
     requirement_ids: list[str] = Field(min_length=1, max_length=10)
-
-
-class ComparisonPlanningResponse(StrictEvidenceModel):
-    complete: bool
-    packets: list[ComparisonGroup]
-
-
-class ComparisonPacket(ComparisonGroup):
-    id: str
 
 
 class ComparisonPlan(StrictEvidenceModel):
     fingerprint: str
     packets: list[ComparisonPacket]
-    job_id: str
+    job_id: str | None = None
 
 
 class ComparisonRow(StrictEvidenceModel):

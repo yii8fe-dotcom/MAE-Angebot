@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.catalogue_comparison import compare_catalogue, validate_plan
+from app.catalogue_comparison import compare_catalogue, plan_packets, run_catalogue_comparison
 from app.copilot_models import resolve_budgets
-from app.evidence_models import ComparisonPacket, ComparisonPlan, ComparisonPlanningResponse
 from app.evidence_pipeline import run_evidence_pipeline
 from app.models import Document, Project, Requirement, Run, Section, Supplier
+from app.pipeline_stages import run_stage
 from app.processing_issues import open_issues
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
@@ -71,18 +71,7 @@ def project_fixture(count=100, suppliers=1):
         ),
     )
     project.analysis.execution_mode = "catalogue_batched"
-    project.analysis.comparison_plan = ComparisonPlan(
-        fingerprint="fixture-plan",
-        job_id="fixture-plan-job",
-        packets=[
-            ComparisonPacket(
-                id=f"p{i}",
-                topic="Installation",
-                requirement_ids=[r.id for r in requirements[i : i + 10]],
-            )
-            for i in range(0, count, 10)
-        ],
-    )
+    project.analysis.comparison_plan = plan_packets(project)
     return project
 
 
@@ -103,6 +92,7 @@ class FakeSession:
         if "offer_documents" in payload:
             self.documents = payload["offer_documents"]
         assert self.documents
+        assert all("criterion_ids" not in r for r in payload["requirements"])
         self.owner.active += 1
         self.owner.peak = max(self.owner.active, self.owner.peak)
         try:
@@ -285,13 +275,77 @@ def test_unknown_cache_is_not_zero_or_hit(tmp_path):
     assert all(j.cache_read_tokens is None for j in project.analysis.jobs.values())
 
 
-def test_semantic_plan_exact_partition():
-    requirements = project_fixture(11).requirements
-    response = ComparisonPlanningResponse(
-        complete=True, packets=[{"topic": "All", "requirement_ids": ["r000", "r000"]}]
-    )
-    with pytest.raises(ValueError, match="exactly once"):
-        validate_plan(response, requirements, 10)
+def test_deterministic_plan_orders_first_assignments_and_partitions_the_catalogue():
+    from test_evidence_pipeline import fixture_project
+
+    project = project_fixture(8)
+    project.matrix = fixture_project(matrix=True).matrix
+    project.run.comparison_batch_size = 2
+    memberships = [
+        [],
+        ["c-other", "c-takt"],
+        ["c-takt"],
+        ["c-other"],
+        ["c-takt", "c-other"],
+        [],
+        ["c-takt"],
+        ["c-other"],
+    ]
+    for r, ids in zip(project.requirements, memberships, strict=True):
+        r.criterion_ids = ids
+    plan = plan_packets(project)
+    assert plan == plan_packets(project)
+    assert [p.requirement_ids for p in plan.packets] == [
+        ["r002", "r004"],
+        ["r006"],
+        ["r001", "r003"],
+        ["r007"],
+        ["r000", "r005"],
+    ]
+
+
+def test_comparison_reuses_each_supplier_requirement_pair(tmp_path):
+    project, store = project_fixture(40, 3), ProjectStore(tmp_path)
+    store.save(project)
+
+    def compare():
+        client = FakeClient()
+        runner = StructuredTaskRunner(project, client, store)
+        asyncio.run(run_catalogue_comparison(project, runner, run_stage, lambda *_: {}))
+        return [
+            (
+                session.requests[0]["source_data"]["supplier_id"],
+                [r["id"] for r in request["source_data"]["requirements"]],
+            )
+            for session, request in client.calls
+        ]
+
+    assert len(compare()) == 12
+    stage = project.analysis.stages["comparison"]
+    project.suppliers[0].internal_notes = "Nur für die Punkte relevant."
+    assert compare() == []
+    assert project.analysis.stages["comparison"] == stage
+    project.requirements[2].criterion_ids = ["c2"]
+    assert compare() == []
+    project.documents[1].sections[0].reader_metadata["model"] = "another-reader"
+    project.suppliers[0].name = "Neuer Anzeigename"
+    project.run.comparison_batch_size = 8
+    project.run.comparison_session_limit = 50
+    project.run.requested_input_tokens = project.run.job_input_tokens = 100000
+    assert compare() == []
+    assert project.analysis.stages["comparison"] == stage
+
+    project.requirements.append(project.requirements[0].model_copy(update={"id": "added"}))
+    assert sorted(compare()) == [(s.id, ["added"]) for s in project.suppliers]
+    project.requirements[0].text += " Provide installation within one week."
+    assert sorted(compare()) == [(s.id, ["r000"]) for s in project.suppliers]
+
+    # A new capture of the same file can change a judgment even if the cited quote survives.
+    project.documents[2].sections[0].text += " Installation requires a paid option."
+    calls = compare()
+    assert {supplier for supplier, _ in calls} == {"supplier-1"}
+    assert sorted(r for _, ids in calls for r in ids) == sorted(r.id for r in project.requirements)
+    assert len(project.results) == 41 * 3
 
 
 def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path):
@@ -309,16 +363,7 @@ def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path)
 
     class PipelineClient(FakeClient):
         async def run_structured_task(self, kind, payload, schema, model):
-            if kind == "comparison_planning":
-                return {
-                    "complete": True,
-                    "packets": [
-                        {
-                            "topic": "Requirements",
-                            "requirement_ids": [r["id"] for r in payload["requirements"]],
-                        }
-                    ],
-                }
+            assert kind != "comparison_planning"
             return await preparation.run_structured_task(kind, payload, schema, model)
 
     client, store = PipelineClient(), ProjectStore(tmp_path)
@@ -501,29 +546,14 @@ def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_pa
     assert all(i.status == "warning" for i in open_issues(project))
 
 
-def test_previous_stricter_comparison_prompt_reuses_only_valid_unchanged_rows(
-    tmp_path, monkeypatch
-):
-    from app import catalogue_comparison, prompt_registry
-
+def test_altered_result_repeats_only_its_own_pair(tmp_path):
     project, store = project_fixture(10), ProjectStore(tmp_path)
-    with monkeypatch.context() as old:
-        old.setattr(catalogue_comparison, "COMPARE_BATCH", prompt_registry.COMPARE_BATCH_LEGACY)
-        old.setitem(
-            prompt_registry.PROMPTS, "comparison_batch", ("1", prompt_registry.COMPARE_BATCH_LEGACY)
-        )
-        execute(project, FakeClient(), store)
-    preserved = [r.model_dump() for r in project.results]
-    resumed = FakeClient()
-    execute(project, resumed, store)
-    assert resumed.calls == []
-    assert [r.model_dump() for r in project.results] == preserved
-    # An altered result must not become valid merely because its prompt is supported.
+    execute(project, FakeClient(), store)
     project.results[0].evidence[0].quote = "Invented."
-    corrected = FakeClient()
-    execute(project, corrected, store)
-    assert len(corrected.calls) == 1
-    assert len(corrected.calls[0][1]["source_data"]["requirements"]) == 1
+    client = FakeClient()
+    execute(project, client, store)
+    assert len(client.calls) == 1
+    assert [r["id"] for r in client.calls[0][1]["source_data"]["requirements"]] == ["r000"]
 
 
 def test_oversize_offer_never_gets_truncated_and_other_supplier_continues(tmp_path):

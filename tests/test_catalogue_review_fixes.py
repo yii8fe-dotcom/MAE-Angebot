@@ -1,9 +1,8 @@
-"""Regression tests for catalogue-batched review, retry, budget, planning and export fixes.
+"""Regression tests for catalogue-batched review, retry, budget and export fixes.
 
 All provider traffic is simulated with the offline SDK fakes; no Copilot package is used.
 """
 
-import asyncio
 import io
 import json
 import re
@@ -15,7 +14,6 @@ from types import SimpleNamespace
 import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
-from app.catalogue_comparison import FALLBACK_PLAN_JOB, compare_catalogue, plan_packets
 from app.models import Evidence, Result, now
 from app.processing_issues import open_issues
 from app.prompts import validate_assessment
@@ -143,6 +141,25 @@ def test_human_review_citing_reference_is_kept_and_scoreable(tmp_path):
     assert client.calls == []
     kept = next(r for r in project.results if r.requirement_id == "r001")
     assert (kept.status, kept.reviewer) == ("not_fulfilled", "Prüferin")
+
+
+def test_review_bound_to_changed_reference_cannot_fall_back_to_machine_receipt(tmp_path):
+    project, store = project_fixture(3), ProjectStore(tmp_path)
+    execute(project, FakeClient(), store)
+    reviewed = project.results[0]
+    reviewed.reviewer = "Prüferin"
+    reviewed.reviewed_at = now()
+    reviewed.review_source_fingerprint = review_source_fingerprint(
+        project, reviewed.requirement_id, reviewed.supplier_id
+    )
+    project.documents[0].revision += 1
+    client = FakeClient()
+    execute(project, client, store)
+    assert len(client.calls) == 1
+    assert [r["id"] for r in client.calls[0][1]["source_data"]["requirements"]] == [
+        reviewed.requirement_id
+    ]
+    assert all(r.reviewed_at is None for r in project.results)
 
 
 def test_batched_scoring_accepts_reference_quote_of_human_review_only():
@@ -322,32 +339,6 @@ def test_successful_packet_resets_outage_counter(tmp_path):
     assert {i.reason for i in open_issues(project)} == {
         "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich."
     }
-
-
-# Finding 6: a failed planning call falls back to deterministic catalogue packets.
-
-
-def test_failed_planning_falls_back_to_catalogue_order(tmp_path):
-    class PlanningClient(FakeClient):
-        async def run_structured_task(self, kind, payload, schema, model):
-            assert kind == "comparison_planning"
-            return {"complete": True, "packets": [{"topic": "x", "requirement_ids": ["r000"]}]}
-
-    project, store = project_fixture(25), ProjectStore(tmp_path)
-    project.analysis.comparison_plan = None
-    store.save(project)
-    client = PlanningClient()
-    asyncio.run(plan_packets(project, StructuredTaskRunner(project, client, store)))
-    plan = project.analysis.comparison_plan
-    assert plan is not None and plan.job_id == FALLBACK_PLAN_JOB
-    assert [p.requirement_ids for p in plan.packets] == [
-        [f"r{i:03d}" for i in range(start, min(start + 10, 25))] for start in (0, 10, 20)
-    ]
-    assert any(
-        i.status == "warning" and "Katalogreihenfolge" in i.reason for i in open_issues(project)
-    )
-    asyncio.run(compare_catalogue(project, StructuredTaskRunner(project, client, store)))
-    assert len(project.results) == 25
 
 
 # Finding 7: exported tables are valid Excel tables without overlapping sheet filters.

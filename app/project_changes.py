@@ -1,7 +1,6 @@
 """Project mutations preserve their previous revision and invalidate only dependent work."""
 
-from .models import now
-from .retrieval import fingerprint
+from .models import Requirement, now
 
 
 def editable(project):
@@ -30,21 +29,91 @@ def record_change(store, previous, updated, reason):
     return updated
 
 
-def criteria_signature(matrix):
-    return fingerprint(
-        {
-            "profile": matrix.profile_id,
-            "criteria": [
-                {
-                    key: getattr(c, key)
-                    for key in ("id", "title", "explanation", "active", "must", "group_id")
-                }
-                for c in matrix.criteria
-            ],
-            "mandatory": [m.model_dump(exclude={"source"}) for m in matrix.mandatory],
-            "manual_requirements": [r.model_dump() for r in matrix.manual_requirements],
-        }
+def _criteria(matrix):
+    return {
+        c.id: c.model_dump(
+            include={"title", "explanation", "example", "active", "must", "group_id"}
+        )
+        for c in matrix.criteria
+    }
+
+
+def _targets(matrix):
+    return {
+        **{r.id: (r.title, r.text, r.priority) for r in matrix.manual_requirements},
+        **{"mandatory:" + m.id: m.title for m in matrix.mandatory if m.active},
+    }
+
+
+def update_matrix_dependencies(project, previous):
+    """Invalidate materialized judgments only when their own matrix target changes."""
+    from .catalogue_comparison import pair_key
+    from .evidence_pipeline import MANUAL_SOURCE
+
+    matrix = project.matrix
+    criteria_changed = matrix.profile_id != previous.profile_id or _criteria(matrix) != _criteria(
+        previous
     )
+    old, new = _targets(previous), _targets(matrix)
+    changed = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+    old_links = {r.id: r.criterion_ids for r in previous.manual_requirements}
+    links = {r.id: r.criterion_ids for r in matrix.manual_requirements}
+    affected_scores = {
+        criterion
+        for key in old_links.keys() | links.keys()
+        if key in changed or old_links.get(key) != links.get(key)
+        for criterion in [*old_links.get(key, []), *links.get(key, [])]
+    }
+    project.requirements = [r for r in project.requirements if r.id not in changed]
+    for r in project.requirements:
+        if r.id in links:
+            r.criterion_ids = links[r.id].copy()
+        elif criteria_changed:
+            r.criterion_ids = []
+    project.requirements.extend(
+        Requirement(**r.model_dump(), source=MANUAL_SOURCE, original_source=MANUAL_SOURCE)
+        for r in matrix.manual_requirements
+        if r.id in changed
+    )
+    for c in matrix.criteria:
+        c.requirement_ids = [r.id for r in project.requirements if c.id in r.criterion_ids]
+    if not (changed or criteria_changed or old_links != links):
+        return False
+    analysis = project.analysis
+    if criteria_changed:
+        analysis.mappings.clear()
+        analysis.unassigned_requirement_ids.clear()
+        for requirement in analysis.requirements:
+            requirement.criterion_ids = []
+    if changed:
+        project.results = [r for r in project.results if r.requirement_id not in changed]
+        for key in changed:
+            analysis.condition_plans.pop(key, None)
+            for supplier in project.suppliers:
+                analysis.comparison_receipts.pop(pair_key(supplier.id, key), None)
+        analysis.offers_complete = False
+    matrix.scores = [
+        s for s in matrix.scores if not criteria_changed and s.criterion_id not in affected_scores
+    ]
+    for review in matrix.mandatory_reviews:
+        if (
+            criteria_changed
+            or "mandatory:" + review.mandatory_id in changed
+            or review.mandatory_id in affected_scores
+        ):
+            review.confirmed = False
+    for issue in analysis.processing_issues.values():
+        if (
+            issue.requirement_id in changed
+            or issue.phase == "criterion_mapping"
+            and criteria_changed
+            or issue.phase == "scoring"
+            and (criteria_changed or issue.criterion_id in affected_scores)
+        ):
+            issue.status = "resolved"
+    project.run.status = "idle"
+    project.run.error = None
+    return True
 
 
 def invalidate(project, supplier_ids=None):

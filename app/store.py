@@ -108,7 +108,7 @@ class ProjectStore:
     def _connect(self):
         connection = sqlite3.connect(self.database, timeout=20)
         try:
-            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("PRAGMA synchronous=NORMAL")
             with connection:
                 yield connection
         finally:

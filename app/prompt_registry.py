@@ -274,15 +274,7 @@ kind=reference sources define targets and context, never supplier fulfillment. R
 complete schema-compliant JSON, with no points or weights."""
 
 
-COMPARISON_PLANNING = """Arrange the supplied requirement catalogue into meaningful comparison
-packets, normally ten requirements each, never more than batch_size. Group related obligations
-using their meaning and criterion memberships. Smaller topic or remainder packets are allowed.
-Return every supplied requirement ID exactly once across packets, including unmapped and
-multi-category requirements. Do not rewrite, merge, split or evaluate requirements. The order
-and packets will be reused for every supplier. Use only the catalogue; no original reference
-documents, supplier documents or expected test results are needed. Return the requested JSON."""
-
-COMPARE_BATCH_LEGACY = """Compare only the requirement IDs in the current request against the complete
+COMPARE_BATCH = """Compare only the requirement IDs in the current request against the complete
 supplier document package supplied at the beginning of this session. The requirement catalogue
 defines the targets, including its conditions, exceptions, units and responsibilities. You do
 not have the original reference documents; do not invent missing reference context.
@@ -294,39 +286,28 @@ fulfilled requires offer evidence covering all components; not_fulfilled require
 deviation; not_evidenced means the offer is silent; partial must identify fulfilled and missing
 or deviating components; contradictory requires two distinct opposing offer citations whose
 conflict remains unresolved. Equivalent units are equivalent facts. Do not infer noncompliance
-from missing information. Use status=null and a specific requirement_issue only if the target
-itself lacks essential meaning, not when a clear target is absent from the offer. Otherwise
-requirement_issue must be empty. Do not award points or change weights.
+from missing information. Unclear reference context and missing or unread source content are
+advisory: assess all known components and explicitly mark the limits. A requirement_issue may
+accompany a substantive status when known components are assessable. Do not assume away the
+unclear part, infer noncompliance from it, or silently ignore it. Use status=null only when no
+meaningful assessment of this individual target is possible, with a specific
+requirement_issue. Continue every other requested requirement. complete=true means the
+available material was assessed; it does not claim the missing material was read.
+Do not award points or change weights.
 Cite only this supplier's document_id and section_id and nonempty verbatim quotations. Choose
 quote length as needed; even a short exact quote is allowed. Image descriptions are interpretations,
-not transcription; retain their uncertainty. Keep rationales concise but explain all material
-components. Return only JSON matching the schema, no Markdown fences or extra IDs."""
-
-COMPARE_BATCH = COMPARE_BATCH_LEGACY.replace(
-    "Use status=null and a specific requirement_issue only if the target\n"
-    "itself lacks essential meaning, not when a clear target is absent from the offer. Otherwise\n"
-    "requirement_issue must be empty.",
-    "Unclear reference context and missing or unread source content are advisory: assess all\n"
-    "known components and explicitly mark the limits. A requirement_issue may accompany a\n"
-    "substantive status when known components are assessable. Do not assume away the unclear\n"
-    "part, infer noncompliance from it, or silently ignore it. Use status=null only when no\n"
-    "meaningful assessment of this individual target is possible, with a specific\n"
-    "requirement_issue. Continue every other requested requirement. complete=true means the\n"
-    "available material was assessed; it does not claim the missing material was read.",
-).replace(
-    "Keep rationales concise but explain all material\ncomponents.",
-    "Keep the output short and factual. rationale: one or two German sentences. For\n"
-    "fulfilled, state the decisive offered value or commitment once. For partial,\n"
-    "not_fulfilled or contradictory, name the affected component, the required and offered\n"
-    "values with units, and the condition, exception or conflict that changes the judgment.\n"
-    "For not_evidenced, name the commitment that lacks offer evidence. Do not restate the\n"
-    "requirement or copy quotations into the rationale; keep every distinct material finding.\n"
-    "clarification is empty by default: write one direct German question to the supplier only\n"
-    "if their answer could resolve a specific uncertainty that matters for this judgment. An\n"
-    "evidenced deviation needs no confirmation request. Unclear target meaning belongs in\n"
-    "requirement_issue, never in clarification.",
-)
-assert COMPARE_BATCH.count("clarification is empty by default") == 1
+not transcription; retain their uncertainty. Keep the output short and factual.
+rationale: one or two German sentences. For fulfilled, state the decisive offered value or
+commitment once. For partial, not_fulfilled or contradictory, name the affected component,
+the required and offered values with units, and the condition, exception or conflict that
+changes the judgment.
+For not_evidenced, name the commitment that lacks offer evidence. Do not restate the
+requirement or copy quotations into the rationale; keep every distinct material finding.
+clarification is empty by default: write one direct German question to the supplier only
+if their answer could resolve a specific uncertainty that matters for this judgment. An
+evidenced deviation needs no confirmation request. Unclear target meaning belongs in
+requirement_issue, never in clarification. Return only JSON matching the schema, no Markdown
+fences or extra IDs."""
 
 COMPARE_BATCH_RETRY = """Correct only the listed pending requirement IDs. The supplied validation
 errors identify the field and violated rule. Use the unchanged supplier originals and catalogue.
@@ -335,8 +316,7 @@ components. Return the same JSON schema. An unclear catalogue requirement is a s
 not supplier noncompliance."""
 
 PROMPTS = {
-    "comparison_planning": ("1", COMPARISON_PLANNING),
-    "comparison_batch": ("3", COMPARE_BATCH),
+    "comparison_batch": ("4", COMPARE_BATCH),
     "comparison_batch_correction": ("1", COMPARE_BATCH_RETRY),
     "comparison_resolution": ("2", RESOLVE),
     "document_structuring": ("3", STRUCTURE),

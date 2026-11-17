@@ -34,6 +34,8 @@ def test_journal_roundtrip_updates_and_removal(tmp_path):
     project = journal_project()
     store.save(project)
     with store._connect() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert db.execute("PRAGMA synchronous").fetchone() == (1,)  # NORMAL on each connection
         snapshot = json.loads(db.execute("SELECT payload FROM projects").fetchone()[0])
         assert "jobs" not in snapshot["analysis"] and "coverage" not in snapshot["analysis"]
     job = project.analysis.jobs["job-1"]

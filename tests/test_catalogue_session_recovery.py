@@ -98,28 +98,38 @@ def test_any_reported_model_change_is_fatal_even_if_later_usage_matches(tmp_path
 
 
 def test_storage_failure_does_not_turn_uncommitted_rows_into_resume_cache(tmp_path, monkeypatch):
-    project, store = project_fixture(10), ProjectStore(tmp_path)
+    project, store = project_fixture(20), ProjectStore(tmp_path)
     original = store.save
-    failed = False
+    checkpoints = []
+
+    async def one_bad_row(session, request, response):
+        if len(session.owner.calls) == 2:
+            response["results"][0]["evidence"][0]["quote"] = "Invented."
+        return response
 
     def save(current):
-        nonlocal failed
-        if not failed and len(current.results) == 5:
-            failed = True
+        checkpoints.append(len(current.results))
+        if len(current.results) == 19:
+            assert len(open_issues(current, "comparison")) == 1
             raise OSError("Simulated storage failure")
         return original(current)
 
     monkeypatch.setattr(store, "save", save)
     with pytest.raises(OSError, match="storage failure"):
-        execute(project, FakeClient(), store)
+        execute(project, FakeClient(one_bad_row), store)
+    assert set(checkpoints) == {0, 10, 19}
     restored_store = ProjectStore(tmp_path)
     restored = restored_store.get(project.id)
-    assert len(project.results) == len(restored.results) == 4
+    for current in (project, restored):
+        assert len(current.results) == len(current.analysis.comparison_receipts) == 10
+        assert set(current.analysis.condition_plans) == {r.requirement_id for r in current.results}
+        assert not open_issues(current)
     restored.run.status = "running"
     client = FakeClient()
     execute(restored, client, restored_store)
-    assert len(restored.results) == 10
-    assert len(client.calls[0][1]["source_data"]["requirements"]) == 6
+    assert len(restored.results) == 20
+    assert len(client.calls) == 1
+    assert len(client.calls[0][1]["source_data"]["requirements"]) == 10
 
 
 def test_diagnostic_and_prompt_exports_distinguish_text_and_telemetry(tmp_path):

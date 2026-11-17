@@ -35,34 +35,46 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
     reader = request.reader_model or request.model
     evaluation_options = session_options(request)
     reader_options = session_options(request, reader=bool(request.reader_model))
-    reader_changed = (project.run.reader_model or project.run.model) != reader or session_options(
-        project.run, reader=True
-    ) != reader_options
+    reader_changed = bool(project.run.model) and (
+        (project.run.reader_model or project.run.model) != reader
+        or session_options(project.run, reader=True) != reader_options
+    )
     pipeline_changed = (
         bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
     )
-    changed = bool(project.run.model) and (
+    comparison_changed = bool(project.run.model) and (
         project.run.model != request.model
-        or reader_changed
         or session_options(project.run) != evaluation_options
         or project.run.analysis_mode != request.analysis_mode
-        or project.run.comparison_policy != request.comparison_policy
-        or project.run.comparison_batch_size != request.comparison_batch_size
-        or project.run.comparison_session_limit != request.comparison_session_limit
-        or project.run.mapping_model != request.mapping_model
+    )
+    mapping_changed = bool(project.run.model) and (
+        project.run.mapping_model != request.mapping_model
         or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
         or project.run.mapping_context_tier != request.mapping_context_tier
-        or project.run.budget_strategy != request.budget_strategy
-        or project.run.requested_input_tokens != request.job_input_tokens
-        or project.run.requested_output_tokens != request.output_tokens
     )
+    kept = project.results
+    if comparison_changed:
+        kept = []
+    elif pipeline_changed:
+        kept = kept_after_reset(project)
+    reread = [
+        d
+        for d in project.documents
+        if d.active
+        and d.reader == "copilot_vision"
+        and (reader_changed or (d.reader_model is not None and d.reader_model != reader))
+    ]
     return SimpleNamespace(
         reader=reader,
         evaluation_options=evaluation_options,
         reader_options=reader_options,
         reader_changed=reader_changed,
+        comparison_changed=comparison_changed,
+        mapping_changed=mapping_changed,
         pipeline_changed=pipeline_changed,
-        changed=changed,
+        kept=kept,
+        reimports=word_reimports(project, pipeline_changed),
+        reread=reread,
     )
 
 
@@ -107,39 +119,21 @@ def start_impact(project: Project, request: StartRequest) -> dict:
             "scores_outdated": list(project.analysis.scores_outdated),
         }
     change = settings_change(project, request)
-    reimports = word_reimports(project, change.pipeline_changed)
-    resets = bool(change.changed or change.pipeline_changed or reimports)
-    if not resets:
-        kept = project.results
-    elif change.changed:
-        kept = []
-    else:
-        kept = kept_after_reset(project)
-    if request.analysis_mode == "catalogue_batched":
-        from .prompt_registry import prompt_version
-
-        # Machine results of an earlier comparison instruction are assessed again.
-        current = prompt_version("comparison_batch")
-        kept = [r for r in kept if r.reviewed_at or r.prompt_version in ("", None, current)]
     rereads = [
         d
         for d in project.documents
-        if d.active
-        and d.reader == "copilot_vision"
-        and (
-            not d.read_complete
-            or (resets and (d.reader_model != change.reader or change.reader_changed))
-        )
+        if d.active and d.reader == "copilot_vision" and (not d.read_complete or d in change.reread)
     ]
+    kept = len(change.kept)
     return {
-        "settings_changed": bool(change.changed),
+        "settings_changed": change.comparison_changed,
         "results_total": len(project.results),
-        "results_kept": len(kept),
-        "results_reset": len(project.results) - len(kept),
-        "pending_pairs": max(0, total_pairs - len(kept)),
+        "results_kept": kept,
+        "results_reset": len(project.results) - kept,
+        "pending_pairs": max(0, total_pairs - kept),
         "pages_to_read": sum(d.page_count or 0 for d in rereads),
         "documents_to_read": len(rereads),
-        "word_reimports": len(reimports),
+        "word_reimports": len(change.reimports),
         "scores_outdated": list(project.analysis.scores_outdated),
     }
 
@@ -209,7 +203,7 @@ class Engine:
 
             reparsed = {}
             change = settings_change(project, request)
-            for document in word_reimports(project, change.pipeline_changed):
+            for document in change.reimports:
                 data = original_word_bytes(document, self.store.directory)
                 fresh = read_document(document.name, data, document.kind)
                 fresh.id = document.id
@@ -220,10 +214,8 @@ class Engine:
             reader = change.reader
             evaluation_options = change.evaluation_options
             reader_options = change.reader_options
-            reader_changed = change.reader_changed
-            pipeline_changed = change.pipeline_changed
-            changed = change.changed
-            if changed or pipeline_changed or reparsed:
+            reset = change.comparison_changed or change.pipeline_changed
+            if reset or change.mapping_changed or change.reader_changed or reparsed:
                 reason = (
                     "Word-Importer geändert; Originale neu eingelesen"
                     if reparsed
@@ -239,27 +231,28 @@ class Engine:
                         "created_at": now(),
                     }
                 )
-                project.results = [] if changed else kept_after_reset(project)
-                if pipeline_changed:
-                    project.analysis.version = EVIDENCE_VERSION
-                project.analysis.document_plans = {}
-                project.analysis.stages = {}
-                project.analysis.processing_issues = {}
-                project.analysis.requirement_context_ids = {}
-                project.analysis.comparison_plan = None
-                project.analysis.comparison_receipts = {}
-                project.analysis.comparison_sessions = {}
-                if request.analysis_mode == "catalogue_batched":
-                    # The archived revision keeps the old pipeline's evidence.
-                    # Its claim index must not appear as work of the new mode.
-                    project.analysis.claims = []
-                    project.analysis.claim_routes = []
-                    project.analysis.candidate_graph = {}
-                    project.analysis.uncertain_offer_fragment_ids = []
-                    project.analysis.condition_plans = {}
-                    project.analysis.coverage = {}
-                    project.analysis.planned_comparison_packets = 0
-                project.analysis.reference_complete = project.analysis.offers_complete = False
+                if reset:
+                    project.results = change.kept
+                    if change.pipeline_changed:
+                        project.analysis.version = EVIDENCE_VERSION
+                    project.analysis.document_plans = {}
+                    project.analysis.stages = {}
+                    project.analysis.processing_issues = {}
+                    project.analysis.requirement_context_ids = {}
+                    project.analysis.comparison_plan = None
+                    project.analysis.comparison_receipts = {}
+                    project.analysis.comparison_sessions = {}
+                    if request.analysis_mode == "catalogue_batched":
+                        # The archived revision keeps the old pipeline's evidence.
+                        # Its claim index must not appear as work of the new mode.
+                        project.analysis.claims = []
+                        project.analysis.claim_routes = []
+                        project.analysis.candidate_graph = {}
+                        project.analysis.uncertain_offer_fragment_ids = []
+                        project.analysis.condition_plans = {}
+                        project.analysis.coverage = {}
+                        project.analysis.planned_comparison_packets = 0
+                    project.analysis.reference_complete = project.analysis.offers_complete = False
                 if project.matrix:
                     project.matrix.revision += 1
                     project.matrix.history.append(
@@ -270,15 +263,10 @@ class Engine:
                     )
                     for score in project.matrix.scores:
                         score.confirmed = score.manual = False
-                for document in project.documents:
-                    if (
-                        document.active
-                        and document.reader == "copilot_vision"
-                        and (document.reader_model != reader or reader_changed)
-                    ):
-                        document.sections = []
-                        document.read_complete = False
-                        document.reader_model = None
+            for document in change.reread:
+                document.sections = []
+                document.read_complete = False
+                document.reader_model = None
             if reparsed:
                 project.documents = [reparsed.get(d.id, d) for d in project.documents]
                 project.analysis.reference_complete = project.analysis.offers_complete = False
