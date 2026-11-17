@@ -92,7 +92,7 @@ class FakeSession:
         if "offer_documents" in payload:
             self.documents = payload["offer_documents"]
         assert self.documents
-        assert all("criterion_ids" not in r for r in payload["requirements"])
+        assert all("criterion_ids" not in r for r in payload.get("requirements", []))
         self.owner.active += 1
         self.owner.peak = max(self.owner.active, self.owner.peak)
         try:
