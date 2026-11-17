@@ -352,8 +352,11 @@ def test_changed_source_rejects_stale_citation_without_stopping_another_criterio
     )
 
 
-def test_batched_scoring_receives_original_offer_order_tables_and_annexes_without_reference_blocks():
-    from app.scoring import _payload
+def test_batched_prompt_contains_only_cited_offer_sections_once_including_condition_sources():
+    from app.evidence_models import ConditionResult, SourceCitation
+    from app.prompt_registry import SCORE_INSTRUCTION
+    from app.scoring import PointResponse, _payload
+    from app.structured_tasks import TaskBudget, make_prompt
 
     project = project_fixture()
     project.run.analysis_mode = "catalogue_batched"
@@ -381,18 +384,47 @@ def test_batched_scoring_receives_original_offer_order_tables_and_annexes_withou
     )
     project.documents.append(annex)
     project.suppliers[0].document_ids = [offer.id, annex.id]
-    payload = _payload(project, project.matrix.criteria[0])
-
-    suppliers = {s["supplier_id"]: s for s in payload["suppliers"]}
-    assert [d["document_id"] for d in suppliers["a"]["documents"]] == [offer.id, annex.id]
-    assert [s["id"] for s in suppliers["a"]["documents"][0]["sections"]] == ["s1", "timing-table"]
-    assert suppliers["a"]["documents"][0]["sections"][1] == offer.sections[1].model_dump(
-        exclude={"reading_attempts"}, exclude_none=True
+    result = project.results[0]
+    result.status, result.clarification = "partial", "Dauer nach Kaltstart?"
+    whole = ConditionResult(
+        complete=True,
+        condition_id="req:whole",
+        **result.model_dump(include={"status", "rationale", "evidence", "clarification"}),
     )
-    assert suppliers["a"]["documents"][1]["sections"][0]["text"] == annex.sections[0].text
-    assert [d["document_id"] for d in suppliers["b"]["documents"]] == ["offer-b"]
+    result.condition_results = [whole]
+    criterion = project.matrix.criteria[0]
+    criterion.rubric = "  Project-specific rule.\nUnchanged.  "
+    payload = _payload(project, criterion)
+    row = payload["suppliers"][0]
+    assert "condition_results" not in row["results"][0]
+    assert result.clarification not in str(row["data_gaps"])
+    assert payload["rubric"] == criterion.rubric
+
+    whole.evidence.append(
+        SourceCitation(document_id=annex.id, section_id="exception", quote="warm-up")
+    )
+    payload = _payload(project, criterion)
+    assert (
+        payload["suppliers"][0]["results"][0]["condition_results"][0]["evidence"][-1]["quote"]
+        == "warm-up"
+    )
+    prompt = make_prompt(
+        "criterion_scoring",
+        SCORE_INSTRUCTION,
+        payload,
+        PointResponse,
+        TaskBudget.from_run(project.run),
+    )
+    assert offer.sections[1].text not in prompt and "timing-table" not in prompt
+    assert all("documents" not in s for s in payload["suppliers"])
+    assert all(
+        set(s) == {"document_id", "section_id", "label", "text"}
+        for s in payload["source_fragments"]
+    )
+    for section in (offer.sections[0], annex.sections[0], project.documents[2].sections[0]):
+        assert prompt.count(section.text) == 1
     assert "evidence" not in payload["requirements"][0]
-    assert all(source["kind"] == "offer" for source in payload["source_fragments"])
+    assert list(payload).index("supplier_information") < list(payload).index("criterion")
 
 
 def test_missing_annex_remains_visible_while_the_available_offer_is_scored():
@@ -407,8 +439,10 @@ def test_missing_annex_remains_visible_while_the_available_offer_is_scored():
     assert score.points == 10 and score.warnings == []
 
 
-def test_no_assigned_requirements_still_compares_criterion_against_original_offers():
+@pytest.mark.parametrize("mode", ["targeted", "exhaustive"])
+def test_no_assigned_requirements_still_compares_criterion_against_original_offers(mode):
     project, client = project_fixture(), Client()
+    project.run.analysis_mode = mode
     project.matrix.criteria[0].requirement_ids = []
     project.requirements[0].criterion_ids = []
     assert asyncio.run(propose_scores(project, client, Store()))

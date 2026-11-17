@@ -785,6 +785,11 @@ async def compare_catalogue(project, runner):
                             retry_exhaustion=stop.error.retry_exhaustion,
                         ) from None
                 runner.save()
+            from .criterion_evidence import collect_criterion_evidence
+
+            await collect_criterion_evidence(
+                project, runner, supplier, documents, conversation, fragments
+            )
         except BaseException:
             await conversation.close("interrupted", interrupted=True)
             raise

@@ -72,12 +72,6 @@ class SupplierConversation:
             body["instruction"] = COMPARE_BATCH + ("\n" + COMPARE_BATCH_RETRY if correction else "")
             body["system_policy_version"] = SYSTEM_POLICY_VERSION
             body["output_schema"] = ComparisonBatchResponse.model_json_schema()
-            body["source_data"] = {
-                "supplier_id": self.supplier_id,
-                "offer_documents": self.documents,
-                **body["source_data"],
-            }
-        history = [] if first else self.history
         # A minimum representable answer, not an arbitrary output ceiling. Once
         # observed, include the provider's total output (including reasoning).
         minimum = self.runner.budget.count(
@@ -106,6 +100,16 @@ class SupplierConversation:
                 math.ceil(self.observed_output_per_requirement * len(requirements)),
             ),
         )
+        return self._fit_prompt(body, first, demand)
+
+    def _fit_prompt(self, body, first, demand):
+        if first:
+            body["source_data"] = {
+                "supplier_id": self.supplier_id,
+                "offer_documents": self.documents,
+                **body["source_data"],
+            }
+        history = [] if first else self.history
         while True:
             prompt = encoded(body)
             whole = "\n".join(
@@ -150,7 +154,7 @@ class SupplierConversation:
                 with suppress(Exception):
                     await asyncio.wait_for(session.disconnect(), 5)
 
-    async def _prepare(self, requirements, correction, errors):
+    async def _prepare(self, requirements, build_prompt):
         identifiers = {r["id"] for r in requirements}
         if (
             self.receipt
@@ -160,17 +164,17 @@ class SupplierConversation:
             await self.close("requirement_limit")
         if self.receipt:
             try:
-                return self._prompt(requirements, correction, errors, False)
+                return build_prompt(False)
             except BudgetExceededError:
                 # Only an overgrown history is solved by a fresh session. If the complete
                 # first prompt does not fit either, the packet itself is too large: keep
                 # this session and let the caller split the packet.
-                fresh = self._prompt(requirements, correction, errors, True)
+                fresh = build_prompt(True)
                 await self.close("context_budget")
                 return fresh
         # Verify the *complete* first prompt before opening an SDK session. A huge
         # offer must not cause endless empty sessions or a truncated fallback.
-        return self._prompt(requirements, correction, errors, True)
+        return build_prompt(True)
 
     async def _open(self):
         from copilot.generated.rpc import PermissionDecisionReject
@@ -218,12 +222,41 @@ class SupplierConversation:
         self.runner.save()
 
     async def request(self, requirements, *, correction=False, errors=(), on_response=None):
+        kind = "comparison_batch_correction" if correction else "comparison_batch"
+        return await self._request(
+            kind,
+            ComparisonBatchResponse,
+            requirements,
+            lambda first: self._prompt(requirements, correction, errors, first),
+            on_response,
+        )
+
+    async def request_task(self, kind, instruction, source_data, response_model, minimum_response):
+        """Send a different task using the originals already in this supplier's context."""
+
+        def build_prompt(first):
+            return self._fit_prompt(
+                {
+                    "task": kind,
+                    "task_version": prompt_version(kind),
+                    "instruction": instruction,
+                    "output_schema": response_model.model_json_schema(),
+                    "source_data": source_data,
+                    "max_output_tokens": self.runner.budget.output_tokens,
+                },
+                first,
+                self.runner.budget.count(encoded(minimum_response)),
+            )
+
+        return await self._request(kind, response_model, (), build_prompt, None)
+
+    async def _request(self, kind, response_model, requirements, build_prompt, on_response):
         """Transport retries are separate from the one content-correction request."""
         for attempt in range(3):
             self.runner.check_pause()
             await self.runner.wait_provider()
             prompt, tokens, available, history_hash = await self._prepare(
-                requirements, correction, errors
+                requirements, build_prompt
             )
             async with self.runner._provider_slots:
                 await self.runner.wait_provider()
@@ -236,7 +269,8 @@ class SupplierConversation:
                         tokens,
                         available,
                         history_hash,
-                        correction,
+                        kind,
+                        response_model,
                         on_response,
                     )
                 except (asyncio.CancelledError, PauseRequested):
@@ -272,9 +306,16 @@ class SupplierConversation:
                     ) from None
 
     async def _send(
-        self, requirements, prompt, tokens, available, history_hash, correction, on_response
+        self,
+        requirements,
+        prompt,
+        tokens,
+        available,
+        history_hash,
+        kind,
+        response_model,
+        on_response,
     ):
-        kind = "comparison_batch_correction" if correction else "comparison_batch"
         job = EvidenceJob(
             id=kind + ":" + str(uuid4()),
             kind=kind,
@@ -285,14 +326,14 @@ class SupplierConversation:
             **self.runner.options,
             task_version=prompt_version(kind),
             system_policy_version=SYSTEM_POLICY_VERSION,
-            output_schema_hash=fingerprint(ComparisonBatchResponse.model_json_schema()),
+            output_schema_hash=fingerprint(response_model.model_json_schema()),
             source_fingerprint=self.identity,
             supplier_id=self.supplier_id,
             session_id=self.receipt.id,
             session_call_index=len(self.receipt.job_ids) + 1,
             history_fingerprint=history_hash,
             requirement_ids=[r["id"] for r in requirements],
-            is_correction=correction,
+            is_correction=kind == "comparison_batch_correction",
             input_tokens_bound=tokens,
             input_utf8_bytes=token_upper_bound(SYSTEM + encoded(self.history) + prompt),
             effective_input_limit=self.runner.budget.input_tokens,
@@ -416,7 +457,7 @@ class SupplierConversation:
                 self.observed_history_tokens = (
                     last_input + (job.output_tokens or 0) if last_input else 0
                 )
-                if job.output_tokens:
+                if job.output_tokens and requirements:
                     self.output_observations.append((job.output_tokens, len(requirements)))
                 if configuration_mismatch:
                     raise ProviderTaskError(

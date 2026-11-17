@@ -113,14 +113,19 @@ def _payload(project, criterion):
             key = (document.id, section.id)
             sources[key] = {
                 "document_id": document.id,
-                "revision": document.revision,
-                "sha256": document.sha256,
-                "kind": document.kind,
                 "section_id": section.id,
                 "label": section.label,
                 "text": section.text,
             }
-            values.append(citation.model_dump())
+            if not batched:
+                sources[key].update(
+                    revision=document.revision, sha256=document.sha256, kind=document.kind
+                )
+            values.append(
+                citation.model_dump(
+                    exclude={"quote"} if batched and citation.quote == section.text else set()
+                )
+            )
         return values
 
     reference_ids = {d.id for d in documents.values() if d.kind == "reference"}
@@ -137,6 +142,7 @@ def _payload(project, criterion):
         for r in relevant
     ]
     suppliers = []
+    supplier_information = {}
     for supplier in sorted(project.suppliers, key=lambda s: s.id):
         offer_ids = set(supplier.document_ids) | {supplier.document_id}
         allowed = (set() if batched else reference_ids) | {
@@ -146,7 +152,7 @@ def _payload(project, criterion):
             d for d in documents.values() if d.id in offer_ids and d.kind == "offer"
         ]
         gaps = []
-        if not relevant:
+        if not relevant and not batched:
             gaps.append(
                 "Keine Anforderungen zugeordnet; Kriterienbeschreibung und Angebote prüfen."
             )
@@ -167,7 +173,7 @@ def _payload(project, criterion):
                     )
         results = []
         for requirement in relevant:
-            if requirement.comparison_uncertainty:
+            if requirement.comparison_uncertainty and not batched:
                 gaps.append(f"Referenz {requirement.id}: {requirement.comparison_uncertainty}")
             result = judgments.get((supplier.id, requirement.id))
             if result is None:
@@ -178,36 +184,44 @@ def _payload(project, criterion):
                 continue
             # A human review may legitimately quote the reference specification; the
             # batched model packets stay restricted to the original offer.
-            quoted = evidence(
-                result.evidence, allowed | reference_ids if result.reviewed_at else allowed
-            )
-            has_offer = any(c["document_id"] in offer_ids for c in quoted)
-            if result.status in ("not_evidenced", "contradictory"):
+            result_sources = allowed | reference_ids if result.reviewed_at else allowed
+            quoted = evidence(result.evidence, result_sources)
+            if not batched and result.status in ("not_evidenced", "contradictory"):
                 label = "nicht belegt" if result.status == "not_evidenced" else "widersprüchlich"
                 gaps.append(f"Anforderung {requirement.id}: bisheriger Befund {label}.")
-            if not has_offer:
+            if (quoted or not batched) and not any(c["document_id"] in offer_ids for c in quoted):
                 gaps.append(f"Anforderung {requirement.id}: bisher kein Angebotszitat zugeordnet.")
-            if result.clarification:
-                gaps.append(f"Anforderung {requirement.id}: {result.clarification}")
-            for condition in result.condition_results:
-                if (
-                    condition.status in ("not_evidenced", "contradictory", "partial")
-                    or condition.clarification
-                ):
-                    gaps.append(
-                        f"Anforderung {requirement.id}, Bedingung {condition.condition_id}: "
-                        f"{condition.clarification or condition.rationale}"
-                    )
-            results.append(
-                {
-                    "requirement_id": requirement.id,
-                    "status": result.status,
-                    "rationale": result.rationale,
-                    "clarification": result.clarification,
-                    "evidence": quoted,
-                    "condition_results": [c.model_dump() for c in result.condition_results],
-                }
-            )
+            finding = {
+                "requirement_id": requirement.id,
+                "status": result.status,
+                "rationale": result.rationale,
+                "clarification": result.clarification,
+                "evidence": quoted,
+            }
+            if batched:
+                conditions = _distinct_conditions(result)
+                if conditions:
+                    finding["condition_results"] = [
+                        {
+                            **c.model_dump(exclude={"evidence"}),
+                            "evidence": evidence(c.evidence, result_sources),
+                        }
+                        for c in conditions
+                    ]
+            else:
+                if result.clarification:
+                    gaps.append(f"Anforderung {requirement.id}: {result.clarification}")
+                for condition in result.condition_results:
+                    if (
+                        condition.status in ("not_evidenced", "contradictory", "partial")
+                        or condition.clarification
+                    ):
+                        gaps.append(
+                            f"Anforderung {requirement.id}, Bedingung {condition.condition_id}: "
+                            f"{condition.clarification or condition.rationale}"
+                        )
+                finding["condition_results"] = [c.model_dump() for c in result.condition_results]
+            results.append(finding)
         fixed = next(
             (
                 s
@@ -218,18 +232,32 @@ def _payload(project, criterion):
             ),
             None,
         )
+        information = {"name": supplier.name}
+        if supplier.internal_notes.strip():
+            information["internal_information"] = supplier.internal_notes.strip()
+        if batched:
+            supplier_information[supplier.id] = information
+            extra = {}
+            if not relevant:
+                sheet = project.analysis.criterion_evidence.get(supplier.id)
+                extra["criterion_evidence"] = [
+                    {"fact": e.fact, "evidence": evidence(e.evidence, allowed)}
+                    for e in (sheet.entries if sheet else [])
+                    if e.criterion_id == criterion.id
+                ]
+                if not extra["criterion_evidence"]:
+                    gaps.append("Für dieses Kriterium liegt kein geprüfter Belegblatt-Eintrag vor.")
+        else:
+            extra = {
+                **information,
+                "documents": offer_projection(offered_documents),
+                "unavailable_document_ids": sorted(offer_ids - available_ids),
+            }
         suppliers.append(
             {
                 "supplier_id": supplier.id,
-                "name": supplier.name,
-                **(
-                    {"internal_information": supplier.internal_notes.strip()}
-                    if supplier.internal_notes.strip()
-                    else {}
-                ),
+                **extra,
                 **({"fixed_points": fixed.points} if fixed else {}),
-                "documents": offer_projection(offered_documents),
-                "unavailable_document_ids": sorted(offer_ids - available_ids),
                 "evidence_available": any(
                     section.text.strip() for d in offered_documents for section in d.sections
                 ),
@@ -237,18 +265,63 @@ def _payload(project, criterion):
                 "results": results,
             }
         )
-    # Scoring receives the same original introductions, headings, units, exceptions
-    # and global context as the requirement comparison, not only isolated quotations.
-    context_ids = set() if batched else set(project.analysis.global_reference_fragment_ids)
+    if not batched:
+        _include_context(project, relevant, documents, sources)
+    return {
+        **(
+            {"supplier_information": supplier_information, "rubric": criterion.rubric}
+            if batched
+            else {}
+        ),
+        "processing_notices": [
+            {
+                "phase": issue.phase,
+                "requirement_id": issue.requirement_id,
+                "supplier_id": issue.supplier_id,
+                "reason": issue.reason,
+            }
+            for issue in open_issues(project)
+            if issue.phase != "scoring"
+            and (issue.phase != "criterion_evidence" or (batched and not relevant))
+            and (
+                issue.phase != "comparison"
+                or issue.requirement_id is None
+                or issue.requirement_id in identifiers
+            )
+        ],
+        "criterion": {
+            "id": criterion.id,
+            "title": criterion.title,
+            "explanation": criterion.explanation,
+            **({} if batched else {"rubric": criterion.rubric}),
+        },
+        "requirements": reqs,
+        "suppliers": suppliers,
+        "source_fragments": [sources[key] for key in sorted(sources)],
+    }
+
+
+def _distinct_conditions(result):
+    conditions = result.condition_results
+    if len(conditions) == 1:
+        whole = conditions[0]
+        fields = {"status", "rationale", "clarification", "evidence"}
+        if (
+            whole.complete
+            and whole.condition_id == result.requirement_id + ":whole"
+            and whole.model_dump(include=fields) == result.model_dump(include=fields)
+        ):
+            return []
+    return conditions
+
+
+def _include_context(project, relevant, documents, sources):
+    context_ids = set(project.analysis.global_reference_fragment_ids)
     context_ids.update(
-        i
-        for r in relevant
-        for i in (project.analysis.requirement_context_ids.get(r.id, []) if not batched else [])
+        i for r in relevant for i in project.analysis.requirement_context_ids.get(r.id, [])
     )
     selected = []
     for document in documents.values():
-        if batched:
-            continue
         plan = project.analysis.document_plans.get(document.id)
         for fragment in source_units(document, plan.spans if plan else {}).values():
             if (document.id, fragment.section_id) in sources or fragment.id in context_ids:
@@ -263,32 +336,6 @@ def _payload(project, criterion):
             "sha256": document.sha256,
             "reader_metadata": section.reader_metadata,
         }
-    return {
-        "criterion": {
-            "id": criterion.id,
-            "title": criterion.title,
-            "explanation": criterion.explanation,
-            "rubric": criterion.rubric,
-        },
-        "requirements": reqs,
-        "suppliers": suppliers,
-        "source_fragments": [sources[key] for key in sorted(sources)],
-        "processing_notices": [
-            {
-                "phase": issue.phase,
-                "requirement_id": issue.requirement_id,
-                "supplier_id": issue.supplier_id,
-                "reason": issue.reason,
-            }
-            for issue in open_issues(project)
-            if issue.phase != "scoring"
-            and (
-                issue.phase != "comparison"
-                or issue.requirement_id is None
-                or issue.requirement_id in identifiers
-            )
-        ],
-    }
 
 
 def _validate_proposals(response, payload):
@@ -356,6 +403,19 @@ def _scoring_input(payload, budget):
     return payload, SCORE_INSTRUCTION
 
 
+def _warn_missing_ten(scores):
+    numeric = [score.points for score in scores if score.points is not None]
+    warning = "Keine 10 in diesem Kriterium: die beste Lösung muss 10 Punkte erhalten."
+    if numeric and not math.isclose(max(numeric), 10, abs_tol=1e-8):
+        for score in scores:
+            if warning not in score.warnings:
+                score.warnings.append(warning)
+    else:
+        for score in scores:
+            if warning in score.warnings:
+                score.warnings.remove(warning)
+
+
 async def _propose_scores(project, client, store, runner) -> bool:
     """Run cached jobs only for active criteria with an explicit scoring rubric."""
     matrix = project.matrix
@@ -367,12 +427,10 @@ async def _propose_scores(project, client, store, runner) -> bool:
 
     async def score_criterion(criterion):
         runner.check_pause()
-        fixed = {
-            s.supplier_id
-            for s in matrix.scores
-            if s.criterion_id == criterion.id and fixed_by_user(s)
-        }
+        current_scores = [s for s in matrix.scores if s.criterion_id == criterion.id]
+        fixed = {s.supplier_id for s in current_scores if fixed_by_user(s)}
         if project.suppliers and fixed == {s.id for s in project.suppliers}:
+            _warn_missing_ten(current_scores)
             resolve_issue(project, "scoring", "dependency:" + criterion.id)
             return
         project.run.stage = "reviewing"
@@ -433,12 +491,7 @@ async def _propose_scores(project, client, store, runner) -> bool:
             )
         matrix.scores = list(known.values())
         current_scores = [score for score in matrix.scores if score.criterion_id == criterion.id]
-        numeric = [score.points for score in current_scores if score.points is not None]
-        if numeric and not math.isclose(max(numeric), 10, abs_tol=1e-8):
-            warning = "Keine 10 in diesem Kriterium: die beste Lösung muss 10 Punkte erhalten."
-            for score in current_scores:
-                if warning not in score.warnings:
-                    score.warnings.append(warning)
+        _warn_missing_ten(current_scores)
         prefix = f"Kriterium {criterion.position} ({criterion.title}): Punkte konnten nicht automatisch ermittelt werden."
         project.analysis.review_required = [
             m for m in project.analysis.review_required if not m.startswith(prefix)
@@ -480,7 +533,11 @@ async def propose_scores(project, client, store) -> bool:
     from .models import now
     from .pipeline_stages import run_stage
     from .prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-    from .scoring_defaults import fill_missing_rubrics, upgrade_default_rubrics
+    from .scoring_defaults import (
+        BEST_TEN_SCORING_RUBRIC,
+        fill_missing_rubrics,
+        upgrade_default_rubrics,
+    )
     from .work_pool import PauseRequested
 
     matrix = project.matrix
@@ -489,10 +546,12 @@ async def propose_scores(project, client, store) -> bool:
     if _pause(project, store):
         return False
     criteria = [criterion.model_copy(deep=True) for criterion in matrix.criteria]
+    # Moving the existing best-ten rules into the instruction is an editorial change.
+    keep_reviews = {c.id for c in criteria if c.rubric == BEST_TEN_SCORING_RUBRIC}
     changed = set(upgrade_default_rubrics(criteria)) | set(fill_missing_rubrics(criteria))
     advisory_ids = advisory_upgrade_ids(project)
     if changed or advisory_ids:
-        reason = "Bewertungsregeln: fachliche Lücken als Hinweise weiterverarbeiten"
+        reason = "Standardregeln und Hinweise für die Punktevergabe aktualisiert"
         if hasattr(store, "archive"):
             store.archive(project, reason)
         for identifier in advisory_ids:
@@ -500,8 +559,9 @@ async def propose_scores(project, client, store) -> bool:
         matrix.criteria = criteria
         matrix.revision += 1
         matrix.history.append({"revision": matrix.revision, "reason": reason})
+        invalidated = changed - keep_reviews
         for score in matrix.scores:
-            if score.criterion_id in changed:
+            if score.criterion_id in invalidated:
                 score.confirmed = score.manual = False
         project.revision += 1
         project.history.append(
@@ -525,11 +585,18 @@ async def propose_scores(project, client, store) -> bool:
         [d.model_dump() for d in project.documents if d.active],
         {k: v.model_dump() for k, v in project.analysis.document_plans.items()},
         project.analysis.requirement_context_ids,
-        [i.model_dump() for i in open_issues(project) if i.phase != "scoring"],
         project.run.analysis_mode,
         SCORING_PAYLOAD_VERSION,
     ]
     try:
+        if project.run.analysis_mode == "catalogue_batched":
+            from .criterion_evidence import ensure_criterion_evidence
+
+            await ensure_criterion_evidence(project, runner)
+            inputs.append(
+                {k: v.model_dump() for k, v in project.analysis.criterion_evidence.items()}
+            )
+        inputs.append([i.model_dump() for i in open_issues(project) if i.phase != "scoring"])
         completed = await run_stage(
             project,
             runner,
