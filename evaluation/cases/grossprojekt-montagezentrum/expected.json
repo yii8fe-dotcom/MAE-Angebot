@@ -1,0 +1,348 @@
+{
+  "schema": "mae-evaluation-case-v1",
+  "id": "grossprojekt-montagezentrum",
+  "description": "Scale case: about 100 pages of Lastenheft with about 440 planted requirements and three offers of about 50 pages; parameter values from a fixed seed.",
+  "profile_id": "cgp-05",
+  "reference": "Lastenheft_Montagezentrum_MZ-900.docx",
+  "offers": {
+    "Atlas": "Angebot_Atlas_Anlagenbau.docx",
+    "Boreas": "Angebot_Boreas_Automation.docx",
+    "Cirrus": "Angebot_Cirrus_Systems.docx"
+  },
+  "planted_requirements": 440,
+  "catalogue": {
+    "min_requirements": 308,
+    "max_requirements": 572,
+    "required": [
+      "Prozesszeit Einpressstation Prozess",
+      "Positioniergenauigkeit Einpressstation Prozess",
+      "Kraft Einpressstation Prozess",
+      "Wiederholgenauigkeit Cmk Einpressstation Prozess",
+      "Störmeldung",
+      "Wartungsintervall"
+    ],
+    "general": [],
+    "forbidden": [
+      "Erstausgabe",
+      "Gesamtüberarbeitung"
+    ]
+  },
+  "findings": [
+    {
+      "requirement": "Lebensdauer Medienversorgung Mechanik",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.2.8: offered 8,87 Mio. Zyklen, limit ≥ 7,4."
+    },
+    {
+      "requirement": "Lebensdauer Medienversorgung Mechanik",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.2.8: offered 9,17 Mio. Zyklen, limit ≥ 7,4."
+    },
+    {
+      "requirement": "Lebensdauer Medienversorgung Mechanik",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.2.8: offered 9,58 Mio. Zyklen, limit ≥ 7,4."
+    },
+    {
+      "requirement": "Verfügbarkeit Zellensteuerung Wartung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.5: offered 115,3 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Verfügbarkeit Zellensteuerung Wartung",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.5: offered 107,3 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Verfügbarkeit Zellensteuerung Wartung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.5: offered 128,6 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Prozesszeit Zellensteuerung Mechanik",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.2.1: offered 9,5 s, limit ≤ 12."
+    },
+    {
+      "requirement": "Prozesszeit Zellensteuerung Mechanik",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.2.1: offered 11 s, limit ≤ 12."
+    },
+    {
+      "requirement": "Prozesszeit Zellensteuerung Mechanik",
+      "supplier": "Cirrus",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "8.2.1: offered 13,4 s, limit ≤ 12."
+    },
+    {
+      "requirement": "Verfügbarkeit Einpressstation Überwachung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.3.5: offered 107,9 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Verfügbarkeit Einpressstation Überwachung",
+      "supplier": "Boreas",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "1.3.5: offered 83,5 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Verfügbarkeit Einpressstation Überwachung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.3.5: offered 112,7 %, limit ≥ 98."
+    },
+    {
+      "requirement": "Prozesszeit Einpressstation Überwachung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.3.1: offered 14,9 s, limit ≤ 19."
+    },
+    {
+      "requirement": "Prozesszeit Einpressstation Überwachung",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.3.1: offered 18 s, limit ≤ 19."
+    },
+    {
+      "requirement": "Prozesszeit Einpressstation Überwachung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.3.1: offered 17,3 s, limit ≤ 19."
+    },
+    {
+      "requirement": "Prozesszeit Schraubstation Wartung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "2.4.1: offered 18,5 s, limit ≤ 22."
+    },
+    {
+      "requirement": "Prozesszeit Schraubstation Wartung",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "2.4.1: offered 20,8 s, limit ≤ 22."
+    },
+    {
+      "requirement": "Prozesszeit Schraubstation Wartung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "2.4.1: offered 21,2 s, limit ≤ 22."
+    },
+    {
+      "requirement": "Verfügbarkeit Prüfstation Mechanik",
+      "supplier": "Atlas",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "4.2.5: offered 76,3 %, limit ≥ 95."
+    },
+    {
+      "requirement": "Verfügbarkeit Prüfstation Mechanik",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "4.2.5: offered 120,9 %, limit ≥ 95."
+    },
+    {
+      "requirement": "Verfügbarkeit Prüfstation Mechanik",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "4.2.5: offered 125,6 %, limit ≥ 95."
+    },
+    {
+      "requirement": "Schalldruckpegel Zellensteuerung Wartung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.6: offered 61,8 dB(A), limit ≤ 80."
+    },
+    {
+      "requirement": "Schalldruckpegel Zellensteuerung Wartung",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.6: offered 69,2 dB(A), limit ≤ 80."
+    },
+    {
+      "requirement": "Schalldruckpegel Zellensteuerung Wartung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "8.4.6: offered 70,5 dB(A), limit ≤ 80."
+    },
+    {
+      "requirement": "Kraft Handarbeitsplatz Prozess",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "7.1.3: offered 30,3 kN, limit ≥ 23."
+    },
+    {
+      "requirement": "Kraft Handarbeitsplatz Prozess",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "7.1.3: offered 24,2 kN, limit ≥ 23."
+    },
+    {
+      "requirement": "Kraft Handarbeitsplatz Prozess",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "7.1.3: offered 27,7 kN, limit ≥ 23."
+    },
+    {
+      "requirement": "Wiederholgenauigkeit Cmk Einpressstation Prozess",
+      "supplier": "Atlas",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "1.1.4: offered 1,27 –, limit ≥ 1,55."
+    },
+    {
+      "requirement": "Wiederholgenauigkeit Cmk Einpressstation Prozess",
+      "supplier": "Boreas",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "1.1.4: offered 1,28 –, limit ≥ 1,55."
+    },
+    {
+      "requirement": "Wiederholgenauigkeit Cmk Einpressstation Prozess",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "1.1.4: offered 1,61 –, limit ≥ 1,55."
+    },
+    {
+      "requirement": "Prozesszeit Medienversorgung Überwachung",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.3.1: offered 13,9 s, limit ≤ 16."
+    },
+    {
+      "requirement": "Prozesszeit Medienversorgung Überwachung",
+      "supplier": "Boreas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.3.1: offered 14 s, limit ≤ 16."
+    },
+    {
+      "requirement": "Prozesszeit Medienversorgung Überwachung",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "9.3.1: offered 13,5 s, limit ≤ 16."
+    },
+    {
+      "requirement": "Verfügbarkeit Werkstückträgerumlauf Mechanik",
+      "supplier": "Atlas",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "6.2.5: offered 112,6 %, limit ≥ 95."
+    },
+    {
+      "requirement": "Verfügbarkeit Werkstückträgerumlauf Mechanik",
+      "supplier": "Boreas",
+      "allowed": [
+        "not_fulfilled"
+      ],
+      "note": "6.2.5: offered 84 %, limit ≥ 95."
+    },
+    {
+      "requirement": "Verfügbarkeit Werkstückträgerumlauf Mechanik",
+      "supplier": "Cirrus",
+      "allowed": [
+        "fulfilled"
+      ],
+      "note": "6.2.5: offered 104,8 %, limit ≥ 95."
+    }
+  ],
+  "mandatory_failures": {
+    "Atlas": [
+      "Verfügbarkeit Prüfstation Mechanik",
+      "Wiederholgenauigkeit Cmk Einpressstation Prozess"
+    ],
+    "Boreas": [
+      "Verfügbarkeit Einpressstation Überwachung",
+      "Wiederholgenauigkeit Cmk Einpressstation Prozess",
+      "Verfügbarkeit Werkstückträgerumlauf Mechanik"
+    ],
+    "Cirrus": [
+      "Prozesszeit Zellensteuerung Mechanik"
+    ]
+  },
+  "ranking": [
+    [
+      "Atlas",
+      "Boreas"
+    ]
+  ],
+  "thresholds": {
+    "findings_accuracy": 0.85,
+    "result_coverage": 0.95,
+    "required_catalogue": 0.85,
+    "scored_share": 0.7,
+    "max_not_evidenced_share": 0.2,
+    "max_noise_requirements": 0
+  }
+}

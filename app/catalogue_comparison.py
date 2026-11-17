@@ -19,6 +19,14 @@ from .evidence_models import (
     ConditionResult,
     ConditionSpec,
 )
+from .model_view import (
+    SECTION_ID_NOTE,
+    alias_resolver,
+    layout_hints,
+    offer_section,
+    resolve_citations,
+    section_aliases,
+)
 from .models import Evidence, Result
 from .processing_issues import issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
@@ -49,34 +57,115 @@ def requirement_payload(requirement):
     )
 
 
-def offer_projection(documents):
-    """Keep original order/text/table topology and image provenance, omit runtime traces."""
+def _images(document, aliases, keep=None):
+    """Reading state per embedded image, without repeating its content.
+
+    A completed reading already travels as sections: the transcription is the image
+    section's text and the description its visual_description section. Only what is
+    not in a section is listed: status, the reason an image stays unread, reading
+    uncertainties and blank images.
+    """
     return [
         {
-            "document_id": d.id,
-            "name": d.name,
-            "sha256": d.sha256,
-            "revision": d.revision,
-            "format_definitions": d.structure_metadata,
-            "sections": [
-                s.model_dump(exclude={"reading_attempts"}, exclude_none=True) for s in d.sections
-            ],
-            "images": [i.model_dump(exclude={"metadata", "fingerprint"}) for i in d.images],
-            "unprocessed_objects": d.unprocessed_objects,
-            **(
-                {
-                    "read_complete": False,
-                    "content_warning": "The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
-                    "import_warnings": d.warnings,
-                }
-                if not d.read_complete
-                or d.unprocessed_objects
-                or any(i.status != "completed" for i in d.images)
-                else {}
-            ),
+            "section_id": aliases.get(i.section_id, i.section_id),
+            "status": i.status,
+            **({"reason": i.reason} if i.reason else {}),
+            **({"uncertainties": i.uncertainties} if i.uncertainties else {}),
+            **({"is_blank": True} if i.is_blank else {}),
         }
-        for d in documents
+        for i in document.images
+        if keep is None or i.section_id in keep
     ]
+
+
+def offer_projection(documents):
+    """Original order and text with short section aliases plus meaningful layout."""
+    projected = []
+    for d in documents:
+        layout, aliases = layout_hints(d), section_aliases(d)
+        projected.append(
+            {
+                "document_id": d.id,
+                "name": d.name,
+                "sha256": d.sha256,
+                "revision": d.revision,
+                "section_ids": SECTION_ID_NOTE,
+                "sections": [
+                    entry
+                    for s in d.sections
+                    if (entry := offer_section(s, aliases[s.id], layout.get(s.id)))
+                ],
+                "images": _images(d, aliases),
+                "unprocessed_objects": d.unprocessed_objects,
+                **(
+                    {
+                        "read_complete": False,
+                        "content_warning": "The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
+                        "import_warnings": d.warnings,
+                    }
+                    if not d.read_complete
+                    or d.unprocessed_objects
+                    or any(i.status != "completed" for i in d.images)
+                    else {}
+                ),
+            }
+        )
+    return projected
+
+
+EXCERPT_NEIGHBOURS = 2
+EXCERPT_NOTE = (
+    "Offer excerpts: the sections cited by the completed requirement comparison for this "
+    "criterion, up to two neighbouring sections each and the nearest preceding heading. The "
+    "requirement comparison itself reviewed the complete offer documents."
+)
+
+
+def offer_excerpt_projection(documents, cited, neighbours=EXCERPT_NEIGHBOURS):
+    """Cited offer sections with local context, in original order; text is unchanged."""
+    projected = []
+    for d in documents:
+        layout = layout_hints(d)
+        ids = [s.id for s in d.sections]
+        position = {identifier: index for index, identifier in enumerate(ids)}
+        keep = set()
+        for document_id, section_id in cited:
+            if document_id != d.id or section_id not in position:
+                continue
+            index = position[section_id]
+            keep.update(range(max(0, index - neighbours), min(len(ids), index + neighbours + 1)))
+            heading = next(
+                (
+                    j
+                    for j in range(index - 1, -1, -1)
+                    if layout.get(ids[j], {}).get("heading_level")
+                ),
+                None,
+            )
+            if heading is not None:
+                keep.add(heading)
+        if not keep:
+            continue
+        kept_ids = {ids[i] for i in keep}
+        aliases = section_aliases(d)
+        projected.append(
+            {
+                "document_id": d.id,
+                "name": d.name,
+                "sha256": d.sha256,
+                "revision": d.revision,
+                "excerpt": True,
+                "omitted_sections": len(ids) - len(keep),
+                "section_ids": SECTION_ID_NOTE,
+                "sections": [
+                    entry
+                    for i in sorted(keep)
+                    if (entry := offer_section(d.sections[i], aliases[ids[i]], layout.get(ids[i])))
+                ],
+                "images": _images(d, aliases, kept_ids),
+            }
+        )
+    return projected
 
 
 def validate_plan(response, requirements, batch_size):
@@ -173,7 +262,7 @@ def _field_error(identifier, field, rule, reason):
     return {"requirement_id": identifier, "field": list(field), "rule": rule, "reason": reason}
 
 
-def validate_rows(job, expected, fragments):
+def validate_rows(job, expected, fragments, resolver=None):
     from .evidence_pipeline import _validate_packet
 
     errors, accepted = {}, {}
@@ -238,6 +327,8 @@ def validate_rows(job, expected, fragments):
             ]
             continue
         try:
+            if resolver and isinstance(raw, dict) and isinstance(raw.get("evidence"), list):
+                resolve_citations(raw["evidence"], resolver)
             row = ComparisonRow.model_validate(raw)
             if not row.complete:
                 raise invalid_field(
@@ -489,6 +580,7 @@ async def compare_catalogue(project, runner):
         identity = fingerprint([shared, supplier.model_dump(), projection])
         legacy_identity = fingerprint([legacy_shared, supplier.model_dump(), projection])
         fragments = [f for d in documents for f in source_units(d, {}).values()]
+        resolver = alias_resolver(documents)
         if not any(f.text.strip() for f in fragments):
             for result in list(project.results):
                 if result.supplier_id == supplier.id:
@@ -577,7 +669,7 @@ async def compare_catalogue(project, runner):
             def accept_response(job):
                 nonlocal rejected
                 runner.assert_current()
-                accepted, rejected = validate_rows(job, set(identifiers), fragments)
+                accepted, rejected = validate_rows(job, set(identifiers), fragments, resolver)
                 for identifier, row in accepted.items():
                     _publish_row(
                         project,

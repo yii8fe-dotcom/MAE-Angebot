@@ -5,7 +5,15 @@ import pytest
 from copilot.generated.rpc import Model
 
 from app.copilot_adapter import check_connection
-from app.copilot_models import available_models, model_choice, model_limits, validate_options
+from app.copilot_models import (
+    AUTO_LIMITS_SOURCE,
+    available_models,
+    model_choice,
+    model_limits,
+    resolve_budgets,
+    validate_options,
+    work_limits,
+)
 from app.demo import create_demo
 from app.engine import Engine
 from app.models import StartRequest
@@ -245,3 +253,38 @@ def test_invalid_effort_stops_before_any_document_is_sent(tmp_path, monkeypatch)
         assert project.run.status == "failed" and "Effort" in project.run.error
 
     asyncio.run(scenario())
+
+
+def bare_model(identifier, limits=None):
+    return Model.from_dict(
+        {
+            "id": identifier,
+            "name": identifier,
+            "capabilities": {"limits": limits or {"max_context_window_tokens": 0}, "supports": {}},
+        }
+    )
+
+
+def test_bare_auto_works_within_conservative_labelled_limits():
+    budgets = resolve_budgets(work_limits(bare_model("auto")))
+    assert budgets["limits_source"] == AUTO_LIMITS_SOURCE
+    # 80k context minus the 8k context reserve and the 8k answer reserve.
+    assert budgets["output_tokens"] == 8192 and budgets["job_input_tokens"] == 63615
+    # The connection view still reports what the provider said: nothing.
+    assert model_choice(bare_model("auto"))["context_tokens"] is None
+
+
+def test_reported_limits_win_and_other_models_still_need_metadata():
+    reported = bare_model(
+        "auto",
+        {
+            "max_context_window_tokens": 200000,
+            "max_prompt_tokens": 150000,
+            "max_output_tokens": 32000,
+        },
+    )
+    budgets = resolve_budgets(work_limits(reported))
+    assert budgets["limits_source"] == "copilot-model-metadata"
+    assert budgets["output_tokens"] == 32000
+    with pytest.raises(ValueError, match="keine nutzbare Ausgabegrenze"):
+        resolve_budgets(work_limits(bare_model("gpt-unknown")))

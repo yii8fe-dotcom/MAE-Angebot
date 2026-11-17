@@ -96,6 +96,25 @@ def test_any_reported_model_change_is_fatal_even_if_later_usage_matches(tmp_path
     assert all(s.options["model"] == "offline-model" for s in client.sessions)
 
 
+def test_auto_routing_to_a_concrete_model_is_not_a_configuration_change(tmp_path):
+    from test_catalogue_comparison import FakeSession
+
+    class AutoClient(FakeClient):
+        async def create_session(self, **options):
+            assert options["model"] == "auto"
+            session = FakeSession(self, options)
+            self.sessions.append(session)
+            return session
+
+    # The fake provider reports the concrete model "offline-model" it routed to.
+    project, client = project_fixture(10), AutoClient()
+    project.run.model = "auto"
+    execute(project, client, ProjectStore(tmp_path))
+    assert len(project.results) == 10
+    jobs = [j for j in project.analysis.jobs.values() if j.reported_model]
+    assert jobs and all(j.reported_model == "offline-model" for j in jobs)
+
+
 def test_storage_failure_does_not_turn_uncommitted_rows_into_resume_cache(tmp_path, monkeypatch):
     project, store = project_fixture(10), ProjectStore(tmp_path)
     original = store.save

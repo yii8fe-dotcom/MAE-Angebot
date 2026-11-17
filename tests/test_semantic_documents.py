@@ -174,7 +174,8 @@ def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path,
 
 @pytest.mark.parametrize(
     "context,prompt,expected",
-    [(328000, 200000, 200000), (1050000, 922000, 250000), (240000, 230000, 230000)],
+    # 240k context: 230k prompt limit, but 8k context and 32k answer reserve stay free.
+    [(328000, 200000, 200000), (1050000, 922000, 250000), (240000, 230000, 199039)],
 )
 def test_budgets_use_prompt_limit_and_answer_reserve(context, prompt, expected):
     requested = StartRequest(mode="copilot")
@@ -183,8 +184,13 @@ def test_budgets_use_prompt_limit_and_answer_reserve(context, prompt, expected):
     )
     assert requested.job_input_tokens == 250000 and requested.output_tokens is None
     assert result["job_input_tokens"] == expected and result["output_tokens"] == 128000
-    assert result["job_input_tokens"] + result["context_reserve_tokens"] < context
-    # Response space is resolved for the actual serialized prompt, not the input ceiling.
+    assert result["output_reserve_tokens"] == 32768
+    assert (
+        result["job_input_tokens"]
+        + result["context_reserve_tokens"]
+        + result["output_reserve_tokens"]
+        < context
+    )
 
 
 def test_short_quote_accepted_empty_or_invented_quote_rejected():
@@ -670,6 +676,7 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
                 for i in range(20)
             ]
         project.run.job_input_tokens = 14000
+        project.run.budget_strategy = "calibrated-v1"  # windows sized on this estimate
         model = SemanticModel()
         runner = StructuredTaskRunner(project, model, ProjectStore(tmp_path))
         original_run = runner.run
@@ -694,7 +701,9 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
         for _, payload in model.calls:
             for e in payload["elements"]:
                 source = next(s for s in document.sections if s.id == e["section_id"])
-                assert e["text"] == source.text[e["start"] : e["end"]]
+                # Offsets are sent only for split parts; whole elements carry full text.
+                start, end = e.get("start", 0), e.get("end", len(source.text))
+                assert e["text"] == source.text[start:end]
         assert all(j.input_tokens_bound <= 14000 for j in project.analysis.jobs.values())
 
     asyncio.run(scenario())

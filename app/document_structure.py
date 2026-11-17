@@ -5,6 +5,7 @@ from itertools import pairwise
 
 from .budgeting import BudgetExceededError
 from .evidence_models import DocumentStructurePlan, DocumentStructureResponse
+from .model_view import compact_fragment
 from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 from .retrieval import assert_complete_coverage, document_fragments, fingerprint, partition_text
 from .structured_tasks import IncompleteTaskError, make_prompt
@@ -31,7 +32,7 @@ class SourceBundle:
             "structure_uncertainty": self.uncertainty,
             "primary_fragment_ids": [f.id for f in self.primary],
             "context_fragment_ids": [f.id for f in self.context],
-            "source_fragments": [f.model_dump() for f in self.sources],
+            "source_fragments": [compact_fragment(f) for f in self.sources],
         }
 
 
@@ -85,17 +86,46 @@ def decode_structure(response, model_ids):
     )
 
 
+def _structure_element(alias, fragment, section_aliases, section_lengths):
+    """Compact element; parent/related section IDs become the task's short element IDs.
+
+    The model answers with element aliases only. Document identity is stated once in the
+    payload and the section ID links each element to its original. Offsets are given only
+    for a budget-split part of a longer original element.
+    """
+    compact = compact_fragment(fragment)
+    element = {"id": alias, "section_id": fragment.section_id, "text": compact["text"]}
+    if fragment.start or fragment.end != section_lengths.get(fragment.section_id, fragment.end):
+        element.update(start=fragment.start, end=fragment.end)
+    provenance = compact["provenance"]
+    if "parent_id" in provenance:
+        parent = section_aliases.get(provenance.pop("parent_id"))
+        if parent:
+            provenance["parent_element"] = parent
+    if "related_ids" in provenance:
+        related = [
+            section_aliases[i] for i in provenance.pop("related_ids") if i in section_aliases
+        ]
+        if related:
+            provenance["related_elements"] = related
+    element.update(provenance)
+    return element
+
+
 def structure_payload(document, units, *, neighbor_plans=None):
     aliases = {original: alias for alias, original in structure_id_map(units).items()}
+    section_aliases = {}
+    section_lengths = {section.id: len(section.text) for section in document.sections}
+    for identifier, fragment in units.items():
+        section_aliases.setdefault(fragment.section_id, aliases[identifier])
     return {
         "document_id": document.id,
         "document_name": document.name,
         "kind": document.kind,
         "document_sha256": document.sha256,
-        "format_definitions": document.structure_metadata,
         "primary_ids": list(aliases.values()),
         "elements": [
-            {"id": aliases[identifier], **f.model_dump(exclude={"id"})}
+            _structure_element(aliases[identifier], f, section_aliases, section_lengths)
             for identifier, f in units.items()
         ],
         "neighbor_plans": [

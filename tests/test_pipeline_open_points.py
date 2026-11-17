@@ -284,7 +284,7 @@ def test_output_allowance_depends_on_actual_full_prompt_not_maximum_input():
     resolved = resolve_budgets(
         {"context_tokens": 260000, "max_prompt_tokens": 250000, "max_output_tokens": 200000}
     )
-    budget = TaskBudget.from_run(Run(**resolved))
+    budget = TaskBudget.from_run(Run(**resolved, budget_strategy="calibrated-v1"))
     short = make_prompt("criterion_scoring", "Prüfen", {}, PointResponse, budget)
     large = make_prompt(
         "criterion_scoring", "Prüfen", {"original": "a" * 100000}, PointResponse, budget
