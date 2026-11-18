@@ -22,6 +22,7 @@ from .budgeting import (
     estimate_tokens,
     output_exceeds_budget,
 )
+from .copilot_adapter import session_transport_options
 from .copilot_models import session_options, task_timeout
 from .diagnostic_errors import attach_validation_details
 from .diagnostics import (
@@ -542,6 +543,7 @@ async def isolated_json_call(
             with operation("session.create"):
                 session = await client.create_session(
                     model=model,
+                    **session_transport_options(client, model),
                     reasoning_effort=reasoning_effort,
                     context_tier=context_tier,
                     available_tools=[],

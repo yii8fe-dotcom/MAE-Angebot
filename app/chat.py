@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from .budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
 from .chat_context import AnalysisContext, ChatAnswer, source_key
-from .copilot_adapter import friendly_error, new_client, stop_client
+from .copilot_adapter import friendly_error, new_client, session_transport_options, stop_client
 from .copilot_models import (
     available_models,
     model_limits,
@@ -129,6 +129,7 @@ async def generate_answer(client, context, message, history, limits):
     try:
         session = await client.create_session(
             model=message["model"],
+            **session_transport_options(client, message["model"]),
             reasoning_effort=message["reasoning_effort"],
             context_tier=message["context_tier"],
             tools=context.tools(),

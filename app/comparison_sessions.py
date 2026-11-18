@@ -9,7 +9,7 @@ from contextlib import suppress
 from uuid import uuid4
 
 from .budgeting import BudgetExceededError
-from .copilot_adapter import friendly_error
+from .copilot_adapter import friendly_error, session_transport_options
 from .diagnostics import job_scope, operation, record, record_failure
 from .evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from .live_activity import live_call
@@ -226,6 +226,7 @@ class SupplierConversation:
 
         options = dict(
             model=self.runner.model,
+            **session_transport_options(self.runner.client, self.runner.model),
             **self.runner.options,
             available_tools=[],
             tools=[],
