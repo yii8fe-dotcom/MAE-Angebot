@@ -3,12 +3,15 @@
 from collections import Counter, OrderedDict, defaultdict
 from threading import RLock
 
+from .diagnostic_transport import summarize_transports
+
 OBSERVABILITY = {
     "sdk_events_are_not_network_attempts": True,
     "model_call_events": "logical_model_dispatch_not_verified_network_attempts",
     "network_attempts_and_backoff": "not_exposed_by_supported_sdk_events",
     "dns_connect_proxy_connect_tls_handshake": "not_separately_observable",
-    "proxy_route": "not_verified",
+    "proxy_route": "selected_env_or_direct_in_transport_section",
+    "model_transport": "per_client_handler_observes_http_requests_websocket_frames_and_pongs",
     "trust_store_contents": "not_observed",
     "sdk_first_content": "content_presence_only_not_content_or_network_first_byte",
     "cancellation": "explicit_sources_recorded_otherwise_unknown_with_candidates",
@@ -449,7 +452,10 @@ def summarize_run(events, *, active=False, malformed=False):
         lambda: {"sdk": {}, "phases": [], "milestones": [], "model_dispatches": []}
     )
     waits_by_job = defaultdict(list)
+    transport_reports = {}
     for event in events:
+        if "transport_report" in event:
+            transport_reports[event["transport_client_id"]] = event["transport_report"]
         call_id = event.get("call_id") or event.get("operation_id")
         if call_id:
             context = by_call[call_id]
@@ -822,6 +828,8 @@ def summarize_run(events, *, active=False, malformed=False):
         "status": end.get("status") if end else "running" if active else "unfinished",
         "duration_seconds": end.get("elapsed_seconds") if end else None,
         "model": start.get("model"),
+        "transport": (end or {}).get("transport")
+        or summarize_transports(transport_reports.values()),
         "text_concurrency": start.get("text_concurrency"),
         "budgets": next(
             (

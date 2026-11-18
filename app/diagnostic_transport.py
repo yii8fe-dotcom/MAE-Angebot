@@ -1,8 +1,4 @@
-"""Bounded observation of existing SDK events; never changes the HTTP transport.
-
-The SDK exposes logical model dispatches. Their counts are not HTTP attempt counts.
-No raw log sink, request hook, telemetry exporter or provider call is installed.
-"""
+"""Content-free summaries of the MAE transport and the SDK's logical dispatches."""
 
 import math
 import os
@@ -14,6 +10,83 @@ from enum import Enum
 from .diagnostic_errors import _inspect_field, _safe_id
 
 MODEL_EVENTS = ("model.call_start", "model.call_failure", "model.call_finished")
+
+
+def empty_transport(mode=None):
+    return {
+        "mode": mode,
+        "model_advertises_websocket": None,
+        "model_offer_basis": "unavailable",
+        "websocket": {
+            "attempts": 0,
+            "opened": 0,
+            "failed": 0,
+            "failure_reasons": {},
+            "proxy_sources": {},
+            "pings_sent": 0,
+            "pongs_received": 0,
+            "max_seconds_without_frames": 0.0,
+            "closed_abnormally": 0,
+            "responses_completed": 0,
+            "connections_with_pong_and_completion": 0,
+        },
+        "http": {
+            "requests": 0,
+            "failures": 0,
+            "model_requests": 0,
+            "blocked_model_requests": 0,
+            "model_requests_after_fallback": 0,
+            "selection_reasons": {},
+            "proxy_sources": {},
+            "max_seconds_without_frames": 0.0,
+        },
+        "fallback_to_http": False,
+        "fallback_reason": None,
+        "verdict": "http_forced" if mode == "http" else "unknown",
+    }
+
+
+def transport_verdict(report):
+    if report["mode"] == "http":
+        return "http_forced"
+    if report["http"]["model_requests_after_fallback"]:
+        return "websocket_failed_fell_back_to_http"
+    if report["websocket"]["connections_with_pong_and_completion"]:
+        return "websocket_used"
+    if report["model_advertises_websocket"] is False and not report["websocket"]["attempts"]:
+        return "websocket_not_offered_by_model"
+    return "unknown"
+
+
+def summarize_transports(reports):
+    reports = list(reports)
+    result = empty_transport()
+    if not reports:
+        return result
+    for key, mixed in (
+        ("mode", "mixed"),
+        ("model_advertises_websocket", None),
+        ("model_offer_basis", "mixed"),
+    ):
+        values = {report[key] for report in reports}
+        result[key] = values.pop() if len(values) == 1 else mixed
+    for section in ("websocket", "http"):
+        for key, default in result[section].items():
+            values = [report[section][key] for report in reports]
+            if isinstance(default, dict):
+                counts = Counter()
+                for value in values:
+                    counts.update(value)
+                result[section][key] = dict(counts)
+            elif key == "max_seconds_without_frames":
+                result[section][key] = max(values)
+            else:
+                result[section][key] = sum(values)
+    reasons = {report["fallback_reason"] for report in reports if report["fallback_to_http"]}
+    result["fallback_to_http"] = bool(reasons)
+    result["fallback_reason"] = next(iter(reasons), None) if len(reasons) <= 1 else "multiple"
+    result["verdict"] = transport_verdict(result)
+    return result
 
 
 def trace_options(environ=None):

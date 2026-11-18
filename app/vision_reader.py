@@ -11,6 +11,7 @@ from contextlib import suppress
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
+from .copilot_adapter import session_transport_options
 from .copilot_models import task_timeout
 from .diagnostic_errors import attach_validation_details
 from .diagnostics import link_failure, operation, preserve_failure, record, record_failure
@@ -344,6 +345,7 @@ async def _read_visual_once(
             with operation("session.create"):
                 session = await client.create_session(
                     model=model,
+                    **session_transport_options(client, model),
                     reasoning_effort=reasoning_effort,
                     context_tier=context_tier,
                     available_tools=[],

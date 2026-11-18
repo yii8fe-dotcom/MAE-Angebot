@@ -66,9 +66,12 @@ async def available_models(client):
     # The high-level list_models() currently drops context tiers and tier limits.
     from copilot.generated.rpc import ModelsListRequest
 
+    from .model_transport import remember_model_catalogue
+
     result = await client.rpc.models.list(
         ModelsListRequest(git_hub_token=os.environ.get("COPILOT_GITHUB_TOKEN"))
     )
+    remember_model_catalogue(client, result.models)
     return {
         model.id: model
         for model in result.models
