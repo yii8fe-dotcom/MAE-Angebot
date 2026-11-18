@@ -436,6 +436,19 @@ class LiveFeed:
                 self.last_activity = _now()
         elif name == "pool.paused":
             self.add("info", "Pausiert")
+        elif name == "document_structure.retry_missing_plans":
+            count = metadata.get("document_count")
+            self.add(
+                "warning",
+                "Gliederung wird sofort erneut versucht",
+                (
+                    "1 Dokument ist noch nicht gegliedert."
+                    if count == 1
+                    else f"{count} Dokumente sind noch nicht gegliedert."
+                )
+                if isinstance(count, int)
+                else None,
+            )
         elif name.startswith("transport."):
             self._transport_event(name, metadata)
 

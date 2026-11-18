@@ -245,3 +245,13 @@ def test_transport_status_and_events_reach_the_live_view(monkeypatch):
     assert not any(t == "WebSocket-Verbindung unerwartet getrennt" for t, _ in titles)
     # After the run the client is gone; no stale transport line.
     assert live_activity.snapshot(item.id)["transport"] is None
+
+
+def test_immediate_structuring_retry_is_announced():
+    item = project()
+    with live_activity.live_run(item):
+        record("document_structure.retry_missing_plans", document_count=1)
+    events = live_activity.snapshot(item.id)["events"]
+    assert ("Gliederung wird sofort erneut versucht", "1 Dokument ist noch nicht gegliedert.") in [
+        (e["title"], e.get("detail")) for e in events
+    ]
