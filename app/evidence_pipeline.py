@@ -217,6 +217,10 @@ async def _correct_citations(runner, bundle, result, job):
     plan = runner.project.analysis.jobs[job].citation_repair
     if not plan:
         return
+    sources = bundle.sources
+    field = "requirements" if isinstance(result, ReferenceResponse) else "claims"
+    model = AtomicRequirementRecord if field == "requirements" else ClaimDraft
+    repaired = {}
     items = {
         str(i): {
             "id": str(i),
@@ -225,7 +229,6 @@ async def _correct_citations(runner, bundle, result, job):
         }
         for i, draft in plan.drafts.items()
     }
-    sources = bundle.sources
 
     def anchored(row):
         row.evidence, reasons = _source_evidence(row.evidence, sources, bundle.primary)
@@ -240,9 +243,6 @@ async def _correct_citations(runner, bundle, result, job):
         CitationCorrectionResponse,
         anchored,
     )
-    field = "requirements" if isinstance(result, ReferenceResponse) else "claims"
-    model = AtomicRequirementRecord if field == "requirements" else ClaimDraft
-    repaired = {}
     for row, _ in rows:
         index = int(row.id)
         draft = plan.drafts[index]
@@ -253,6 +253,14 @@ async def _correct_citations(runner, bundle, result, job):
                 "evidence": unique_citations(previous + row.evidence),
             }
         )
+    # A draft whose verified citations lie only in context passages keeps them when the
+    # correction found no primary quote: dropping it would lose a requirement that is
+    # verbatim in this packet; at worst it duplicates one that deduplication merges.
+    for index, draft in plan.drafts.items():
+        if index not in repaired and draft["evidence"]:
+            repaired[index] = model.model_validate(draft)
+    if all(index in repaired for index in plan.drafts):
+        error = None
     accepted = getattr(result, field)
     originals = iter(accepted)
     setattr(
@@ -260,7 +268,7 @@ async def _correct_citations(runner, bundle, result, job):
         field,
         [
             repaired[i] if i in repaired else next(originals)
-            for i in range(len(accepted) + len(items))
+            for i in range(len(accepted) + len(plan.drafts))
             if i not in plan.drafts or i in repaired
         ],
     )

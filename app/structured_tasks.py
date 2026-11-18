@@ -42,7 +42,7 @@ from .live_activity import live_call
 from .models import Run
 from .processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from .prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
-from .response_validation import json_content, validation_feedback
+from .response_validation import json_content, response_shape, validation_feedback
 from .retrieval import fingerprint, token_upper_bound
 from .work_pool import PauseRequested, bounded_map
 
@@ -912,6 +912,9 @@ class StructuredTaskRunner:
                     model,
                     check,
                     correct=False,
+                    # Row corrections keep every valid row; rows still missing stay
+                    # pending, so the model's own complete flag decides nothing here.
+                    partial=True,
                 )
             except ValueError as error:
                 if not (
@@ -943,6 +946,7 @@ class StructuredTaskRunner:
         correct=True,
         split_incomplete=False,
         reuse_scope=None,
+        partial=False,
     ):
         budget = self.budget_for(kind)
         # Serialize before yielding: the provider cannot mutate shared planning inputs.
@@ -991,6 +995,7 @@ class StructuredTaskRunner:
                             response_model,
                             validator,
                             split_incomplete=split_incomplete,
+                            partial=partial,
                         )
                     except TaskValidationError as error:
                         if correction or not error.recoverable_for_item:
@@ -1097,6 +1102,7 @@ class StructuredTaskRunner:
         validator=None,
         *,
         split_incomplete=False,
+        partial=False,
     ):
         project = self.project
         budget = self.budget_for(kind)
@@ -1107,7 +1113,7 @@ class StructuredTaskRunner:
         if prior and prior.status == "completed":
             try:
                 result = response_model.model_validate(prior.result)
-                if not result.complete:
+                if not result.complete and not partial:
                     raise IncompleteTaskError(
                         "Ein unvollständiger gespeicherter Auftrag darf nicht wiederverwendet werden."
                     )
@@ -1348,6 +1354,7 @@ class StructuredTaskRunner:
                         include_input=False, include_context=False, include_url=False
                     )
                 ):
+                    record("validation.response_shape", kind=kind, **response_shape(text))
                     rejected = _response_failure(
                         TaskValidationError("Die Antwort enthält kein gültiges JSON-Paket."),
                         "json_invalid",
@@ -1361,7 +1368,7 @@ class StructuredTaskRunner:
                     )
                 raise link_failure(rejected, error) from None
             self.assert_current()
-            if not result.complete:
+            if not result.complete and not partial:
                 job.validation_feedback = [
                     {
                         "field": ["complete"],

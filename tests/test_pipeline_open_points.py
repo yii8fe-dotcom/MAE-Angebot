@@ -276,8 +276,11 @@ def test_short_meaningful_text_and_markdown_strings_have_no_arbitrary_length_rul
         .rationale
         == "**Ja**"
     )
+    # v0.1.11: one JSON value next to prose is read; two candidates stay ambiguous.
+    explained = "Erklärung\n```json\n" + content + "\n```"
+    assert PointResponse.model_validate_json(json_content(explained)).scores[0].points == 10
     with pytest.raises(ValidationError):
-        PointResponse.model_validate_json(json_content("Erklärung\n```json\n" + content + "\n```"))
+        PointResponse.model_validate_json(json_content(explained + "\n" + explained))
 
 
 def test_output_allowance_depends_on_actual_full_prompt_not_maximum_input():

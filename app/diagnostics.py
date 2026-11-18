@@ -49,6 +49,12 @@ _issues = {}
 _issues_lock = threading.Lock()
 _active_paths = set()
 _NUMERIC_FIELDS = {
+    "response_chars",
+    "fenced_blocks",
+    "leading_chars",
+    "trailing_chars",
+    "json_values",
+    "json_error_permille",
     "requested_input_tokens",
     "requested_output_tokens",
     "effective_input_tokens",
@@ -94,6 +100,10 @@ _NUMERIC_FIELDS = {
     "response_bytes",
 }
 _TEXT_FIELDS = {
+    "match_level",
+    "response_start",
+    "json_error",
+    "top_level_keys",
     "output_budget_mode",
     "phase",
     "stage",

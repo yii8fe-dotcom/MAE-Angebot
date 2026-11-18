@@ -256,7 +256,8 @@ def test_short_quote_accepted_empty_or_invented_quote_rejected():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("document_id", "foreign"), ("section_id", "foreign"), ("quote", "Erfundene Aussage")],
+    # v0.1.11: a wrong section_id whose quote occurs elsewhere is relocated, not rejected.
+    [("document_id", "foreign"), ("quote", "Erfundene Aussage")],
 )
 def test_invalid_evidence_identifies_nested_response_field(field, value):
     from app.evidence_models import ConditionPacket
