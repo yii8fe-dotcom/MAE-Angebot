@@ -257,7 +257,7 @@ def fragment_payload(fragment, present=None):
 
 def fragment_payloads(fragments):
     fragments = list(fragments)
-    present = {f.section_id for f in fragments}
+    present = {i for f in fragments if (i := getattr(f, "section_id", None))}
     return [fragment_payload(f, present) for f in fragments]
 
 
