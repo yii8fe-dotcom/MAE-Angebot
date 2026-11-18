@@ -167,7 +167,9 @@ offer evidence otherwise. Missing internal information is never a disadvantage.
 Return each supplier_id once. Explain the decisive difference or equivalence in one or two
 German sentences. Leave warnings empty unless a limitation could change the ranking (at most
 two short German notes). Calculate no overall score, cost or ranking. complete=true means
-every supplier was assessed."""
+every supplier was assessed. Data gaps, open processing notices, missing comparisons or
+uncertain evidence do not make the answer incomplete: score on the available evidence and
+name a limitation that could change the ranking in warnings."""
 
 CRITERION_EVIDENCE = """Read the complete offer already supplied in this session for each listed
 criterion. Return short, comparable facts in German, one entry per distinct fact with its
@@ -387,7 +389,7 @@ PROMPTS = {
     "claim_extraction": ("5", CLAIMS),
     "claim_routing": ("2", ROUTE),
     "comparison": ("6", COMPARE),
-    "criterion_scoring": ("6", SCORE_INSTRUCTION),
+    "criterion_scoring": ("7", SCORE_INSTRUCTION),
     "criterion_part_evidence": ("1", PART_EVIDENCE),
     "criterion_evidence": ("1", CRITERION_EVIDENCE),
     "positive_safety": ("4", GUARD),

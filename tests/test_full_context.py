@@ -75,3 +75,28 @@ def test_an_explicitly_small_budget_is_never_widened(tmp_path):
     project.run.requested_input_tokens = project.run.job_input_tokens = 40_000
     runner = StructuredTaskRunner(project, None, ProjectStore(tmp_path))
     assert runner.full_budget.input_tokens == runner.budget.input_tokens == 40_000
+
+
+def test_a_criterion_over_200_kb_is_scored_with_the_full_input(tmp_path):
+    """Diagnose 5 (v0.1.10): three criteria exceeded the packet cap and stayed unscored."""
+    import pytest
+
+    from app.budgeting import BudgetExceededError
+    from app.prompt_registry import SCORE_INSTRUCTION
+    from app.scoring import PointResponse, _scoring_input
+    from app.structured_tasks import make_prompt
+
+    project = project_fixture(1)
+    runner = StructuredTaskRunner(project, None, ProjectStore(tmp_path))
+    payload = {
+        "criterion": {"id": "c"},
+        "suppliers": [{"supplier_id": "s", "notes": "Ö" * 150_000}],
+    }
+    with pytest.raises(BudgetExceededError):
+        make_prompt("criterion_scoring", SCORE_INSTRUCTION, payload, PointResponse, runner.budget)
+    budget = runner.budget_for("criterion_scoring")
+    selected, instruction = _scoring_input(payload, budget)
+    assert selected == payload and instruction == SCORE_INSTRUCTION
+    prompt = make_prompt("criterion_scoring", instruction, selected, PointResponse, budget)
+    assert len(prompt.encode()) > MAX_CALL_INPUT_BYTES
+    assert "do not make the answer incomplete" in SCORE_INSTRUCTION

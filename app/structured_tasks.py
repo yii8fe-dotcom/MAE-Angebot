@@ -651,6 +651,9 @@ FULL_CONTEXT_KINDS = frozenset(
         "comparison_resolution",
         "offer_part_plan",
         "offer_element_subdivision",
+        # One criterion across all suppliers, with every cited original section.
+        # Diagnose 5 (v0.1.10): three criteria exceeded 200 KB and stayed unscored.
+        "criterion_scoring",
     }
 )
 
