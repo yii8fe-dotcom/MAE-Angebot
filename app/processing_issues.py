@@ -8,6 +8,7 @@ from .evidence_models import ProcessingIssue
 from .retrieval import fingerprint
 
 _deferred = ContextVar("deferred_completion_units", default=None)
+_pending_plan_resolutions = ContextVar("pending_plan_resolutions", default=None)
 
 
 @contextmanager
@@ -60,10 +61,32 @@ def retryable_failure(error):
     } or getattr(error, "context_lost", False)
 
 
+@contextmanager
+def resolve_issues_after_planning(project):
+    """Keep whole-document failures open while the structurer works on a replacement."""
+    pending = set()
+    token = _pending_plan_resolutions.set(pending)
+    try:
+        yield
+    finally:
+        _pending_plan_resolutions.reset(token)
+        for document_id in pending:
+            if document_id in project.analysis.document_plans:
+                resolve_issue(project, "document_structuring", document_id)
+
+
 def resolve_issue(project, phase, unit_key):
     prior = project.analysis.processing_issues.get(issue_key(phase, unit_key))
     if prior:
-        prior.status = "resolved"
+        pending = _pending_plan_resolutions.get()
+        if (
+            pending is not None
+            and phase == "document_structuring"
+            and unit_key == prior.document_id
+        ):
+            pending.add(unit_key)
+        else:
+            prior.status = "resolved"
 
 
 def note_issue(
@@ -93,7 +116,7 @@ def note_issue(
         "output_incomplete": "Der Provider meldet eine unvollständige Antwort.",
         "output_budget": "Die Antwort überschreitet die erlaubte Ausgabegrenze.",
         "request_timeout": "Der Modellaufruf hat nach begrenzten Wiederholungen das Zeitlimit überschritten.",
-        "transport_interrupted": "Die Verbindung wurde auch bei den Wiederholungen unterbrochen.",
+        "transport_interrupted": "Die Verbindung zu GitHub Copilot wurde wiederholt unterbrochen.",
         "request_throttled": "Der Provider hat die Anfrage nach ausgeschöpften Wiederholungen begrenzt.",
         "request_unavailable": "Der Provider war nach ausgeschöpften Wiederholungen nicht verfügbar.",
     }.get(
