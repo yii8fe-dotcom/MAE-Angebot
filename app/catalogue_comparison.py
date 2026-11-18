@@ -46,7 +46,7 @@ from .prompt_registry import (
     SYSTEM,
     prompt_version,
 )
-from .response_validation import json_content, validation_feedback
+from .response_validation import json_content, response_shape, validation_feedback
 from .retrieval import fingerprint, model_source_fields, review_source_fingerprint
 from .structured_tasks import ProviderTaskError, TaskValidationError, can_split
 
@@ -282,14 +282,12 @@ def validate_rows(job, expected, fragments):
         }
     try:
         value = json.loads(json_content(job.response_text))
-        if (
-            not isinstance(value, dict)
-            or set(value) != {"results"}
-            or not isinstance(value["results"], list)
-        ):
-            raise ValueError("Expected an object with only a results array.")
+        # Extra top-level fields (e.g. "complete") carry no judgment and are ignored.
+        if not isinstance(value, dict) or not isinstance(value.get("results"), list):
+            raise TypeError("Expected an object with a results array.")
     except (ValueError, TypeError):
         job.response_failure_reason = "json_invalid"
+        record("validation.response_shape", kind=job.kind, **response_shape(job.response_text))
         return {}, {
             i: [
                 _field_error(

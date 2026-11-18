@@ -49,9 +49,19 @@ def large_specification():
 class SpecificationModel(FakeModel):
     """Groups all table pages into one topic and extracts one requirement per row."""
 
-    def __init__(self, *, bad_rows=(), persistent_rows=(), rejected_block=None):
+    def __init__(
+        self,
+        *,
+        bad_rows=(),
+        persistent_rows=(),
+        rejected_block=None,
+        bare_rows=(),
+        correction_complete=True,
+    ):
         super().__init__()
+        self.correction_complete = correction_complete
         self.bad_rows, self.persistent_rows = set(bad_rows), set(persistent_rows)
+        self.bare_rows = set(bare_rows)
         self.rejected_block = rejected_block
         self.reference_payloads = []
 
@@ -91,7 +101,7 @@ class SpecificationModel(FakeModel):
                                     ],
                                 }
                             )
-            return {"complete": True, "rows": rows}
+            return {"complete": self.correction_complete, "rows": rows}
         if kind == "reference":
             self.reference_payloads.append(payload)
             return self.extract(payload)
@@ -110,8 +120,12 @@ class SpecificationModel(FakeModel):
                 if not row and line.startswith("|"):
                     continue
                 quote, number = line, int(row.group(1)) if row else None
-                if number in self.persistent_rows or number in self.bad_rows:
+                if number in self.bare_rows:
+                    # Table markup dropped: the tolerant quote check accepts this.
                     quote = " ".join(c.strip() for c in line.strip("|").split("|"))
+                if number in self.persistent_rows or number in self.bad_rows:
+                    # A value the row does not contain is never accepted.
+                    quote = re.sub(r"\d+", "999", line)
                 requirements.append(
                     {
                         "title": row.group(2).strip() if row else line[:40],
@@ -147,6 +161,29 @@ def test_every_bad_quote_is_reported_so_one_correction_keeps_the_whole_block(tmp
     [correction] = [p for p in model.reference_payloads if "items" in p]
     assert [item["title"] for item in correction["items"]] == ["Parameter 7", "Parameter 23"]
     assert all(item["reasons"] for item in correction["items"])
+
+
+def test_valid_correction_rows_count_even_if_the_model_calls_them_incomplete(tmp_path):
+    model = SpecificationModel(bad_rows={7, 23}, correction_complete=False)
+    project = run(tmp_path, model)
+    assert len(project.analysis.extracted_requirements) == 44
+    assert project.analysis.reference_complete
+    assert not open_issues(project, "reference_extraction")
+
+
+def test_a_table_row_quoted_without_its_pipes_needs_no_correction(tmp_path):
+    model = SpecificationModel(bare_rows={7, 23})
+    project = run(tmp_path, model)
+    assert len(project.analysis.extracted_requirements) == 44
+    assert not [p for p in model.reference_payloads if "items" in p]
+    quotes = {
+        e.quote
+        for r in project.analysis.extracted_requirements
+        if r.title in {"Parameter 7", "Parameter 23"}
+        for e in r.evidence
+    }
+    # The stored citation is the original table row, not the model's wording.
+    assert quotes == {"7 | Parameter 7 | 106 mm | Muss", "23 | Parameter 23 | 122 mm | Muss"}
 
 
 def test_block_reported_incomplete_is_corrected_then_split_without_losing_items(tmp_path):
@@ -185,9 +222,9 @@ def test_validate_citations_reports_every_invalid_citation():
         end=9,
     )
     citations = [
-        SourceCitation(document_id="d", section_id="s", quote="A 1"),
+        SourceCitation(document_id="d", section_id="s", quote="B 2"),
         SourceCitation(document_id="d", section_id="s", quote="| A | 1 |"),
-        SourceCitation(document_id="d", section_id="x", quote="| A |"),
+        SourceCitation(document_id="d", section_id="x", quote="| C |"),
     ]
     try:
         validate_citations(citations, [fragment])

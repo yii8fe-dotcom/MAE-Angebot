@@ -4,6 +4,7 @@ import json
 
 from .budgeting import BudgetExceededError
 from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
+from .diagnostics import record
 from .document_structure import source_units
 from .evidence_models import (
     CriterionEvidenceEntry,
@@ -13,7 +14,7 @@ from .evidence_models import (
 from .offer_parts import PartBudget, plan_offer
 from .processing_issues import note_issue, resolve_issue
 from .prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
-from .response_validation import json_content
+from .response_validation import json_content, response_shape
 from .retrieval import fingerprint, validate_citations
 from .structured_tasks import ProviderTaskError
 
@@ -39,11 +40,9 @@ def _validated_entries(job, criteria, fragments, silent):
         value = json.loads(json_content(job.response_text))
     except ValueError:
         value = None
-    if (
-        not isinstance(value, dict)
-        or set(value) != {"entries"}
-        or not isinstance(value["entries"], list)
-    ):
+    # Extra top-level fields (e.g. "complete") carry no evidence and are ignored.
+    if not isinstance(value, dict) or not isinstance(value.get("entries"), list):
+        record("validation.response_shape", kind=job.kind, **response_shape(job.response_text))
         return [], "Das Belegblatt enthält keine lesbare Ergebnisliste."
     expected = {c["id"] for c in criteria}
     accepted = []

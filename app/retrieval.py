@@ -5,6 +5,8 @@ import json
 import re
 from itertools import pairwise
 
+from . import quote_match
+from .diagnostics import record
 from .evidence_models import SourceCitation, SourceFragment
 from .validation_feedback import combine_errors, invalid_field
 
@@ -311,6 +313,30 @@ def _validate_citation(index, citation, fragments):
         for f in fragments
         if f.document_id == citation.document_id and f.section_id == citation.section_id
     ]
+    original_texts = [text for f in matches for text in citation_texts(f)]
+    # The accepted citation carries the ORIGINAL passage (see quote_match), so later
+    # containment checks and the result view see document text, not model wording.
+    found = quote_match.locate(citation.quote, original_texts)
+    if found is None:
+        # The same passage under a neighbouring section ID of the same document.
+        others = (
+            f
+            for f in fragments
+            if f.document_id == citation.document_id and f.section_id != citation.section_id
+        )
+        for fragment in others:
+            if moved := quote_match.locate(citation.quote, citation_texts(fragment)):
+                citation.section_id = fragment.section_id
+                found = (moved[0], "relocated")
+                break
+    if found is None and matches:
+        passage = quote_match.anchor(citation.quote, original_texts)
+        found = (passage, "anchor") if passage is not None else None
+    if found is not None:
+        citation.quote, level = found
+        if level != "exact":
+            record("citation.tolerant_match", match_level=level)
+        return
     if not matches:
         raise invalid_field(
             "Die zitierte Abschnitts-ID gehört nicht zum angegebenen Dokument im Quellenpaket.",
@@ -320,15 +346,6 @@ def _validate_citation(index, citation, fragments):
             rule="known_source_section",
             model_reason="The cited section_id does not belong to that document in the source package.",
         )
-    original_texts = [text for f in matches for text in citation_texts(f)]
-    if citation.quote.strip() and any(citation.quote in text for text in original_texts):
-        return
-    pattern = r"\s+".join(re.escape(word) for word in citation.quote.split())
-    if pattern:
-        for text in original_texts:
-            if match := re.search(pattern, text):
-                citation.quote = match.group()
-                return
     raise invalid_field(
         "Das Zitat ist leer oder liegt außerhalb der angegebenen Originalstelle; erforderlich ist ein zusammenhängender Text (Leerraum wird normalisiert).",
         "evidence",

@@ -46,7 +46,7 @@ def test_one_strict_correction_is_auditable_coalesced_and_cached(tmp_path, failu
                         {
                             "document_id": "d",
                             "section_id": "s",
-                            "quote": text if valid else text.replace("*", ""),
+                            "quote": text if valid else text.replace("quoted", "invented"),
                         }
                     ],
                 }
