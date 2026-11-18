@@ -255,3 +255,51 @@ def test_immediate_structuring_retry_is_announced():
     assert ("Gliederung wird sofort erneut versucht", "1 Dokument ist noch nicht gegliedert.") in [
         (e["title"], e.get("detail")) for e in events
     ]
+
+
+def test_live_view_never_shows_raw_provider_error_text():
+    item = project()
+    secret = "Bearer ghu_SECRET_TOKEN_VALUE"
+
+    class Failing(StreamingClient):
+        async def create_session(self, **options):
+            session = await super().create_session(**options)
+            emit = options["on_event"]
+
+            async def send_and_wait(*_args, **_kwargs):
+                emit(event("model.call_start"))
+                emit(
+                    event(
+                        "model.call_failure",
+                        error_message=f"Authorization: {secret}; peer closed connection "
+                        "without sending TLS close_notify",
+                    )
+                )
+                raise RuntimeError(f"HTTP 401 unauthorized; Authorization: {secret}")
+
+            session.send_and_wait = send_and_wait
+            return session
+
+    async def scenario():
+        with live_activity.live_run(item):
+            with pytest.raises(RuntimeError):
+                await isolated_json_call(Failing(""), "m", "mapping", {}, "p", {})
+            with diagnostic_context(kind="comparison_batch", job_id="j"):
+                record("job.error", error=RuntimeError(f"socket hang up; token={secret}"))
+
+    asyncio.run(scenario())
+    view = json.dumps(live_activity.snapshot(item.id), ensure_ascii=False)
+    assert "SECRET" not in view and "ghu_" not in view
+    assert "peer closed connection without sending TLS close_notify" in view
+
+
+def test_finished_feeds_release_the_client_and_retention_is_bounded():
+    first = project()
+    with live_activity.live_run(first):
+        live_activity.attach_client(object())
+    assert live_activity._feeds[first.id].client is None
+    for _ in range(live_activity.MAX_FEEDS):
+        with live_activity.live_run(project()):
+            pass
+    assert first.id not in live_activity._feeds
+    assert len(live_activity._feeds) <= live_activity.MAX_FEEDS

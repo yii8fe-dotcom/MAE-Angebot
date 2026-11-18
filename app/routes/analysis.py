@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
+from ..connection_test import connection_test
 from ..copilot_adapter import configured
 from ..models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
 from ..project_changes import editable, record_change
@@ -24,6 +25,10 @@ async def start(project_id: str, body: StartRequest, request: Request):
     # A just-paused run may still be closing its SDK client.
     await request.app.state.engine.settle()
     project = request.app.state.store.get(project_id)
+    # No await between this check and engine.start(): admission is atomic on the loop.
+    test = connection_test.task
+    if body.mode == "copilot" and test is not None and not test.done():
+        raise HTTPException(409, "Ein Verbindungstest läuft. Bitte die Analyse danach starten.")
     if body.mode == "copilot" and body.consent:
         if body.consent_scope == "profile" and not has_profile_consent(request):
             raise HTTPException(

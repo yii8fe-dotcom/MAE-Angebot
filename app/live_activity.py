@@ -17,6 +17,7 @@ from contextlib import contextmanager, suppress
 from uuid import uuid4
 
 MAX_EVENTS = 400
+MAX_FEEDS = 8
 TEXT_LIMIT = 6000
 TAIL_LIMIT = 700
 MESSAGE_LIMIT = 400
@@ -100,6 +101,29 @@ def _readable(content):
         return json.dumps(json.loads(content), ensure_ascii=False, indent=1)
     except (TypeError, ValueError):
         return content
+
+
+def _safe_text(value):
+    """Only the sanitized technical phrases the diagnostics would keep.
+
+    Raw SDK and HTTP error texts can contain headers or tokens; the live view
+    never shows them verbatim.
+    """
+    from .diagnostic_errors import technical_message
+
+    text = technical_message(value).get("text") if isinstance(value, str) else None
+    return _clip(text, MESSAGE_LIMIT) if text else None
+
+
+def _error_text(error):
+    """Application messages are ours; anything else is reduced to safe phrases."""
+    from .budgeting import BudgetExceededError
+    from .structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
+
+    own = (TaskValidationError, IncompleteTaskError, BudgetExceededError, ProviderTaskError)
+    if isinstance(error, own):
+        return _clip(str(error), MESSAGE_LIMIT)
+    return _safe_text(str(error))
 
 
 def kind_label(kind):
@@ -214,9 +238,7 @@ class LiveCall:
                 "warning",
                 f"Verbindung zum Modell nach {seconds} s unterbrochen",
                 "Copilot wiederholt die Anfrage automatisch."
-                + (
-                    f" Ursache: {_clip(message, MESSAGE_LIMIT)}" if isinstance(message, str) else ""
-                ),
+                + (f" Ursache: {cause}" if (cause := _safe_text(message)) else ""),
                 call=self,
             )
 
@@ -257,7 +279,7 @@ class LiveCall:
                 f"Modellaufruf nach {seconds} s fehlgeschlagen",
                 friendly_error(error),
                 call=self,
-                text=_clip(str(error), TEXT_LIMIT),
+                text=_safe_text(str(error)),
             )
 
 
@@ -480,7 +502,7 @@ class LiveFeed:
 
         if error is None or isinstance(error, (asyncio.CancelledError, PauseRequested)):
             return
-        message = _clip(str(error), MESSAGE_LIMIT)
+        message = _error_text(error) or ""
         if isinstance(error, (TaskValidationError, IncompleteTaskError)):
             with self.lock:
                 self.counters["rejected"] += 1
@@ -522,6 +544,8 @@ class LiveFeed:
         with self.lock:
             self.calls.clear()
             self.finished = _now()
+            # Release the stopped SDK client; only the protocol stays.
+            self.client = None
 
     def snapshot(self, after=0):
         with self.lock:
@@ -568,7 +592,10 @@ def attach_client(client):
 def live_run(project):
     feed = LiveFeed(project)
     with _registry_lock:
+        _feeds.pop(project.id, None)
         _feeds[project.id] = feed
+        while len(_feeds) > MAX_FEEDS:
+            _feeds.pop(next(iter(_feeds)))
     token = _current.set(feed)
     try:
         feed.add("stage", "Lauf gestartet")

@@ -534,11 +534,17 @@ class SupplierConversation:
                     ]
                 )
                 # The history carries the visible answer, not hidden reasoning tokens,
-                # which the provider reports inside output_tokens but does not resend.
-                visible = job.output_tokens_bound
-                if job.output_tokens is not None:
-                    reasoning = job.reasoning_tokens or 0
-                    visible = min(visible, max(0, job.output_tokens - reasoning))
+                # which the provider may report inside output_tokens but does not resend.
+                # Keep the provider measurement, bounded by the answer's UTF-8 size: a
+                # visible token covers at least one byte.
+                reported = (
+                    job.response_tokens
+                    if job.response_tokens is not None
+                    else job.output_tokens
+                    if job.output_tokens is not None
+                    else job.output_tokens_bound
+                )
+                visible = min(reported, token_upper_bound(job.response_text))
                 self.observed_history_tokens = last_input + visible if last_input else 0
                 if job.output_tokens and requirements:
                     self.output_observations.append((job.output_tokens, len(requirements)))
