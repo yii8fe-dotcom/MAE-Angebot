@@ -1,9 +1,113 @@
 import { ArrowRight, ArrowUpRight, LoaderCircle, PlugZap } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ComparisonController } from "../hooks/useComparison";
-import type { Project } from "../types";
+import type { ModelOptions, Project } from "../types";
+import { getConnectionTest, startConnectionTest } from "../connectionTest";
+import type { ConnectionTestState, Transport, TransportResult } from "../connectionTest";
 import { AnalysisOptionsFields } from "../components/ModelOptionsFields";
 import { DesktopControls, useDesktop } from "../components/DesktopControls";
 import { DiagnosticDownload } from "../components/DiagnosticDownload";
+
+const transportName = { http: "HTTP", websocket: "WebSocket" };
+const seconds = (value: number | null) => value === null ? "unbekannt"
+  : value.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " s";
+
+function TransportMeasurement({ result }: { result: TransportResult }) {
+  const { websocket, http, fallback_to_http } = result.transport_report;
+  return <details>
+    <summary>{transportName[result.transport]} · {result.success ? "Antwort erhalten" : "Anfrage fehlgeschlagen"}</summary>
+    <p>{result.verdict}</p>
+    <dl className="connection-measurements">
+      <dt>Gesamtdauer</dt><dd>{seconds(result.total_seconds)}</dd>
+      <dt>Erstes SDK-Ereignis ab Sitzungsstart</dt><dd>{seconds(result.first_sdk_event_seconds)}</dd>
+      <dt>Erster Antworttext ab Sitzungsstart</dt><dd>{seconds(result.first_content_seconds)}</dd>
+      <dt>Längste Pause zwischen Modellereignissen</dt><dd>{seconds(result.longest_silence_seconds)}</dd>
+      {result.transport === "http" && http?.max_seconds_without_frames !== undefined && <>
+        <dt>Längste Pause im HTTP-Datenstrom</dt><dd>{seconds(http.max_seconds_without_frames)}</dd>
+      </>}
+      <dt>Gemeldete Abbrüche</dt><dd>{result.drops}</dd>
+      {result.drop_silences_seconds.length > 0 && <>
+        <dt>Funkstille vor jedem Abbruch</dt><dd>{result.drop_silences_seconds.map(seconds).join(" / ")}</dd>
+      </>}
+      {http && <><dt>HTTP-Anfragen / Fehler</dt><dd>{http.requests} / {http.failures}</dd></>}
+      {result.transport === "websocket" && websocket && <>
+        <dt>WebSocket-Versuche / geöffnet</dt><dd>{websocket.attempts} / {websocket.opened}</dd>
+        <dt>Pings / Pongs</dt><dd>{websocket.pings_sent} / {websocket.pongs_received}</dd>
+        <dt>Längste Pause zwischen WebSocket-Frames</dt><dd>{seconds(websocket.max_seconds_without_frames)}</dd>
+        <dt>Wechsel auf HTTP</dt><dd>{fallback_to_http ? "Ja" : "Nein"}</dd>
+      </>}
+      {result.provider_failure_reason && <><dt>Fehlerkategorie</dt><dd><code>{result.provider_failure_reason}</code></dd></>}
+    </dl>
+    {result.cleanup_failed && <p>Der Copilot-Client konnte nicht vollständig beendet werden.</p>}
+  </details>;
+}
+
+export function ConnectionTestSection({ projectId, configured, analysisRunning, model, options }: {
+  projectId: string; configured: boolean; analysisRunning: boolean; model: string; options: ModelOptions;
+}) {
+  const [status, setStatus] = useState<ConnectionTestState | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [startError, setStartError] = useState("");
+  const [pollError, setPollError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    async function poll() {
+      try {
+        const next = await getConnectionTest(controller.signal);
+        if (controller.signal.aborted) return;
+        setStatus(next);
+        setPollError("");
+        if (next.phase !== "running") return;
+      } catch {
+        if (controller.signal.aborted) return;
+        setPollError("Teststatus momentan nicht erreichbar. Erneute Abfrage läuft.");
+      }
+      timer = window.setTimeout(poll, 1000);
+    }
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [refresh]);
+  async function start() {
+    setStarting(true);
+    setStartError("");
+    try {
+      setStatus(await startConnectionTest(projectId, model, options));
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : "Der Start ist fehlgeschlagen.");
+    } finally {
+      setStarting(false);
+      setRefresh(n => n + 1);
+    }
+  }
+  const running = status?.phase === "running";
+  const current = status?.current_transport;
+  const drops = Object.values(status?.results ?? {}).reduce((sum, r) => sum + r.drops, 0);
+  return <section className="setup-steps" aria-label="Verbindungstest für lange Anfragen">
+    <h3>Verbindungstest für lange Anfragen</h3>
+    <p>Der Test sendet ausschließlich synthetische Zahlen an Copilot. Er nutzt dein Kontingent
+      für je eine Anfrage über HTTP und WebSocket mit geschätzt 6.000–8.000 Eingabetokens pro Anfrage.
+      Denkaufwand und automatische Wiederholungen können den Verbrauch erhöhen.</p>
+    <p>Für ein positives Ergebnis muss die Verbindung mindestens 40 Sekunden ohne Modellereignis halten.</p>
+    <button className="button secondary" onClick={() => void start()}
+      disabled={starting || !status || running || !configured || analysisRunning}>
+      Verbindungstest starten
+    </button>
+    {!configured && <p>Bitte zuerst den Copilot-Zugang einrichten.</p>}
+    {analysisRunning && <p>Der Test ist nach Abschluss der laufenden Analyse verfügbar.</p>}
+    {startError && <p role="alert">{startError}</p>}
+    {pollError && <p role="status">{pollError}</p>}
+    {running && current && <p>{transportName[current]} läuft seit {Math.floor(status.results[current]?.total_seconds ?? 0)} s
+      {" · "}Gesamtzeit {status.elapsed_seconds} s · Abbrüche bisher: {drops}</p>}
+    {(["http", "websocket"] as Transport[]).map(key => {
+      const result = status?.results[key];
+      return result?.verdict ? <TransportMeasurement key={key} result={result} /> : null;
+    })}
+    {status?.verdict && <p role="status"><strong>{status.verdict}</strong></p>}
+  </section>;
+}
+
 export function ConnectionView({
   state,
   project,
@@ -84,6 +188,8 @@ export function ConnectionView({
           Verbindung prüfen
         </button>
         {connection.connected && !state.confirmLive && <AnalysisOptionsFields state={state} project={project} />}
+        <ConnectionTestSection projectId={project.id} configured={connection.configured}
+          analysisRunning={project.run.status === "running"} model={state.model} options={state.modelOptions} />
         {state.profileConsent && <div className="setup-steps">
           <h3>Dokumentübertragung an GitHub Copilot</h3>
           <p>Für dieses lokale Profil und diesen Zugang ist die Übertragung bei einem Analysestart freigegeben.</p>
