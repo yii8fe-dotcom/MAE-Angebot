@@ -2,15 +2,12 @@
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 from test_copilot_models import CatalogueClient, model_fixture
 from test_output_budget import UsageClient, project
 
 from app.budgeting import PROVIDER_OUTPUT_POLICY
-from app.chat import ChatError, generate_answer
-from app.chat_context import AnalysisContext
 from app.copilot_models import resolve_budgets
 from app.demo import create_demo
 from app.engine import Engine
@@ -253,71 +250,5 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             assert (
                 restored.run.output_tokens == 128000 and restored.run.mapping_output_tokens == 64000
             )
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("finish, failed", [("stop", False), ("length", True)])
-def test_chat_accepts_large_complete_answer_but_rejects_provider_truncation(finish, failed):
-    async def scenario():
-        captured = {}
-        answer = "Erklärung. " * 5000  # exceeds both former token-byte and character ceilings
-
-        class Client:
-            async def create_session(self, **options):
-                captured.update(options)
-
-                class Session:
-                    async def send_and_wait(self, prompt, **_):
-                        assert json.loads(prompt)["max_output_tokens"] == 128000
-                        options["on_event"](
-                            SimpleNamespace(
-                                type="assistant.usage",
-                                data=SimpleNamespace(
-                                    output_tokens=42000,
-                                    reasoning_tokens=2000,
-                                    finish_reason=finish,
-                                ),
-                            )
-                        )
-                        return SimpleNamespace(
-                            data=SimpleNamespace(
-                                content=json.dumps(
-                                    {
-                                        "complete": True,
-                                        "answer": answer,
-                                        "citations": [],
-                                    }
-                                )
-                            )
-                        )
-
-                    async def abort(self):
-                        pass
-
-                    async def disconnect(self):
-                        pass
-
-                return Session()
-
-        result = generate_answer(
-            Client(),
-            AnalysisContext(create_demo()),
-            {
-                "question": "Erkläre den Ablauf",
-                "model": "gpt-5.6-luna",
-                "reasoning_effort": "medium",
-                "context_tier": "default",
-            },
-            [],
-            LIMITS,
-        )
-        if failed:
-            with pytest.raises(ChatError, match="unvollständig"):
-                await result
-        else:
-            response, citations = await result
-            assert response.answer == answer and citations == []
-        assert captured["model"] == "gpt-5.6-luna" and captured["reasoning_effort"] == "medium"
 
     asyncio.run(scenario())

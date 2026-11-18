@@ -1,19 +1,30 @@
-"""Read-only access to one analysis snapshot; no file paths or external tools."""
+"""Read-only access to one analysis snapshot for the chat; no file paths or external tools.
+
+The chat starts with a briefing of the whole saved comparison (as much as fits the
+model's context) and reads original document sections on demand. Answers cite
+records with [[source_id]] marks, which become numbered, clickable sources.
+"""
 
 import json
 import re
 from collections import Counter
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from .budgeting import estimate_tokens
 from .decision import calculate_decision
-from .retrieval import (
-    document_fragments,
-    fingerprint,
-    normalized,
-    partition_text,
-    token_upper_bound,
-)
+from .retrieval import document_fragments, fingerprint, partition_text
+
+STATUS_LABELS = {
+    "fulfilled": "erfüllt",
+    "partial": "teilweise erfüllt",
+    "not_fulfilled": "nicht erfüllt",
+    "not_evidenced": "nicht belegt",
+    "contradictory": "widersprüchlich",
+}
+KIND_LABELS = {"reference": "Lastenheft", "offer": "Angebot", "catalog": "Katalog"}
+CITATION = re.compile(r"\[\[([^\[\]\n]{1,600})\]\]")
+SNIPPET = 160
 
 
 def source_key(project):
@@ -30,35 +41,33 @@ def source_key(project):
 class SearchRequest(BaseModel):
     query: str = Field(default="", max_length=1000)
     kind: str | None = None
+    supplier: str | None = Field(default=None, max_length=200)
     offset: int = Field(default=0, ge=0)
-    limit: int = Field(default=8, ge=1, le=12)
+    limit: int = Field(default=15, ge=1, le=40)
 
 
 class ReadRequest(BaseModel):
     source_id: str = Field(max_length=240)
 
 
-class ChatCitation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    source_id: str
-    quote: str = Field(min_length=1, max_length=2000)
-
-
-class ChatAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    complete: bool
-    answer: str = Field(min_length=1)
-    citations: list[ChatCitation] = Field(default_factory=list, max_length=30)
+def _one_line(text):
+    return " ".join(str(text).split())
 
 
 class AnalysisContext:
-    def __init__(self, project):
+    def __init__(self, project, on_activity=None):
+        self.project = project
         self.records = {}
-        self.seen = set()
-        self.read_bytes = 0
-        self.read_limit = 16000
-        self.tool_calls = 0
-        supplier_names = {s.id: s.name for s in project.suppliers}
+        self.read_tokens = 0
+        # Tokens left for tool results in this chat session; None means unlimited.
+        self.read_limit = None
+        self.on_activity = on_activity or (lambda _text: None)
+        self.supplier_names = {s.id: s.name for s in project.suppliers}
+        self.document_owner = {
+            document_id: supplier.id
+            for supplier in project.suppliers
+            for document_id in {supplier.document_id, *supplier.document_ids}
+        }
 
         def add(identifier, label, kind, text, **extra):
             for index, (_, _, part) in enumerate(partition_text(text, 6000, overlap=128)):
@@ -77,6 +86,7 @@ class AnalysisContext:
                     document_id=document.id,
                     section_id=fragment.section_id,
                     page_number=fragment.provenance.get("page_number"),
+                    supplier_id=self.document_owner.get(document.id),
                 )
         for requirement in project.requirements:
             add(
@@ -87,21 +97,28 @@ class AnalysisContext:
             )
         for result in project.results:
             data = result.model_dump(exclude={"input_fingerprint", "review_source_fingerprint"})
-            data["supplier_name"] = supplier_names.get(result.supplier_id, result.supplier_id)
+            data["supplier_name"] = self.supplier_names.get(result.supplier_id, result.supplier_id)
             add(
                 f"result:{result.requirement_id}:{result.supplier_id}",
                 f"{result.requirement_id} · {data['supplier_name']}",
                 "assessment",
                 json.dumps(data, ensure_ascii=False),
+                supplier_id=result.supplier_id,
             )
-        for issue in project.analysis.processing_issues.values():
-            if issue.status != "resolved":
-                add(
-                    "processing:" + issue.id,
-                    "Offener Verarbeitungspunkt",
-                    "processing_issue",
-                    issue.model_dump_json(exclude={"validation_feedback"}),
-                )
+        self.issues = [
+            issue
+            for issue in project.analysis.processing_issues.values()
+            if issue.status != "resolved"
+        ]
+        for issue in self.issues:
+            add(
+                "processing:" + issue.id,
+                "Offener Verarbeitungspunkt",
+                "processing_issue",
+                issue.model_dump_json(exclude={"validation_feedback"}),
+                supplier_id=issue.supplier_id,
+            )
+        self.decision = None
         if project.matrix:
             for field in (
                 "criteria",
@@ -117,9 +134,10 @@ class AnalysisContext:
                         f"Bewertungsmatrix · {field} · {getattr(item, 'title', getattr(item, 'name', index))}",
                         "matrix",
                         item.model_dump_json(),
+                        supplier_id=getattr(item, "supplier_id", None),
                     )
             try:
-                decision = calculate_decision(
+                self.decision = calculate_decision(
                     project.matrix,
                     project.suppliers,
                     project.results,
@@ -131,14 +149,14 @@ class AnalysisContext:
                     "decision",
                     "Berechnete Entscheidung mit Rangfolge, Freigabestatus und offenen Punkten",
                     "decision",
-                    decision.model_dump_json(),
+                    self.decision.model_dump_json(),
                 )
             except ValueError:
                 add(
                     "decision",
                     "Entscheidung noch nicht berechenbar",
                     "decision",
-                    "Die gespeicherte Matrix ist noch nicht vollständig gültig. Es gibt keine belastbare berechnete Rangfolge.",
+                    "Die gespeicherte Matrix ist noch nicht vollständig gültig. Es gibt keine berechnete Rangfolge.",
                 )
         self.overview = {
             "project": project.name,
@@ -161,7 +179,6 @@ class AnalysisContext:
                 for s in project.suppliers
             ],
             "source_count": len(self.records),
-            "active_weight_scenario": project.matrix.active_scenario_id if project.matrix else None,
         }
         add(
             "overview",
@@ -170,19 +187,148 @@ class AnalysisContext:
             json.dumps(self.overview, ensure_ascii=False),
         )
 
-    def _count_call(self):
-        self.tool_calls += 1
-        if self.tool_calls > 32:
-            raise ValueError(
-                "Source access budget reached for this answer. Ask for a narrower question."
+    # -- briefing -------------------------------------------------------------------
+
+    def briefing(self, budget_tokens):
+        """The fullest briefing that fits: quotes, then requirement texts, then reasons go."""
+        for level in range(4):
+            text = self._briefing(level)
+            if estimate_tokens(text) <= budget_tokens:
+                return text, level
+        return self._briefing(4), 4
+
+    def _briefing(self, level):
+        project = self.project
+        names = self.supplier_names
+        lines = [f"# Angebotsvergleich „{project.name}“ (Prüfversion {project.revision})"]
+        if level:
+            lines.append(
+                "Gekürzte Fassung, damit sie in den Kontext passt: "
+                + (
+                    "wörtliche Belege"
+                    if level == 1
+                    else "Belege und Anforderungstexte"
+                    if level == 2
+                    else "Belege, Anforderungstexte und Begründungen"
+                )
+                + " fehlen hier und lassen sich mit read_analysis über die Quellenmarken lesen."
             )
+        lines += ["", "## Lieferanten und Dokumente"]
+        for supplier in project.suppliers:
+            lines.append(f"- Lieferant {supplier.name} (supplier_id {supplier.id})")
+        for document in project.documents:
+            if not document.active:
+                continue
+            owner = names.get(self.document_owner.get(document.id))
+            lines.append(
+                f"- Dokument {document.name}: {KIND_LABELS.get(document.kind, document.kind)}"
+                + (f" von {owner}" if owner else "")
+                + f", {len(document.sections)} Abschnitte (search_analysis kind=document)"
+            )
+        if self.decision is not None:
+            lines += ["", "## Berechnete Entscheidung [[decision]]"]
+            for row in sorted(self.decision.rows, key=lambda r: (r.rank is None, r.rank or 0)):
+                score = "–" if row.ranking_score is None else f"{row.ranking_score:.2f}"
+                lines.append(
+                    f"- Rang {row.rank or '–'}: {row.name}, Punktwert {score}, "
+                    f"Status {row.eligibility}, Abdeckung {row.scoring_coverage:.0%}"
+                    + (f"; Hinweise: {'; '.join(row.warnings)}" if row.warnings else "")
+                )
+            if self.decision.warnings:
+                lines.append("Hinweise zur Entscheidung: " + "; ".join(self.decision.warnings))
+        if project.matrix:
+            scores = {}
+            for index, score in enumerate(project.matrix.scores):
+                scores.setdefault(score.criterion_id, []).append((index, score))
+            lines += ["", "## Kriterien und Punkte (0–10, beste Lösung 10)"]
+            for criterion in project.matrix.criteria:
+                if not criterion.active:
+                    continue
+                lines.append(f"### {criterion.position} {criterion.title}")
+                for index, score in scores.get(criterion.id, []):
+                    points = "offen" if score.points is None else f"{score.points:g}"
+                    detail = f": {_one_line(score.rationale)}" if score.rationale else ""
+                    warnings = f" Warnung: {'; '.join(score.warnings)}" if score.warnings else ""
+                    lines.append(
+                        f"- {names.get(score.supplier_id, score.supplier_id)}: {points}"
+                        f"{detail}{warnings} [[matrix:scores:{index}]]"
+                    )
+        if level < 4:
+            results = {(r.requirement_id, r.supplier_id): r for r in project.results}
+            lines += ["", "## Anforderungen und Bewertung je Lieferant"]
+            for requirement in project.requirements:
+                lines.append(
+                    f"### {requirement.id} · {requirement.title} "
+                    f"({requirement.priority}, {requirement.category}) "
+                    f"[[requirement:{requirement.id}]]"
+                )
+                if level < 2:
+                    lines.append(_one_line(requirement.text))
+                for supplier in project.suppliers:
+                    result = results.get((requirement.id, supplier.id))
+                    if result is None:
+                        lines.append(f"- {supplier.name}: keine gültige Bewertung")
+                        continue
+                    line = (
+                        f"- {supplier.name}: {STATUS_LABELS.get(result.status, result.status)} "
+                        f"[[result:{requirement.id}:{supplier.id}]]"
+                    )
+                    if level < 3:
+                        line += f" – {_one_line(result.rationale)}"
+                        if result.clarification:
+                            line += f" Klärung: {_one_line(result.clarification)}"
+                    lines.append(line)
+                    if level == 0:
+                        lines += [f"  > „{_one_line(e.quote)}“" for e in result.evidence]
+        else:
+            lines += [
+                "",
+                f"## Anforderungen: {len(project.requirements)} – zu groß für den Kontext.",
+                "Bewertungen mit search_analysis kind=assessment suchen und lesen.",
+            ]
+        if self.issues:
+            lines += ["", "## Offene Verarbeitungspunkte"]
+            for issue in self.issues:
+                about = ", ".join(
+                    part
+                    for part in (
+                        issue.requirement_id,
+                        names.get(issue.supplier_id) if issue.supplier_id else None,
+                        issue.criterion_id,
+                    )
+                    if part
+                )
+                lines.append(
+                    f"- {issue.phase}{f' ({about})' if about else ''}: "
+                    f"{_one_line(issue.reason)} [[processing:{issue.id}]]"
+                )
+        return "\n".join(lines)
+
+    # -- tools ------------------------------------------------------------------------
+
+    def resolve(self, source_id):
+        source_id = source_id.strip()
+        return self.records.get(source_id) or self.records.get(source_id + ":0")
+
+    def _supplier_ids(self, supplier):
+        if not supplier:
+            return None
+        wanted = supplier.casefold()
+        return {
+            identifier
+            for identifier, name in self.supplier_names.items()
+            if wanted in (identifier.casefold(), name.casefold()) or wanted in name.casefold()
+        }
 
     def search(self, request):
-        self._count_call()
+        self.on_activity(f"Sucht „{request.query}“" if request.query else "Listet Quellen")
         terms = set(re.findall(r"\w+", request.query.casefold()))
+        suppliers = self._supplier_ids(request.supplier)
         scored = []
         for record in self.records.values():
             if request.kind and record["kind"] != request.kind:
+                continue
+            if suppliers is not None and record.get("supplier_id") not in suppliers:
                 continue
             haystack = (record["label"] + " " + record["text"]).casefold()
             score = sum(haystack.count(term) for term in terms)
@@ -191,7 +337,20 @@ class AnalysisContext:
             scored.append((score, record))
         scored.sort(key=lambda value: (-value[0], value[1]["id"]))
         chosen = scored[request.offset : request.offset + request.limit]
-        hits = [{"source_id": r["id"], "label": r["label"], "kind": r["kind"]} for _, r in chosen]
+        hits = []
+        for _, record in chosen:
+            text = record["text"]
+            folded = text.casefold()
+            positions = [folded.find(term) for term in terms if term in folded]
+            start = max(0, min(positions) - SNIPPET // 2) if positions else 0
+            hits.append(
+                {
+                    "source_id": record["id"],
+                    "label": record["label"],
+                    "kind": record["kind"],
+                    "snippet": _one_line(text[start : start + SNIPPET]),
+                }
+            )
         return self._bounded(
             {
                 "total": len(scored),
@@ -200,35 +359,25 @@ class AnalysisContext:
                 "next_offset": request.offset + len(chosen)
                 if request.offset + len(chosen) < len(scored)
                 else None,
-                "instruction": (
-                    "These are search locations, not read evidence. read_analysis returns the "
-                    "full source section. Empty query lists all sources; kind filters document, "
-                    "requirement, assessment, matrix, decision, overview or processing_issue."
-                ),
             }
         )
 
-    def _bounded(self, value):
-        size = token_upper_bound(json.dumps(value, ensure_ascii=True, indent=2)) + 512
-        if self.read_bytes + size > self.read_limit:
-            return {
-                "error": (
-                    "Context budget reached. Answer only from sources already read and state "
-                    "what remains unchecked. Ask for clarification if evidence is insufficient."
-                )
-            }
-        self.read_bytes += size
-        return value
-
     def read(self, request):
-        self._count_call()
-        record = self.records.get(request.source_id)
+        record = self.resolve(request.source_id)
         if record is None:
-            return {"error": "Unknown source in this comparison."}
-        response = self._bounded(record)
-        if response is record:
-            self.seen.add(record["id"])
-        return response
+            return {"error": "Unbekannte Quelle in diesem Vergleich."}
+        self.on_activity(f"Liest {record['label']}")
+        return self._bounded(record)
+
+    def _bounded(self, value):
+        size = estimate_tokens(json.dumps(value, ensure_ascii=False))
+        if self.read_limit is not None and self.read_tokens + size > self.read_limit:
+            return {
+                "error": "Der Kontext dieses Chats ist fast voll. Antworte mit dem bereits "
+                "Gelesenen und empfiehl für weitere Details einen neuen Chat."
+            }
+        self.read_tokens += size
+        return value
 
     def tools(self):
         from copilot import define_tool
@@ -237,8 +386,10 @@ class AnalysisContext:
             name="search_analysis",
             skip_permission=True,
             description=(
-                "Search only the saved sources and assessments in this comparison. Use short "
-                "terms, or an empty query for a complete paginated source list. Read-only."
+                "Durchsucht die Quellen dieses Vergleichs: Originaldokumente (kind=document), "
+                "Anforderungen, Bewertungen (assessment), Matrix, Entscheidung und offene "
+                "Punkte (processing_issue). Optional nach Lieferant filtern. Liefert "
+                "source_ids mit kurzem Textausschnitt. Leere Suche listet alle Quellen."
             ),
         )
         def search_analysis(params: SearchRequest):
@@ -247,44 +398,43 @@ class AnalysisContext:
         @define_tool(
             name="read_analysis",
             skip_permission=True,
-            description=(
-                "Read a complete source section by source_id from search_analysis. Only "
-                "sections read this way may be cited. Read-only."
-            ),
+            description="Liest eine Quelle vollständig über ihre source_id.",
         )
         def read_analysis(params: ReadRequest):
             return self.read(params)
 
         return [search_analysis, read_analysis]
 
-    def validate(self, answer):
-        if not answer.complete:
-            raise ValueError(
-                "Copilot hat die Antwort nicht vollständig erstellt. Bitte die Frage eingrenzen oder erneut stellen."
-            )
-        citations = []
-        for citation in answer.citations:
-            record = self.records.get(citation.source_id)
-            if (
-                not record
-                or citation.source_id not in self.seen
-                or not normalized(citation.quote)
-                or normalized(citation.quote) not in normalized(record["text"])
-            ):
-                raise ValueError(
-                    "Die Quellenangabe der Chatantwort konnte nicht bestätigt werden. Bitte erneut fragen."
-                )
-            citations.append(
-                {
-                    "source_id": citation.source_id,
-                    "label": record["label"],
-                    "quote": citation.quote,
-                    "document_id": record.get("document_id"),
-                    "section_id": record.get("section_id"),
-                    "page_number": record.get("page_number"),
-                }
-            )
-        references = [int(n) for n in re.findall(r"\[(\d+)\]", answer.answer)]
-        if any(n < 1 or n > len(citations) for n in references):
-            raise ValueError("Die Chatantwort verweist auf eine unbekannte Quellenangabe.")
-        return citations
+    # -- citations ---------------------------------------------------------------------
+
+    def citations(self, text):
+        """Replace [[source_id]] marks with [n]; unknown marks are dropped, never fatal."""
+        numbers, citations = {}, []
+
+        def replace(match):
+            marks = []
+            for raw in re.split(r"[,;]\s*", match.group(1)):
+                record = self.resolve(raw) if raw.strip() else None
+                if record is None:
+                    continue
+                key = record["id"]
+                if key not in numbers:
+                    numbers[key] = len(citations) + 1
+                    citations.append(
+                        {
+                            "source_id": key,
+                            "label": record["label"],
+                            "quote": _one_line(record["text"])[:300]
+                            if record["kind"] == "document"
+                            else "",
+                            "document_id": record.get("document_id"),
+                            "section_id": record.get("section_id"),
+                            "page_number": record.get("page_number"),
+                        }
+                    )
+                marks.append(f"[{numbers[key]}]")
+            return "".join(marks)
+
+        cleaned = CITATION.sub(replace, text)
+        cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", cleaned)
+        return cleaned, citations

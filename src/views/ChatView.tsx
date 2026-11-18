@@ -42,7 +42,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
   useEffect(() => {
     if (followLatest.current && messageArea.current)
       messageArea.current.scrollTop = messageArea.current.scrollHeight;
-  }, [messages.length, messages.at(-1)?.status]);
+  }, [messages.length, messages.at(-1)?.status, messages.at(-1)?.partial?.length]);
 
   async function refresh(id = selectedId) {
     const next = await api<ChatState>(base + (id ? `?conversation_id=${encodeURIComponent(id)}` : ""));
@@ -69,7 +69,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
       } catch {
         if (!controller.signal.aborted) setError("Der Chatstatus konnte nicht geladen werden. Der Verlauf wird automatisch erneut abgefragt.");
       } finally { fetching = false; }
-    }, 1000);
+    }, 600);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [base, pending?.id]);
 
@@ -139,17 +139,20 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
       {error && <div className="error-banner" role="alert">{error}</div>}
       <div className="chat-messages" ref={messageArea} onScroll={() => { const area = messageArea.current; if (area) followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 100; }} role="log" aria-label="Chatverlauf" aria-live="polite">
         {!messages.length && <div className="chat-empty">
-          <p>Chatantworten ändern keine Bewertungen.</p>
+          <p>Frag alles zu diesem Vergleich. Der Chat kennt das gespeicherte Ergebnis und liest bei Bedarf in den Originaldokumenten nach.</p>
           <div className="chat-starters">{starters.map(({ label, question }) => <button key={label} disabled={!ready || posting} onClick={() => setQuestion(question)}>{label}</button>)}</div>
         </div>}
         {messages.map(message => <div key={message.id} className="chat-turn">
           <article className="chat-question"><strong>Du</strong><p>{message.question}</p></article>
           <article className="chat-answer"><div className="chat-answer-label"><strong>GitHub Copilot</strong><span>{message.model} · {effortLabel(message.reasoning_effort)}</span></div>
-            {message.status === "running" ? <p className="chat-working"><LoaderCircle className="spin" size={17} /> Copilot antwortet …</p>
+            {message.status === "running" ? <>
+                {message.partial && <ChatAnswerText text={message.partial} streaming />}
+                {(message.activity || !message.partial) && <p className="chat-working"><LoaderCircle className="spin" size={17} /> {message.activity ?? "Copilot antwortet …"}</p>}
+              </>
               : message.status === "completed" ? <ChatAnswerText text={message.answer ?? ""} />
               : <p role="status">{message.error}</p>}
-            {message.citations.length > 0 && <details className="chat-citations"><summary><BookOpen size={16} /> {message.citations.length} Quellen prüfen</summary>
-              {message.citations.map((citation, index) => <div key={`${citation.source_id}-${index}`}><strong>[{index + 1}] {citation.label}</strong><blockquote>{citation.quote}</blockquote>
+            {message.citations.length > 0 && <details className="chat-citations"><summary><BookOpen size={16} /> {message.citations.length} {message.citations.length === 1 ? "Quelle" : "Quellen"}</summary>
+              {message.citations.map((citation, index) => <div key={`${citation.source_id}-${index}`}><strong>[{index + 1}] {citation.label}</strong>{citation.quote && <blockquote>{citation.quote}</blockquote>}
                 {citation.document_id && project.documents.some(doc => doc.id === citation.document_id) && <button className="text-button" onClick={() => {
                   const doc = project.documents.find(item => item.id === citation.document_id);
                   if (doc) setSource({ doc, page: citation.page_number ?? 1 });
@@ -170,7 +173,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
           {pending ? <button type="button" className="button secondary" disabled={posting} onClick={() => void cancel()}><Square size={15} /> Antwort stoppen</button>
             : <button type="submit" className="button primary" disabled={!ready || stale || !question.trim() || posting}>{posting ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={17} />} Mit Copilot fragen</button>}
         </div>
-        <p className="field-hint">Beim Senden erhält GitHub Copilot deine Frage, den Chatverlauf und passende Vergleichsdaten. Strg+Enter sendet, Enter fügt einen Absatz ein.</p>
+        <p className="field-hint">GitHub Copilot erhält zu Beginn des Chats das gespeicherte Vergleichsergebnis, danach deine Fragen und gelesene Dokumentabschnitte. Strg+Enter sendet, Enter fügt einen Absatz ein.</p>
       </form>
       {source && <DocumentDrawer key={`${source.doc.id}:${source.page}`} doc={source.doc} projectId={project.id} initialPage={source.page} onClose={() => setSource(null)} />}
     </section>

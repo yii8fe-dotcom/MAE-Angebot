@@ -20,6 +20,9 @@ export type ChatMessage = {
   context_tier: ContextTier;
   created_at: string;
   error: string | null;
+  // Only while running: the answer written so far and what Copilot is doing.
+  partial?: string | null;
+  activity?: string | null;
 };
 export type Conversation = {
   id: string;

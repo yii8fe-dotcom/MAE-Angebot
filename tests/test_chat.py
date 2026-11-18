@@ -9,10 +9,13 @@ from copilot.generated.rpc import Model
 from copilot.tools import ToolInvocation
 
 from app.chat import AnalysisChat, ChatRequest
-from app.chat_context import AnalysisContext, ChatAnswer, ReadRequest, SearchRequest, source_key
+from app.chat_context import AnalysisContext, ReadRequest, SearchRequest, source_key
 from app.chat_store import ChatStore
 from app.demo import create_demo
+from app.models import Result
 from app.store import ProjectStore
+
+NEWLINE = chr(10)
 
 
 def completed_project():
@@ -20,7 +23,24 @@ def completed_project():
     project.run.status = "completed"
     project.run.mode = "demo"
     project.run.model = "demo-fixture-v1"
+    project.results = [
+        Result(
+            status="fulfilled",
+            rationale=f"Angebot von {supplier.name} erfüllt {requirement.title}.",
+            evidence=[],
+            requirement_id=requirement.id,
+            supplier_id=supplier.id,
+            mode="demo",
+            model="demo-fixture-v1",
+        )
+        for requirement in project.requirements
+        for supplier in project.suppliers
+    ]
     return project
+
+
+def event(name, **data):
+    return SimpleNamespace(type=SimpleNamespace(value=name), data=SimpleNamespace(**data))
 
 
 class FakeSession:
@@ -28,10 +48,8 @@ class FakeSession:
         self.owner, self.options = owner, options
 
     async def send_and_wait(self, prompt, **_):
-        self.owner.prompts.append(json.loads(prompt))
-        if self.owner.entered:
-            self.owner.entered.set()
-            await self.owner.release.wait()
+        self.owner.prompts.append(prompt)
+        emit = self.options["on_event"]
         tools = {tool.name: tool for tool in self.options["tools"]}
 
         async def invoke(name, arguments):
@@ -43,15 +61,27 @@ class FakeSession:
 
         hits = await invoke("search_analysis", {"query": "Taktzeit", "kind": "document"})
         record = await invoke("read_analysis", {"source_id": hits["hits"][0]["source_id"]})
-        quote = record["text"][:80]
-        value = {
-            "complete": True,
-            "answer": f"Die gelesene Quelle nennt: {quote} [1]",
-            "citations": [{"source_id": record["id"], "quote": quote}],
-        }
-        if len(self.owner.prompts) <= getattr(self.owner, "invalid_replies", 0):
-            value["citations"][0]["quote"] += " Ergänzung, die nicht in der Quelle steht."
-        return SimpleNamespace(data=SimpleNamespace(content=json.dumps(value, ensure_ascii=False)))
+        answer = (
+            "## Taktzeit"
+            + NEWLINE
+            + f"Die Quelle nennt die Taktzeit [[{record['id']}]]."
+            + getattr(self.owner, "extra", "")
+        )
+        middle = len(answer) // 2
+        emit(event("assistant.message_delta", delta_content=answer[:middle]))
+        if self.owner.entered:
+            self.owner.entered.set()
+            await self.owner.release.wait()
+        emit(event("assistant.message_delta", delta_content=answer[middle:]))
+        emit(event("assistant.message", content=answer))
+        emit(
+            event(
+                "assistant.usage",
+                input_tokens=getattr(self.owner, "input_tokens", 1000),
+                finish_reason=getattr(self.owner, "finish", "stop"),
+            )
+        )
+        return SimpleNamespace(data=SimpleNamespace(content=answer))
 
     async def disconnect(self):
         self.owner.disconnected = True
@@ -109,16 +139,17 @@ def services(tmp_path):
 
 
 def request(**changes):
-    return ChatRequest(
-        request_id=uuid4(),
-        question="Was sagen die Quellen zur Taktzeit?",
-        model="fixture",
-        reasoning_effort="high",
+    values = {
+        "request_id": uuid4(),
+        "question": "Was sagen die Quellen zur Taktzeit?",
+        "model": "fixture",
+        "reasoning_effort": "high",
         **changes,
-    )
+    }
+    return ChatRequest(**values)
 
 
-def test_chat_sources_are_project_scoped_and_citations_are_verified():
+def test_chat_sources_are_project_scoped_and_citation_marks_become_numbers():
     project = completed_project()
     inactive = project.documents[-1].model_copy(
         deep=True, update={"id": "inactive-secret", "active": False}
@@ -131,98 +162,156 @@ def test_chat_sources_are_project_scoped_and_citations_are_verified():
     assert "error" in context.read(ReadRequest(source_id="../../.env"))
     hits = context.search(SearchRequest(query="Taktzeit", kind="document"))
     identifier = hits["hits"][0]["source_id"]
-    record = context.records[identifier]
-    answer = ChatAnswer(
-        complete=True,
-        answer="Belegt [1]",
-        citations=[{"source_id": identifier, "quote": record["text"][:30]}],
+    assert hits["hits"][0]["snippet"]
+    result = project.results[0]
+    mark = f"result:{result.requirement_id}:{result.supplier_id}"
+    text, citations = context.citations(
+        f"Laut Angebot [[{identifier}]] und Bewertung [[{mark}]], nicht [[erfunden]]. "
+        f"Nochmals [[{identifier}]]."
     )
-    with pytest.raises(ValueError, match="Quellenangabe"):
-        context.validate(answer)
-    context.read(ReadRequest(source_id=identifier))
-    assert context.validate(answer)[0]["document_id"] == record["document_id"]
-    answer.citations[0].quote = "Erfundenes Zitat, das in keiner Quelle steht."
-    with pytest.raises(ValueError, match="Quellenangabe"):
-        context.validate(answer)
+    assert text == "Laut Angebot [1] und Bewertung [2], nicht. Nochmals [1]."
+    assert [c["source_id"] for c in citations] == [identifier, mark + ":0"]
+    assert citations[0]["document_id"] == context.records[identifier]["document_id"]
+    assert citations[0]["quote"] and not citations[1]["quote"]
 
 
-def test_context_budget_is_explicit_and_does_not_mark_unread_sources_as_seen():
+def test_search_filters_by_supplier():
+    project = completed_project()
+    context = AnalysisContext(project)
+    supplier = project.suppliers[0]
+    hits = context.search(SearchRequest(kind="assessment", supplier=supplier.name, limit=40))
+    assert hits["hits"]
+    assert all(context.records[h["source_id"]]["supplier_id"] == supplier.id for h in hits["hits"])
+
+
+def test_briefing_holds_the_whole_comparison_and_shrinks_to_fit():
+    project = completed_project()
+    context = AnalysisContext(project)
+    full, level = context.briefing(10_000_000)
+    assert level == 0
+    for requirement in project.requirements:
+        assert f"[[requirement:{requirement.id}]]" in full
+    for result in project.results:
+        assert f"[[result:{result.requirement_id}:{result.supplier_id}]]" in full
+        assert " ".join(result.rationale.split()) in full
+    smaller, smaller_level = context.briefing(len(full) // 6)
+    assert smaller_level > 0 and len(smaller) < len(full)
+    assert "read_analysis" in smaller
+    _, minimal = context.briefing(1)
+    assert minimal == 4
+
+
+def test_context_read_budget_is_explicit():
     context = AnalysisContext(completed_project())
     identifier = next(iter(context.records))
     context.read_limit = 10
-    result = context.read(ReadRequest(source_id=identifier))
-    assert "Context budget" in result["error"]
-    assert identifier not in context.seen
-    context.read_limit = 100000
-    result = context.read(ReadRequest(source_id=identifier))
-    assert result["text"] == context.records[identifier]["text"]
-    assert identifier in context.seen
+    assert "Kontext" in context.read(ReadRequest(source_id=identifier))["error"]
+    context.read_limit = None
+    assert context.read(ReadRequest(source_id=identifier))["text"]
 
 
-def test_followup_reuses_full_chat_history_and_never_changes_analysis(tmp_path, monkeypatch):
+def test_one_session_per_chat_streams_answers_and_never_changes_analysis(tmp_path, monkeypatch):
     async def scenario():
         project, projects, chats, service = services(tmp_path)
         before = project.model_dump()
         client = FakeClient()
+        client.entered, client.release = asyncio.Event(), asyncio.Event()
         monkeypatch.setattr("app.chat.new_client", lambda: client)
         first_body = request()
         first = service.start(project, first_body)
         task = service.tasks[(project.id, first["id"])]
-        duplicate = service.start(project, first_body)
-        assert duplicate["id"] == first["id"]
+        assert service.start(project, first_body)["id"] == first["id"]
+        await asyncio.wait_for(client.entered.wait(), 3)
+        conversation = service.state(project, first["conversation_id"])["conversation"]
+        running = conversation["messages"][0]
+        assert running["status"] == "running"
+        assert running["partial"].startswith("## Taktzeit")
+        client.release.set()
         await task
         first = chats.message(project.id, first["id"])
         assert first["status"] == "completed", first["error"]
-        assert first["citations"]
+        assert first["answer"].startswith("## Taktzeit") and "[1]" in first["answer"]
+        assert len(first["citations"]) == 1
+        assert "<vergleich>" in client.prompts[0] and first["question"] in client.prompts[0]
         other_chat = chats.create(project.id, source_key(project), project.revision)
         with pytest.raises(ValueError, match="Anfragekennung"):
             service.start(
                 project,
                 first_body.model_copy(update={"conversation_id": UUID(other_chat["id"])}),
             )
-        second = service.start(project, request(conversation_id=first["conversation_id"]))
+        client.entered = None
+        second = service.start(
+            project, request(conversation_id=first["conversation_id"], question="Und B?")
+        )
         await service.tasks[(project.id, second["id"])]
-        assert client.prompts[1]["conversation"][0]["answer"] == first["answer"]
-        assert client.options[0]["reasoning_effort"] == "high"
-        assert client.options[0]["available_tools"] == [
-            "custom:search_analysis",
-            "custom:read_analysis",
-        ]
-        assert {tool.name for tool in client.options[0]["tools"]} == {
-            "search_analysis",
-            "read_analysis",
-        }
-        assert client.options[0]["enable_session_store"] is False
+        assert chats.message(project.id, second["id"])["status"] == "completed"
+        # The session stays open: a follow-up sends only the question.
+        assert len(client.options) == 1 and client.prompts[1] == "Und B?"
+        options = client.options[0]
+        assert options["streaming"] is True and options["reasoning_effort"] == "high"
+        assert options["available_tools"] == ["custom:search_analysis", "custom:read_analysis"]
+        assert {tool.name for tool in options["tools"]} == {"search_analysis", "read_analysis"}
+        assert options["enable_session_store"] is False
         assert project.model_dump() == before
         assert projects.get(project.id) is project
-        assert (
-            len(ChatStore(tmp_path).conversation(project.id, first["conversation_id"])["messages"])
-            == 2
-        )
+        await service.shutdown()
+        assert client.stopped
 
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("invalid_replies, expected", [(1, "completed"), (2, "failed")])
-def test_invalid_citations_get_one_correction_without_relaxing_validation(
-    tmp_path, monkeypatch, invalid_replies, expected
-):
+def test_a_reopened_chat_replays_its_history_in_a_new_session(tmp_path, monkeypatch):
+    async def scenario():
+        project, projects, chats, service = services(tmp_path)
+        client = FakeClient()
+        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        first = service.start(project, request())
+        await service.tasks[(project.id, first["id"])]
+        await service.shutdown()
+        answer = chats.message(project.id, first["id"])["answer"]
+        restarted = AnalysisChat(projects, ChatStore(tmp_path))
+        second = restarted.start(
+            project, request(conversation_id=first["conversation_id"], question="Und B?")
+        )
+        await restarted.tasks[(project.id, second["id"])]
+        assert len(client.options) == 2
+        assert "<verlauf>" in client.prompts[1] and answer in client.prompts[1]
+        assert client.prompts[1].endswith("Frage: Und B?")
+        await restarted.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_a_full_chat_asks_for_a_new_one(tmp_path, monkeypatch):
     async def scenario():
         project, _, chats, service = services(tmp_path)
         client = FakeClient()
-        client.invalid_replies = invalid_replies
+        client.input_tokens = 10**9
+        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        first = service.start(project, request())
+        await service.tasks[(project.id, first["id"])]
+        second = service.start(project, request(conversation_id=first["conversation_id"]))
+        await service.tasks[(project.id, second["id"])]
+        stored = chats.message(project.id, second["id"])
+        assert stored["status"] == "failed" and "neuen Chat" in stored["error"]
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_an_answer_cut_at_the_output_limit_is_kept_with_a_note(tmp_path, monkeypatch):
+    async def scenario():
+        project, _, chats, service = services(tmp_path)
+        client = FakeClient()
+        client.finish = "length"
         monkeypatch.setattr("app.chat.new_client", lambda: client)
         message = service.start(project, request())
         await service.tasks[(project.id, message["id"])]
-        result = chats.message(project.id, message["id"])
-        assert result["status"] == expected
-        assert len(client.prompts) == 2
-        assert "Quellenangabe" in client.prompts[1]["validation_error"]
-        if expected == "failed":
-            assert result["answer"] is None
-            assert not result["citations"]
-        else:
-            assert result["citations"]
+        stored = chats.message(project.id, message["id"])
+        assert stored["status"] == "completed"
+        assert stored["answer"].startswith("## Taktzeit")
+        assert "Längengrenze" in stored["answer"]
+        await service.shutdown()
 
     asyncio.run(scenario())
 
