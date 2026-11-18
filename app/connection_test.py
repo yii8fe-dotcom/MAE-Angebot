@@ -50,6 +50,9 @@ WS_REASONS = {
     "handshake_error": "Handshake fehlgeschlagen",
     "abrupt_tls_close": "TLS-Verbindung unerwartet beendet",
     "tls_error": "TLS-Fehler",
+    "certificate_verification": "Zertifikat abgelehnt",
+    "connection_reset": "Verbindung zurückgesetzt",
+    "stream_interrupted": "Datenstrom unterbrochen",
     "dns_error": "Namensauflösung fehlgeschlagen",
     "connection_refused": "Verbindung verweigert",
     "connection_error": "Verbindungsfehler",
@@ -108,6 +111,7 @@ class Result:
     longest_silence_seconds: float = 0
     delivered_silence_seconds: float = 0
     drop_silences_seconds: list[float | None] = field(default_factory=list)
+    call_failures_by_kind: dict[str, int] = field(default_factory=dict)
     provider_failure_reason: str | None = None
     transport_report: dict = field(default_factory=dict)
     cleanup_failed: bool = False
@@ -125,7 +129,6 @@ class ObservedClient:
         self.started = clock()
         self.last_activity = None
         self.attempt_max = 0
-        self.transport_drops = []
         self.dispatched = False
 
     def __getattr__(self, name):
@@ -155,10 +158,12 @@ class ObservedClient:
                 # excludes backoff and bounds the silence since the last output.
                 seconds = min(duration.total_seconds(), now - self.started)
                 gap = seconds if gap is None else min(gap, seconds)
-            result.drop_silences_seconds.append(gap)
             kind = getattr(data, "failure_kind", None)
-            if getattr(kind, "value", kind) == "transport":
-                self.transport_drops.append(gap)
+            kind = getattr(kind, "value", kind)
+            kind = kind if kind in ("api", "transport") else "unknown"
+            result.call_failures_by_kind[kind] = result.call_failures_by_kind.get(kind, 0) + 1
+            if kind == "transport":
+                result.drop_silences_seconds.append(gap)
             result.longest_silence_seconds = max(result.longest_silence_seconds, gap or 0)
             self.last_activity, self.attempt_max = None, 0
             return
@@ -248,6 +253,8 @@ def _report_label(value):
             "runtime_selected_http_despite_offer",
             "runtime_selected_http_without_endpoint_metadata",
             "websocket_failed",
+            "other_model_websocket_failed",
+            "fallback_attribution_unknown",
             "env",
             "system",
             "bypass",
@@ -271,7 +278,10 @@ def _public_report(report):
             value = source.get(key)
             if type(value) in (int, float, bool) and math.isfinite(value) and value >= 0:
                 safe[key] = value
-            elif key == "max_seconds_without_frames" and key in source:
+            elif (
+                key in ("max_seconds_without_frames", "completed_model_request_max_gap_seconds")
+                and key in source
+            ):
                 safe[key] = None
         for key in groups:
             values = source.get(key)
@@ -290,6 +300,7 @@ def _public_report(report):
     offered = report.get("model_advertises_websocket")
     safe["model_advertises_websocket"] = offered if type(offered) is bool else None
     safe["fallback_to_http"] = report.get("fallback_to_http") is True
+    safe["keepalive_confirmed"] = report.get("keepalive_confirmed") is True
     safe["http"] = section(
         "http",
         (
@@ -297,6 +308,7 @@ def _public_report(report):
             "failures",
             "model_requests",
             "model_requests_after_fallback",
+            "completed_model_request_max_gap_seconds",
             "max_seconds_without_frames",
         ),
         ("selection_reasons", "proxy_sources"),
@@ -345,14 +357,12 @@ def describe(result, observer):
             and (
                 result.provider_failure_reason == "transport_interrupted"
                 or (
-                    observer.transport_drops
+                    result.drop_silences_seconds
                     and result.provider_failure_reason == "unknown_provider_failure"
                 )
             )
         ):
-            gaps = [
-                g for g in observer.transport_drops or result.drop_silences_seconds if g is not None
-            ]
+            gaps = [g for g in result.drop_silences_seconds if g is not None]
             when = f" nach etwa {median(gaps):.0f} s Funkstille" if gaps else ""
             return f"{name} wurde{when} getrennt."
         return f"{name}: {reason or 'Test fehlgeschlagen'}."
@@ -366,23 +376,24 @@ def describe(result, observer):
     attempts = (
         ws.get("opened", 0) if result.transport == "websocket" else http.get("model_requests", 0)
     )
-    if attempts > len(result.drop_silences_seconds) + 1:
+    if attempts > sum(result.call_failures_by_kind.values()) + 1:
         return f"{name} ist nicht aussagekräftig. Die gemessene Pause umfasst mehrere Transportversuche."
     silence = result.delivered_silence_seconds
-    if result.transport == "http" and http.get("max_seconds_without_frames") is not None:
+    if result.transport == "http":
         # Protocol keepalives can be invisible to the SDK observer.
-        silence = min(silence, http["max_seconds_without_frames"])
+        wire_gap = http.get("completed_model_request_max_gap_seconds")
+        if wire_gap is None:
+            return "HTTP ist nicht aussagekräftig. Für die erfolgreiche Modellanfrage fehlt die Messung der Funkstille."
+        silence = min(silence, wire_gap)
     if silence < THRESHOLD:
         return (
             f"{name} ist nicht aussagekräftig. Längste Funkstille im erfolgreichen Versuch "
             f"{silence:.1f} s."
         )
     ping = (
-        " mit Ping"
-        if result.transport == "websocket" and ws.get("pings_sent") and ws.get("pongs_received")
-        else ""
+        " mit Ping" if result.transport == "websocket" and report.get("keepalive_confirmed") else ""
     )
-    retry = " nach Wiederholung" if result.drop_silences_seconds else ""
+    retry = " nach Wiederholung" if result.call_failures_by_kind else ""
     return f"{name}{ping} hielt{retry} {silence:.0f} s Funkstille aus."
 
 

@@ -59,12 +59,19 @@ class Simulation:
         scenario = self.responses.get(transport, "held")
         ws = transport == "websocket"
         blocked = scenario in ("blocked", "fallback")
+        http_requests = int(not ws or scenario == "fallback")
+        if scenario in ("dropped", "heartbeat_retry") and not ws:
+            http_requests = 2
+        completed_gap = 5 if scenario == "heartbeat_retry" else 55
+        if ws or scenario in ("dropped", "unauthorized"):
+            completed_gap = None
 
         class Client:
             mode = transport
             report: ClassVar[dict] = {
                 "mode": transport,
                 "model_advertises_websocket": True,
+                "keepalive_confirmed": ws and not blocked,
                 "websocket": {
                     "attempts": int(ws),
                     "opened": int(ws and not blocked),
@@ -76,8 +83,11 @@ class Simulation:
                     "closed_abnormally": False,
                 },
                 "http": {
-                    "requests": int(not ws or scenario == "fallback"),
-                    "failures": int(scenario == "dropped"),
+                    "requests": http_requests,
+                    "model_requests": http_requests,
+                    "failures": int(scenario in ("dropped", "unauthorized", "heartbeat_retry")),
+                    "max_seconds_without_frames": 44 if scenario == "heartbeat_retry" else 55,
+                    "completed_model_request_max_gap_seconds": completed_gap,
                 },
                 "fallback_to_http": scenario == "fallback",
                 "fallback_reason": "proxy_rejected" if blocked else None,
@@ -102,9 +112,17 @@ class Simulation:
                         emit(2, "model.call_start")
                         if scenario == "blocked":
                             raise ConnectionRefusedError(SECRET)
-                        if scenario in ("dropped", "recovered"):
+                        if scenario == "unauthorized":
                             emit(
-                                35,
+                                3,
+                                "model.call_failure",
+                                failure_kind="api",
+                                error_message="HTTP 401",
+                            )
+                            raise RuntimeError("HTTP 401 " + SECRET)
+                        if scenario in ("dropped", "recovered", "heartbeat_retry"):
+                            emit(
+                                44 if scenario == "heartbeat_retry" else 35,
                                 "model.call_failure",
                                 failure_kind="transport",
                                 error_message="peer closed connection " + SECRET,
@@ -194,6 +212,28 @@ def test_both_survive(tmp_path, sim):
     )
 
 
+def test_api_rejection_keeps_failure_category_without_counting_a_drop(tmp_path, sim):
+    state, _ = asyncio.run(sim.run(tmp_path, http="unauthorized"))
+    http = state["results"]["http"]
+    assert not http["success"]
+    assert http["drops"] == 0 and http["drop_silences_seconds"] == []
+    assert http["provider_failure_reason"] == "auth"
+    assert http["call_failures_by_kind"] == {"api": 1}
+    assert http["verdict"] == "HTTP: Anmeldung abgelehnt."
+
+
+def test_http_retry_uses_only_the_wire_gap_of_the_delivered_response(tmp_path, sim):
+    state, _ = asyncio.run(sim.run(tmp_path, http="heartbeat_retry"))
+    http = state["results"]["http"]
+    assert http["drops"] == 1 and http["drop_silences_seconds"] == [44]
+    assert http["success"] and http["delivered_silence_seconds"] == 55
+    assert http["transport_report"]["http"]["completed_model_request_max_gap_seconds"] == 5
+    assert (
+        http["verdict"]
+        == "HTTP ist nicht aussagekräftig. Längste Funkstille im erfolgreichen Versuch 5.0 s."
+    )
+
+
 @pytest.mark.parametrize("scenario", ["blocked", "fallback"])
 def test_blocked_websocket_even_if_http_fallback_answers(tmp_path, sim, scenario):
     state, _ = asyncio.run(sim.run(tmp_path, http="dropped", websocket=scenario))
@@ -218,7 +258,7 @@ def test_sdk_completion_order_and_http_heartbeat(tmp_path, sim, monkeypatch):
     def report(client):
         observed = client.report
         if client.mode == "http":
-            observed["http"]["max_seconds_without_frames"] = 17
+            observed["http"]["completed_model_request_max_gap_seconds"] = 17
         observed.update(fallback_reason=SECRET, debug=DOCUMENT)
         observed["websocket"]["failure_reasons"][SECRET] = 1
         return observed

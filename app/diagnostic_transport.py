@@ -17,6 +17,7 @@ def empty_transport(mode=None):
         "mode": mode,
         "model_advertises_websocket": None,
         "model_offer_basis": "unavailable",
+        "keepalive_confirmed": False,
         "websocket": {
             "attempts": 0,
             "opened": 0,
@@ -36,6 +37,7 @@ def empty_transport(mode=None):
             "model_requests": 0,
             "blocked_model_requests": 0,
             "model_requests_after_fallback": 0,
+            "completed_model_request_max_gap_seconds": None,
             "selection_reasons": {},
             "proxy_sources": {},
             "max_seconds_without_frames": 0.0,
@@ -51,7 +53,9 @@ def transport_verdict(report):
         return "http_forced"
     if report["http"]["model_requests_after_fallback"]:
         return "websocket_failed_fell_back_to_http"
-    if report["websocket"]["connections_with_pong_and_completion"]:
+    if report["http"]["selection_reasons"].get("fallback_attribution_unknown"):
+        return "unknown"
+    if report["websocket"]["responses_completed"]:
         return "websocket_used"
     if report["model_advertises_websocket"] is False and not report["websocket"]["attempts"]:
         return "websocket_not_offered_by_model"
@@ -80,11 +84,19 @@ def summarize_transports(reports):
                 result[section][key] = dict(counts)
             elif key == "max_seconds_without_frames":
                 result[section][key] = max(values)
+            elif key == "completed_model_request_max_gap_seconds":
+                # Each client knows its latest completion. Client snapshots do not
+                # establish completion order across clients.
+                measured = [value for value in values if value is not None]
+                result[section][key] = measured[0] if len(measured) == 1 else None
             else:
                 result[section][key] = sum(values)
-    reasons = {report["fallback_reason"] for report in reports if report["fallback_to_http"]}
-    result["fallback_to_http"] = bool(reasons)
+    reasons = {report["fallback_reason"] for report in reports if report["fallback_reason"]}
+    result["fallback_to_http"] = bool(result["http"]["model_requests_after_fallback"])
     result["fallback_reason"] = next(iter(reasons), None) if len(reasons) <= 1 else "multiple"
+    result["keepalive_confirmed"] = bool(
+        result["websocket"]["connections_with_pong_and_completion"]
+    )
     result["verdict"] = transport_verdict(result)
     return result
 

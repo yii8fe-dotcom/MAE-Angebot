@@ -22,8 +22,8 @@ function TransportMeasurement({ result }: { result: TransportResult }) {
       <dt>Erstes SDK-Ereignis ab Sitzungsstart</dt><dd>{seconds(result.first_sdk_event_seconds)}</dd>
       <dt>Erster Antworttext ab Sitzungsstart</dt><dd>{seconds(result.first_content_seconds)}</dd>
       <dt>Längste Pause zwischen Modellereignissen</dt><dd>{seconds(result.longest_silence_seconds)}</dd>
-      {result.transport === "http" && http?.max_seconds_without_frames !== undefined && <>
-        <dt>Längste Pause im HTTP-Datenstrom</dt><dd>{seconds(http.max_seconds_without_frames)}</dd>
+      {result.transport === "http" && http?.completed_model_request_max_gap_seconds != null && <>
+        <dt>Längste HTTP-Pause der erfolgreichen Modellanfrage</dt><dd>{seconds(http.completed_model_request_max_gap_seconds)}</dd>
       </>}
       <dt>Gemeldete Abbrüche</dt><dd>{result.drops}</dd>
       {result.drop_silences_seconds.length > 0 && <>
