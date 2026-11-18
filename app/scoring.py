@@ -455,7 +455,7 @@ async def _propose_scores(project, client, store, runner) -> bool:
             _review_required(project, store, criterion, reason)
             return
         resolve_issue(project, "scoring", "dependency:" + criterion.id)
-        model_payload, instruction = _scoring_input(payload, runner.budget)
+        model_payload, instruction = _scoring_input(payload, runner.budget_for("criterion_scoring"))
         response, _ = await runner.run(
             "criterion_scoring",
             instruction,
@@ -558,7 +558,7 @@ async def propose_scores(project, client, store) -> bool:
     inputs = [
         runner.model,
         runner.options,
-        runner.budget.settings,
+        runner.budget_for("criterion_scoring").settings,
         SYSTEM,
         SYSTEM_POLICY_VERSION,
         prompt_version("criterion_scoring"),
