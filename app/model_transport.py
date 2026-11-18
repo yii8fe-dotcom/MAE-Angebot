@@ -13,7 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import httpx
@@ -66,6 +66,15 @@ _HANDSHAKE_HEADERS = {
     "sec-websocket-version",
     "sec-websocket-extensions",
 }
+# The runtime's HTTP Responses headers carry auth and integration IDs; these do not
+# belong on a WebSocket handshake.
+_BRIDGE_SKIP_HEADERS = _HANDSHAKE_HEADERS | {"accept", "accept-encoding", "content-type"}
+_BRIDGE_DROP_FIELDS = {"stream", "stream_options"}
+_TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete", "error"}
+# Larger requests (several scanned images) stay on HTTP; CAPI limits WebSocket messages.
+WS_BRIDGE_MAX_BYTES = 8_000_000
+# Completion events carry the whole answer (up to the output limit), never this much.
+WS_BRIDGE_MAX_EVENT_BYTES = 32_000_000
 
 
 def _count(counts, key):
@@ -234,6 +243,7 @@ class ModelTransport(CopilotRequestHandler):
         self.catalogue = {}
         self.selected_models = set()
         self.session_models = {}
+        self.native_websocket_attempts = 0
         self.model_fallback_reasons = {}
         self.http_pools = {}
         self.http_activity = {}
@@ -280,7 +290,7 @@ class ModelTransport(CopilotRequestHandler):
             return values.pop(), "catalogue_metadata"
         if len(values) > 1:
             return None, "mixed_or_unknown_models"
-        if self.ws["attempts"] and len(self.selected_models) <= 1:
+        if self.native_websocket_attempts and len(self.selected_models) <= 1:
             return True, "runtime_selected_websocket"
         return None, "endpoint_metadata_unavailable"
 
@@ -424,6 +434,11 @@ class ModelTransport(CopilotRequestHandler):
         )
         if self.closed:
             raise ConnectionError("Modelltransport geschlossen")
+        skipped = None
+        if inference and self.mode != "http" and path.endswith("/responses"):
+            response, skipped = await self.bridge(request, ctx)
+            if response is not None:
+                return response
         if inference and self.mode == "websocket":
             self.http["blocked_model_requests"] += 1
             _count(self.http["selection_reasons"], "websocket_required")
@@ -435,12 +450,15 @@ class ModelTransport(CopilotRequestHandler):
             self.publish_status()
             self.http["model_requests"] += 1
             model = self.session_models.get(ctx.session_id)
-            reason = self.http_selection_reason(model)
+            reason = skipped or self.http_selection_reason(model)
             _count(self.http["selection_reasons"], reason)
             if reason == "websocket_failed":
                 self.http["model_requests_after_fallback"] += 1
                 if self.http["model_requests_after_fallback"] == 1:
-                    self.emit("fallback_http", reason=self.model_fallback_reasons[model])
+                    self.emit(
+                        "fallback_http",
+                        reason=self.model_fallback_reasons.get(model, self.fallback_reason),
+                    )
         catalogue = request.method == "GET" and path.endswith("/models")
         try:
             proxy, source = await asyncio.to_thread(_proxy, str(request.url))
@@ -475,6 +493,71 @@ class ModelTransport(CopilotRequestHandler):
         except Exception as exc:
             self.http_end(ctx.request_id, failed=True)
             raise _transport_error(_failure_reason(exc)) from None
+
+    async def bridge(self, request, ctx):
+        """Send one Responses request of the runtime over WebSocket with keepalive pings.
+
+        The Copilot runtime chose HTTP although the model offered WebSocket, and the
+        user's proxy cuts silent HTTP calls after about 30 s. MAE therefore sends the
+        same request as ``response.create`` over WebSocket itself and hands the events
+        back as the server-sent event stream the runtime expects. Returns
+        ``(response, None)`` or ``(None, reason)`` when this request stays on HTTP.
+        """
+        model = self.session_models.get(ctx.session_id)
+        if self.mode == "auto" and model is not None and self.catalogue.get(model) is False:
+            return None, "not_offered"
+        if self.mode == "auto" and self.fallback_reason:
+            # Attribution (this model failed, another one did, unknown) stays with
+            # http_selection_reason.
+            return None, None
+        body = await request.aread()
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return None, "request_not_json"
+        if not isinstance(payload, dict) or payload.get("stream") is not True:
+            # A non-streaming caller expects one JSON body, not an event stream.
+            return None, "non_streaming_request"
+        if payload.get("previous_response_id"):
+            # A fresh socket cannot be assumed to continue a stored response chain.
+            return None, "continuation_request"
+        message = json.dumps(
+            {
+                "type": "response.create",
+                **{k: v for k, v in payload.items() if k not in _BRIDGE_DROP_FIELDS},
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        del payload, body
+        if len(message.encode("utf-8")) > WS_BRIDGE_MAX_BYTES:
+            return None, "request_too_large_for_websocket"
+        parts = urlsplit(str(request.url))
+        url = urlunsplit(("wss" if parts.scheme == "https" else "ws", *parts[1:]))
+        headers = [
+            (k, v)
+            for k, v in request.headers.multi_items()
+            if k.lower() not in _BRIDGE_SKIP_HEADERS
+        ]
+        bridge = _Bridge(self, ctx)
+        try:
+            first = await bridge.start(url, headers, message)
+        except _BridgeUnavailable as unavailable:
+            if self.mode == "websocket" or not unavailable.replayable:
+                # Once response.create may have been accepted, resending it over HTTP
+                # could run the same inference twice. The runtime retries the request
+                # as a dropped stream; in auto mode that retry already goes over HTTP.
+                raise _transport_error(unavailable.reason) from None
+            return None, "websocket_failed"
+        return (
+            httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=_BridgeStream(bridge, first),
+                request=request,
+            ),
+            None,
+        )
 
     def http_tick(self, request_id):
         now = time.monotonic()
@@ -603,7 +686,227 @@ def _completed_response(message):
     return False
 
 
-class _WebSocket(CopilotWebSocketHandler):
+class _Keepalive:
+    """Frame, ping and pong bookkeeping shared by every MAE WebSocket."""
+
+    def frame(self):
+        now = time.monotonic()
+        self.owner.ws["max_seconds_without_frames"] = max(
+            self.owner.ws["max_seconds_without_frames"], now - self.last_frame
+        )
+        self.last_frame = now
+
+    def prove(self):
+        if self.pongs and self.completed and not self.proved:
+            self.proved = True
+            self.owner.ws["connections_with_pong_and_completion"] += 1
+
+    def pong(self, future):
+        if not future.cancelled() and future.exception() is None:
+            self.pongs += 1
+            self.owner.ws["pongs_received"] += 1
+            self.owner.last_pong = time.monotonic()
+            self.owner.publish_status()
+            self.prove()
+            # Retain a periodic checkpoint for exports taken during long silent calls.
+            if self.pongs == 1 or self.pongs % 6 == 0:
+                self.owner.emit("websocket_pong")
+
+
+class _BridgeUnavailable(Exception):
+    def __init__(self, reason, *, replayable):
+        super().__init__(reason)
+        self.reason = reason
+        self.replayable = replayable
+
+
+class _NoRedirectConnect(connect):
+    """Never follow an upgrade redirect: the request may only reach the runtime's URL."""
+
+    def process_redirect(self, exc):
+        return exc
+
+
+def _sse(message):
+    """One WebSocket event as a server-sent event, as the HTTP Responses API streams it."""
+    text = message.decode("utf-8") if isinstance(message, bytes) else message
+    event = json.loads(text)
+    kind = event.get("type") if isinstance(event, dict) else None
+    if not isinstance(kind, str) or not kind or "\n" in kind or "\r" in kind:
+        raise ValueError("Responses event without a valid type")
+    if "\n" in text or "\r" in text:
+        text = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+    return kind, event, (f"event: {kind}\ndata: " + text + "\n\n").encode("utf-8")
+
+
+def _rate_limited(event):
+    """Throttling is a provider answer for this request, not a transport problem."""
+    error = event.get("error") if isinstance(event.get("error"), dict) else {}
+    status = event.get("status", error.get("status"))
+    code = str(error.get("code") or error.get("type") or "").casefold()
+    return status == 429 or "rate_limit" in code or "too_many_requests" in code
+
+
+class _Bridge(_Keepalive):
+    """One runtime Responses request that MAE carries over WebSocket."""
+
+    def __init__(self, owner, ctx):
+        self.owner, self.ctx = owner, ctx
+        self.started = self.last_frame = time.monotonic()
+        self.pings = self.pongs = self.completed = 0
+        self.proved = self.closing = self.interrupted = False
+        self.socket = None
+
+    async def start(self, url, headers, message):
+        owner = self.owner
+        owner.ws["attempts"] += 1
+        try:
+            proxy, source = await asyncio.to_thread(_proxy, url)
+            _count(owner.ws["proxy_sources"], source)
+            owner.emit("websocket_attempt", proxy_source=source, bridged=True)
+            self.socket = await _NoRedirectConnect(
+                url,
+                additional_headers=headers,
+                proxy=proxy,
+                ping_interval=owner.ping_interval,
+                ping_timeout=owner.ping_timeout,
+                open_timeout=15,
+                close_timeout=2,
+                logger=_WS_LOG,
+                create_connection=partial(_PingConnection, observer=self),
+                max_size=WS_BRIDGE_MAX_EVENT_BYTES,
+            )
+        except Exception as exc:
+            reason = _failure_reason(exc)
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            self.fail(reason, status if type(status) is int and 100 <= status <= 599 else None)
+            # Nothing was sent: the request can go over HTTP unchanged.
+            raise _BridgeUnavailable(reason, replayable=True) from None
+        self.started = self.last_frame = time.monotonic()
+        owner.ws["opened"] += 1
+        owner.ws["bridged_requests"] += 1
+        owner.sockets.add(self)
+        owner.publish_status()
+        owner.emit(
+            "websocket_opened",
+            proxy_source=source,
+            ping_interval_seconds=owner.ping_interval,
+            bridged=True,
+        )
+        try:
+            await self.socket.send(message)
+            first = await self.socket.recv()
+            kind, event, chunk = _sse(first)
+        except BaseException as exc:
+            # Until the response stream owns the socket, this method closes it,
+            # also when the runtime cancels the request.
+            if not isinstance(exc, Exception):
+                await self.close()
+                raise
+            reason = (
+                "closed_before_first_frame"
+                if isinstance(exc, ConnectionClosed)
+                else "invalid_first_event"
+            )
+            await self.close(interrupted=True)
+            self.fail(reason)
+            raise _BridgeUnavailable(reason, replayable=False) from None
+        if kind == "error" and not _rate_limited(event):
+            # The server refused the request before working on it, so resending it
+            # over HTTP cannot duplicate model work; a WebSocket mismatch looks the same.
+            await self.close()
+            self.fail("error_event")
+            raise _BridgeUnavailable("error_event", replayable=True)
+        return kind, chunk
+
+    def fail(self, reason, status_code=None):
+        self.owner.failed(
+            reason, early=True, session_id=self.ctx.session_id, status_code=status_code
+        )
+
+    async def events(self, first):
+        kind, chunk = first
+        yield chunk
+        if kind in _TERMINAL_EVENTS:
+            self.terminal(kind)
+            return
+        try:
+            async for message in self.socket:
+                try:
+                    kind, _event, chunk = _sse(message)
+                except (ValueError, UnicodeError):
+                    # Never forward a parser message; report a content-free protocol error.
+                    self.interrupted = True
+                    raise _transport_error("invalid_event") from None
+                yield chunk
+                if kind in _TERMINAL_EVENTS:
+                    self.terminal(kind)
+                    return
+        except ConnectionClosed:
+            pass
+        if not self.closing:
+            # Closed mid-answer: the runtime retries the request as a dropped stream.
+            self.interrupted = True
+            raise _transport_error("stream_interrupted")
+
+    def terminal(self, kind):
+        if kind == "response.completed":
+            self.completed += 1
+            self.owner.ws["responses_completed"] += 1
+            self.prove()
+            self.owner.emit("websocket_response_completed", bridged=True)
+
+    async def close(self, *, interrupted=False):
+        if self.closing:
+            return
+        self.closing = True
+        self.interrupted |= interrupted
+        try:
+            if self.socket is not None:
+                await self.socket.close()
+        finally:
+            self.frame()
+            self.owner.sockets.discard(self)
+            self.owner.publish_status()
+            if self.socket is not None:
+                # The response outcome decides, not only the close code.
+                abnormal = self.interrupted or self.socket.close_code not in (
+                    1000,
+                    1001,
+                    1005,
+                    None,
+                )
+                self.owner.ws["closed_abnormally"] += int(abnormal)
+                self.owner.emit(
+                    "websocket_closed",
+                    code=self.socket.close_code,
+                    abnormal=abnormal,
+                    seconds_open=round(time.monotonic() - self.started, 3),
+                    pings_sent=self.pings,
+                    pongs_received=self.pongs,
+                    bridged=True,
+                )
+
+    async def aclose(self):
+        await self.close()
+
+
+class _BridgeStream(httpx.AsyncByteStream):
+    def __init__(self, bridge, first):
+        self.bridge, self.first = bridge, first
+
+    async def __aiter__(self):
+        try:
+            async for chunk in self.bridge.events(self.first):
+                yield chunk
+        finally:
+            await self.bridge.close()
+
+    async def aclose(self):
+        await self.bridge.close()
+
+
+class _WebSocket(CopilotWebSocketHandler, _Keepalive):
     def __init__(self, ctx, owner):
         super().__init__(ctx)
         self.owner = owner
@@ -615,6 +918,7 @@ class _WebSocket(CopilotWebSocketHandler):
     async def connect(self):
         owner = self.owner
         owner.ws["attempts"] += 1
+        owner.native_websocket_attempts += 1
         try:
             proxy, source = await asyncio.to_thread(_proxy, self.context.url)
             _count(owner.ws["proxy_sources"], source)
@@ -625,7 +929,7 @@ class _WebSocket(CopilotWebSocketHandler):
                 if k.lower() not in _HANDSHAKE_HEADERS
                 for v in values
             ]
-            self.socket = await connect(
+            self.socket = await _NoRedirectConnect(
                 self.context.url,
                 additional_headers=headers,
                 # websockets uses ssl.create_default_context() for wss:// like the
@@ -656,29 +960,6 @@ class _WebSocket(CopilotWebSocketHandler):
             "websocket_opened", proxy_source=source, ping_interval_seconds=owner.ping_interval
         )
         self.reader = asyncio.create_task(self.receive())
-
-    def frame(self):
-        now = time.monotonic()
-        self.owner.ws["max_seconds_without_frames"] = max(
-            self.owner.ws["max_seconds_without_frames"], now - self.last_frame
-        )
-        self.last_frame = now
-
-    def prove(self):
-        if self.pongs and self.completed and not self.proved:
-            self.proved = True
-            self.owner.ws["connections_with_pong_and_completion"] += 1
-
-    def pong(self, future):
-        if not future.cancelled() and future.exception() is None:
-            self.pongs += 1
-            self.owner.ws["pongs_received"] += 1
-            self.owner.last_pong = time.monotonic()
-            self.owner.publish_status()
-            self.prove()
-            # Retain a periodic checkpoint for exports taken during long silent calls.
-            if self.pongs == 1 or self.pongs % 6 == 0:
-                self.owner.emit("websocket_pong")
 
     async def send_request_message(self, data):
         try:

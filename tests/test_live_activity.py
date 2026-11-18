@@ -232,6 +232,7 @@ def test_transport_status_and_events_reach_the_live_view(monkeypatch):
     with live_activity.live_run(item):
         live_activity.attach_client(client)
         record("transport.websocket_opened", ping_interval_seconds=10)
+        record("transport.websocket_opened", ping_interval_seconds=10, bridged=True)
         record("transport.websocket_failed", reason="proxy_rejected_upgrade")
         record("transport.fallback_http", reason="proxy_rejected_upgrade")
         record("transport.websocket_closed", abnormal=False)
@@ -239,7 +240,7 @@ def test_transport_status_and_events_reach_the_live_view(monkeypatch):
     assert view["transport"]["in_use"] == "websocket"
     assert seen == [client]
     titles = [(e["title"], e.get("detail")) for e in view["events"]]
-    assert ("WebSocket-Verbindung zum Modell geöffnet", "Keepalive-Ping alle 10 s") in titles
+    assert titles.count(("Modellaufrufe laufen über WebSocket", "Keepalive-Ping alle 10 s")) == 1
     assert ("WebSocket-Verbindung nicht möglich", "proxy_rejected_upgrade") in titles
     assert ("Modellverbindung läuft ab jetzt über HTTP", "proxy_rejected_upgrade") in titles
     assert not any(t == "WebSocket-Verbindung unerwartet getrennt" for t, _ in titles)

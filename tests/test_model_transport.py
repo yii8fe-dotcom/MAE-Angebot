@@ -449,9 +449,7 @@ def test_read_failure_remains_abrupt_tls_close_without_library_exception_text(mo
         assert "abrupt_tls_close" in diagnostics.error_evidence(error.value)["categories"]
         assert handler.report()["http"]["failures"] == 1
         assert handler.report()["verdict"] == "unknown"
-        assert handler.report()["http"]["selection_reasons"] == {
-            "runtime_selected_http_without_endpoint_metadata": 1
-        }
+        assert handler.report()["http"]["selection_reasons"] == {"request_not_json": 1}
         await handler.aclose()
 
     asyncio.run(scenario())

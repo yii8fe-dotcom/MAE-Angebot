@@ -30,6 +30,7 @@ def empty_transport(mode=None):
             "closed_abnormally": 0,
             "responses_completed": 0,
             "connections_with_pong_and_completion": 0,
+            "bridged_requests": 0,
         },
         "http": {
             "requests": 0,
@@ -76,7 +77,8 @@ def summarize_transports(reports):
         result[key] = values.pop() if len(values) == 1 else mixed
     for section in ("websocket", "http"):
         for key, default in result[section].items():
-            values = [report[section][key] for report in reports]
+            # Snapshots of earlier versions lack newer additive counters.
+            values = [report[section].get(key, default) for report in reports]
             if isinstance(default, dict):
                 counts = Counter()
                 for value in values:

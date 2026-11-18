@@ -310,6 +310,8 @@ class LiveFeed:
         # Later pipeline decisions name the same document or supplier as the call.
         self.job_targets = OrderedDict()
         self.client = None
+        self.websocket_announced = False
+        self.ping_interval = None
 
     def add(self, level, title, detail=None, *, call=None, label=None, target=None, text=None):
         with self.lock:
@@ -479,11 +481,21 @@ class LiveFeed:
             metadata.get("reason") or metadata.get("failure_reason") or metadata.get("category")
         )
         reason = _clip(str(reason), MESSAGE_LIMIT) if reason else None
-        if name == "transport.websocket_opened":
+        if name in ("transport.websocket_opened", "transport.websocket_response_completed"):
             interval = metadata.get("ping_interval_seconds")
+            if isinstance(interval, (int, float)):
+                self.ping_interval = interval
+            if name == "transport.websocket_opened" and metadata.get("bridged"):
+                # MAE opens one connection per call; announce once an answer arrived.
+                return
+            with self.lock:
+                if self.websocket_announced:
+                    return
+                self.websocket_announced = True
+            interval = self.ping_interval
             self.add(
                 "info",
-                "WebSocket-Verbindung zum Modell geöffnet",
+                "Modellaufrufe laufen über WebSocket",
                 f"Keepalive-Ping alle {interval:g} s"
                 if isinstance(interval, (int, float))
                 else "Mit Keepalive-Ping",
