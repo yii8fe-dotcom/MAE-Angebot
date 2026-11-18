@@ -195,6 +195,17 @@
 .setup-steps ol {
   padding-left: 20px;
 }
+.connection-measurements {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(5rem, 1fr);
+  gap: .35rem 1rem;
+  font-variant-numeric: tabular-nums;
+  font-size: .875rem;
+}
+.connection-measurements dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .setup-steps li {
   padding-left: 5px;
   margin: 10px 0;
