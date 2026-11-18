@@ -12,6 +12,7 @@ from .retrieval import (
     document_fragments,
     fingerprint,
     fragment_payload,
+    fragment_payloads,
     partition_text,
 )
 from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
@@ -55,7 +56,7 @@ class SourceBundle:
             "structure_uncertainty": self.uncertainty,
             "primary_fragment_ids": [f.id for f in self.primary],
             "context_fragment_ids": [f.id for f in self.context],
-            "source_fragments": [fragment_payload(f) for f in self.sources],
+            "source_fragments": fragment_payloads(self.sources),
         }
 
 
@@ -124,6 +125,7 @@ def decode_structure(response, model_ids):
 
 def structure_payload(document, units, *, neighbor_plans=None):
     aliases = {original: alias for alias, original in structure_id_map(units).items()}
+    present = {f.section_id for f in units.values()}
     return {
         "document_id": document.id,
         "document_name": document.name,
@@ -134,7 +136,8 @@ def structure_payload(document, units, *, neighbor_plans=None):
         ),
         "primary_ids": list(aliases.values()),
         "elements": [
-            {**fragment_payload(f), "id": aliases[identifier]} for identifier, f in units.items()
+            {**fragment_payload(f, present), "id": aliases[identifier]}
+            for identifier, f in units.items()
         ],
         "neighbor_plans": [
             {

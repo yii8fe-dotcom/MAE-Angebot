@@ -212,14 +212,53 @@ def model_source_fields(value):
     }
 
 
-def fragment_payload(fragment):
+def table_rows_for(blocks, present):
+    """Keep the table rows whose cells hold elements of this packet.
+
+    A Word table is one element without text whose blocks list every row and
+    cell; each cell's content is its own element with row/column metadata.
+    Sending all rows with every packet made large tables unsendable under the
+    packet cap. Rows of other packets are only counted, never shown as content.
+    """
+    result = []
+    for block in blocks:
+        rows = block.get("rows") if isinstance(block, dict) else None
+        if not isinstance(rows, list) or block.get("type") != "table":
+            result.append(block)
+            continue
+        kept = []
+        for row in rows:
+            cells = [
+                cell
+                for cell in row.get("cells", ())
+                if isinstance(cell, dict) and present.intersection(cell.get("element_ids", ()))
+            ]
+            if cells:
+                kept.append({**row, "cells": cells})
+        trimmed = {**block, "rows": kept}
+        if len(kept) < len(rows):
+            trimmed["rows_in_other_packets"] = len(rows) - len(kept)
+        result.append(trimmed)
+    return result
+
+
+def fragment_payload(fragment, present=None):
+    """`present`: section IDs sent in the same packet, to scope table rows."""
     data = model_source_fields(fragment.model_dump())
     provenance = data.get("provenance", {})
+    if present is not None and provenance.get("blocks"):
+        provenance["blocks"] = table_rows_for(provenance["blocks"], present)
     if provenance.get("kind") == "text":
         del provenance["kind"]
     if not provenance:
         data.pop("provenance", None)
     return data
+
+
+def fragment_payloads(fragments):
+    fragments = list(fragments)
+    present = {i for f in fragments if (i := getattr(f, "section_id", None))}
+    return [fragment_payload(f, present) for f in fragments]
 
 
 def rank_fragments(query: str, fragments: list[SourceFragment]) -> list[SourceFragment]:
