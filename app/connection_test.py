@@ -16,22 +16,9 @@ from . import diagnostics
 from .copilot_adapter import new_client, start_client, stop_client
 from .copilot_models import available_models, task_timeout, validate_options
 from .diagnostic_errors import safe_technical_identifier, technical_message
+from .model_transport import transport_report
 from .provider_probe import CLEANUP_SECONDS, STARTUP_SECONDS, _deadline
 from .structured_tasks import isolated_json_call, provider_failure_reason
-
-try:
-    from .model_transport import transport_report
-except ModuleNotFoundError as exc:
-    if exc.name != "app.model_transport":
-        raise
-
-    # P3 integration stub. Never silently substitute an automatic/HTTP client.
-    def new_client(*, transport):
-        raise TestIssue("transport_unavailable")
-
-    def transport_report(client):
-        return {}
-
 
 THRESHOLD = 40
 LABEL = {"http": "HTTP", "websocket": "WebSocket"}
@@ -246,6 +233,8 @@ def _report_label(value):
             "runtime_selected_http_without_endpoint_metadata",
             "websocket_failed",
             "env",
+            "system",
+            "bypass",
             "none",
             "unavailable",
             "unknown",
