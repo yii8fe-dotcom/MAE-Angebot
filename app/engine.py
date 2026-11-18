@@ -23,6 +23,7 @@ from .diagnostics import (
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
+from .processing_issues import completion_retry, open_issues
 from .prompt_registry import prompt_version
 from .prompts import validate_assessment
 from .scoring import propose_scores
@@ -436,16 +437,26 @@ class Engine:
                     project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]
                     project.run.mapping_output_tokens = mapping_budget["output_tokens"]
                 self.store.save(project)
-                if not await prepare_documents(project, client, self.store):
-                    return
-                if await run_evidence_pipeline(
-                    project, client, self.store
-                ) and await propose_scores(project, client, self.store):
-                    from .processing_issues import open_issues
 
-                    project.run.status = (
-                        "completed_with_warnings" if open_issues(project) else "completed"
+                async def process():
+                    finished = (
+                        await prepare_documents(project, client, self.store)
+                        and await run_evidence_pipeline(project, client, self.store)
+                        and await propose_scores(project, client, self.store)
                     )
+                    if project.run.pause_requested:
+                        raise PauseRequested()
+                    return finished
+
+                if not await process():
+                    return
+                remaining = open_issues(project)
+                if any(issue.retryable for issue in remaining):
+                    with completion_retry(remaining):
+                        if not await process():
+                            return
+                    remaining = open_issues(project)
+                project.run.status = "completed_with_warnings" if remaining else "completed"
                 return
             done = {(r.requirement_id, r.supplier_id) for r in project.results}
             for req_index, requirement in enumerate(project.requirements):

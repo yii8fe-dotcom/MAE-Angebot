@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .budgeting import BudgetExceededError
 from .document_structure import expand_context, source_units
 from .matrix_models import ScoreReview
-from .processing_issues import advisory_upgrade_ids, open_issues, resolve_issue
+from .processing_issues import note_issue, open_issues, resolve_issue
 from .prompt_registry import SCORE_INSTRUCTION
 from .response_validation import RequiredText
 from .retrieval import normalized
@@ -280,7 +280,7 @@ def _payload(project, criterion):
                 "supplier_id": issue.supplier_id,
                 "reason": issue.reason,
             }
-            for issue in open_issues(project)
+            for issue in open_issues(project, include_warnings=True)
             if issue.phase != "scoring"
             and (issue.phase != "criterion_evidence" or (batched and not relevant))
             and (
@@ -419,8 +419,7 @@ def _warn_missing_ten(scores):
 async def _propose_scores(project, client, store, runner) -> bool:
     """Run cached jobs only for active criteria with an explicit scoring rubric."""
     matrix = project.matrix
-    if matrix is None:
-        return True
+    project.analysis.review_required = []
     candidates = [c for c in matrix.criteria if c.active and c.rubric.strip()]
     if not candidates:
         return True
@@ -441,15 +440,19 @@ async def _propose_scores(project, client, store, runner) -> bool:
         except ValueError as error:
             failure = TaskValidationError(str(error))
             failure.recoverable_for_item = True
-            failure.response_failure_reason = "source_validation"
+            failure.response_failure_reason = "invalid_scoring_input"
             raise failure from error
         if not project.suppliers:
-            _review_required(
+            reason = "Es sind noch keine Lieferanten vorhanden."
+            note_issue(
                 project,
-                store,
-                criterion,
-                "Es sind noch keine Lieferanten vorhanden.",
+                "scoring",
+                "dependency:" + criterion.id,
+                blocked=True,
+                criterion_id=criterion.id,
+                reason=reason,
             )
+            _review_required(project, store, criterion, reason)
             return
         resolve_issue(project, "scoring", "dependency:" + criterion.id)
         model_payload, instruction = _scoring_input(payload, runner.budget)
@@ -492,14 +495,6 @@ async def _propose_scores(project, client, store, runner) -> bool:
         matrix.scores = list(known.values())
         current_scores = [score for score in matrix.scores if score.criterion_id == criterion.id]
         _warn_missing_ten(current_scores)
-        prefix = f"Kriterium {criterion.position} ({criterion.title}): Punkte konnten nicht automatisch ermittelt werden."
-        project.analysis.review_required = [
-            m for m in project.analysis.review_required if not m.startswith(prefix)
-        ]
-        if any(s.points is None for s in response.scores):
-            project.analysis.review_required.append(
-                prefix + " Für einzelne Lieferanten liegt kein lesbares Angebot vor."
-            )
         runner.save()
 
     valid = await runner.collect(
@@ -542,6 +537,7 @@ async def propose_scores(project, client, store) -> bool:
 
     matrix = project.matrix
     if matrix is None:
+        project.analysis.review_required = []
         return True
     if _pause(project, store):
         return False
@@ -549,13 +545,10 @@ async def propose_scores(project, client, store) -> bool:
     # Moving the existing best-ten rules into the instruction is an editorial change.
     keep_reviews = {c.id for c in criteria if c.rubric == BEST_TEN_SCORING_RUBRIC}
     changed = set(upgrade_default_rubrics(criteria)) | set(fill_missing_rubrics(criteria))
-    advisory_ids = advisory_upgrade_ids(project)
-    if changed or advisory_ids:
-        reason = "Standardregeln und Hinweise für die Punktevergabe aktualisiert"
+    if changed:
+        reason = "Standardregeln für die Punktevergabe aktualisiert"
         if hasattr(store, "archive"):
             store.archive(project, reason)
-        for identifier in advisory_ids:
-            project.analysis.processing_issues[identifier].status = "warning"
         matrix.criteria = criteria
         matrix.revision += 1
         matrix.history.append({"revision": matrix.revision, "reason": reason})
@@ -596,14 +589,20 @@ async def propose_scores(project, client, store) -> bool:
             inputs.append(
                 {k: v.model_dump() for k, v in project.analysis.criterion_evidence.items()}
             )
-        inputs.append([i.model_dump() for i in open_issues(project) if i.phase != "scoring"])
+        inputs.append(
+            [
+                i.model_dump()
+                for i in open_issues(project, include_warnings=True)
+                if i.phase != "scoring"
+            ]
+        )
         completed = await run_stage(
             project,
             runner,
             "scoring",
             inputs,
             lambda: _propose_scores(project, client, store, runner),
-            lambda: [s.model_dump() for s in matrix.scores],
+            lambda: [[s.model_dump() for s in matrix.scores], project.analysis.review_required],
         )
         if completed and project.analysis.scores_outdated:
             # The points now reflect the current notes and documents.

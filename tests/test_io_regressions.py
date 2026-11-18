@@ -19,7 +19,7 @@ from app.evidence_models import SourceCitation
 from app.extractor_adapter import canonical_sections
 from app.models import Project, Run
 from app.pdf_assets import asset_dir
-from app.preprocessing import VISION_WARNING, prepare_documents
+from app.preprocessing import prepare_documents
 from app.processing_issues import issue_key
 from app.retrieval import document_fragments, validate_citations
 from app.routes.projects import preserve_original
@@ -110,7 +110,7 @@ def test_unrenderable_page_is_an_open_point_not_a_failed_run(tmp_path, monkeypat
 # 7 — resume order and warnings
 
 
-def test_resumed_vision_page_keeps_document_order_and_warning_is_added_once(tmp_path, monkeypatch):
+def test_resumed_vision_page_keeps_document_order_without_generic_notice(tmp_path, monkeypatch):
     document = read_document(
         "Angebot.pdf", pdf_bytes(A4, A4, A4, A4), "offer", "copilot_vision", tmp_path
     )
@@ -127,7 +127,7 @@ def test_resumed_vision_page_keeps_document_order_and_warning_is_added_once(tmp_
         "p3",
         "p4",
     ]
-    assert document.read_complete and document.warnings.count(VISION_WARNING) == 1
+    assert document.read_complete and document.warnings == []
 
 
 # 2 — extractor results are not re-extracted on every start
@@ -167,7 +167,7 @@ def test_stored_extractor_result_with_review_page_is_reused_on_resume(
     assert len(calls) == 1 and document.sections[0].text == "Lauf 1"
     assert not document.read_complete
     assert len(document.warnings) == len(set(document.warnings)) == 3
-    assert [i.status for i in project.analysis.processing_issues.values()] == ["warning"]
+    assert not project.analysis.processing_issues
 
 
 def test_missing_extractor_pages_are_extracted_again_and_warnings_replaced(
@@ -274,7 +274,31 @@ def test_word_images_are_read_even_for_a_previously_shortened_name(tmp_path, mon
     project = project_with(document)
     asyncio.run(prepare_documents(project, object(), ProjectStore(tmp_path)))
     assert calls == [1] and document.images[0].status == "completed"
-    assert VISION_WARNING not in document.warnings
+    assert document.warnings == []
+
+
+def test_saved_vision_document_only_projects_page_and_import_notices():
+    from app.catalogue_comparison import offer_projection
+    from app.models import Document
+
+    warnings = ["Seite 2: Einheit in Zeile 3 unleserlich.", "Import mit Ersatzschrift."]
+    old_notice = (
+        "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei "
+        "qualifiziert; unsichere Angaben am Original prüfen."
+    )
+    document = Document.model_validate(
+        {
+            "id": "scan",
+            "name": "Scan.pdf",
+            "kind": "offer",
+            "size": 100,
+            "sha256": "test",
+            "reader": "copilot_vision",
+            "sections": [],
+            "warnings": [*warnings, old_notice],
+        }
+    )
+    assert document.warnings == offer_projection([document])[0]["import_warnings"] == warnings
 
 
 # 6 — Word content that was dropped or flattened

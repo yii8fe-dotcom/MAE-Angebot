@@ -128,13 +128,7 @@ def structure_payload(document, units, *, neighbor_plans=None):
             }
             for group in neighbor_plans or []
         ],
-        **(
-            {
-                "document_reading_warning": "Document capture is incomplete. Structure all available original elements and retain uncertainty about missing content."
-            }
-            if not document.read_complete
-            else {}
-        ),
+        **({"read_complete": False} if not document.read_complete else {}),
     }
 
 
@@ -451,7 +445,7 @@ def structure_identity(document, runner):
 
 async def structure_and_record(project, runner, document, phase="document_structuring"):
     from .evidence_pipeline import _record_coverage
-    from .processing_issues import note_issue, resolve_issue
+    from .processing_issues import note_issue, resolve_issue, retryable_failure
 
     runner.check_pause()
     project.analysis.coverage = {
@@ -459,25 +453,13 @@ async def structure_and_record(project, runner, document, phase="document_struct
         for k, v in project.analysis.coverage.items()
         if v.phase != "structure" or v.document_id != document.id
     }
-    warning_key = "reading:" + document.id
-    if not document.read_complete:
-        note_issue(
-            project,
-            phase,
-            warning_key,
-            warning=True,
-            document_id=document.id,
-            reason="Die Dokumenterfassung ist unvollständig; vorhandene Originalinhalte werden weiterverarbeitet.",
-        )
-    else:
-        resolve_issue(project, phase, warning_key)
     if not any(s.text.strip() for s in document.sections):
         project.analysis.document_plans.pop(document.id, None)
         note_issue(
             project,
             phase,
             document.id,
-            warning=True,
+            blocked=True,
             document_id=document.id,
             reason="Keine lesbaren Originalinhalte vorhanden; das Dokument bleibt zur Klärung offen.",
         )
@@ -514,7 +496,7 @@ async def structure_and_record(project, runner, document, phase="document_struct
             project,
             phase,
             rejected_key,
-            error=rejections[0][1],
+            error=next((e for _, e in rejections if retryable_failure(e)), rejections[0][1]),
             document_id=document.id,
             fragment_ids=[units[i].id for ids, _ in rejections for i in ids if i in units],
         )
@@ -526,9 +508,6 @@ async def structure_and_record(project, runner, document, phase="document_struct
             for identifier in group["primary_ids"]:
                 source_id = plan.model_id_maps.get(job_id, {}).get(identifier, identifier)
                 _record_coverage(project, runner.store, units[source_id], "structure", job_id)
-    for warning in plan.uncertainties:
-        if warning not in project.analysis.warnings:
-            project.analysis.warnings.append(warning)
     runner.save()
     return plan
 

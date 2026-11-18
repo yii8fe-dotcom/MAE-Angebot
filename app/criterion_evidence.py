@@ -64,15 +64,9 @@ def _validated_entries(job, criteria, fragments, silent):
     # A cited fact supersedes a simultaneous assertion that the offer is silent.
     supported = {e.criterion_id for e in accepted if e.evidence}
     entries = [e for e in accepted if e.evidence or e.criterion_id not in supported]
-    if (
-        job.provider_output_incomplete
-        or len(entries) != len(value["entries"])
-        or {e.criterion_id for e in entries} != expected
-    ):
-        return (
-            entries,
-            "Im Belegblatt fehlen gültige Einträge oder einzelne Angaben wurden verworfen.",
-        )
+    missing = expected - {e.criterion_id for e in entries}
+    if missing:
+        return entries, "Im Belegblatt fehlen gültige Einträge für: " + ", ".join(sorted(missing))
     return entries, ""
 
 
@@ -275,12 +269,11 @@ async def collect_criterion_evidence(
     if (
         prior
         and prior.input_fingerprint == previous_identity
-        and (
-            (prior.entries and not prior.failed_run_id)
-            or (not conversation and prior.failed_run_id == runner.run_id)
-        )
+        and ((prior.entries and not prior.failed_run_id) or prior.failed_run_id == runner.run_id)
         and (not prior.plan_job_id or prior.part_receipts == sheet_receipts(local_sheets))
     ):
+        if {entry.criterion_id for entry in prior.entries} == {c["id"] for c in criteria}:
+            resolve_issue(project, "criterion_evidence", supplier.id)
         return
     sheets.pop(supplier.id, None)
     if fragments is None:

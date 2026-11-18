@@ -2,6 +2,8 @@
 
 from collections import Counter
 
+from .processing_issues import open_issues
+
 
 def comparison_diagnostics(project):
     """No source text: raw prompts/responses belong to the explicit project JSON export."""
@@ -89,11 +91,17 @@ def comparison_progress(project):
     call_ids = {i for s in current for i in s.job_ids}
     calls = [j for j in tuple(analysis.jobs.values()) if j.id in call_ids]
     valid = {(r.supplier_id, r.requirement_id) for r in project.results}
+    issues = open_issues(project, "comparison")
     opened = {
-        (i.supplier_id, i.requirement_id)
-        for i in tuple(analysis.processing_issues.values())
-        if i.phase == "comparison" and i.status != "resolved" and i.supplier_id and i.requirement_id
+        (i.supplier_id, i.requirement_id) for i in issues if i.supplier_id and i.requirement_id
     }
+    opened.update(
+        (i.supplier_id, r.id)
+        for i in issues
+        if i.supplier_id and i.unit_key == "supplier:" + i.supplier_id
+        for r in project.requirements
+    )
+    opened -= valid
     processed = valid | opened
     packets = analysis.comparison_plan.packets if analysis.comparison_plan else []
     known_cache = [j for j in calls if j.cache_read_tokens is not None]

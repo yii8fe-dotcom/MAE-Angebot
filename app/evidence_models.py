@@ -370,6 +370,8 @@ class ProcessingIssue(StrictEvidenceModel):
     phase: str
     unit_key: str
     status: Literal["failed", "blocked", "warning", "resolved"] = "failed"
+    retryable: bool = False
+    input_fingerprint: str | None = None
     document_id: str | None = None
     requirement_id: str | None = None
     supplier_id: str | None = None

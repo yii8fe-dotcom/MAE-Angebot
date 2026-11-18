@@ -301,7 +301,8 @@ def test_four_invalid_criteria_do_not_cancel_fifth_and_resume_retries_only_faile
         project.run.model = "chosen-other-model"
         project.run.reasoning_effort = "high"
         project.matrix.criteria = [
-            project.matrix.criteria[0].model_copy(update={"id": f"c{i}"}) for i in range(5)
+            project.matrix.criteria[0].model_copy(update={"id": f"c{i}", "position": f"2.{i}"})
+            for i in range(5)
         ]
         calls = Counter()
         failing = True
@@ -325,6 +326,7 @@ def test_four_invalid_criteria_do_not_cancel_fifth_and_resume_retries_only_faile
         assert await propose_scores(project, model, store)
         assert calls == Counter({"c0": 2, "c1": 2, "c2": 2, "c3": 2, "c4": 1})
         assert len(open_issues(project)) == 4
+        assert len(project.analysis.review_required) == 4
         assert all(i.attempts == 2 for i in open_issues(project))
         assert [s.points for s in project.matrix.scores if s.criterion_id == "c4"] == [10, 7]
         assert all(s.points is None for s in project.matrix.scores if s.criterion_id != "c4")
@@ -339,6 +341,7 @@ def test_four_invalid_criteria_do_not_cancel_fifth_and_resume_retries_only_faile
         assert await propose_scores(project, model, store)
         assert calls == Counter({"c0": 3, "c1": 3, "c2": 3, "c3": 3, "c4": 1})
         assert not open_issues(project)
+        assert project.analysis.review_required == []
         assert project.analysis.stages["scoring"].status == "completed"
         assert all(s.points in {7, 10} for s in project.matrix.scores)
         assert await propose_scores(project, model, store)

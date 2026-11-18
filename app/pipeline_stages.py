@@ -37,17 +37,28 @@ async def run_stage(
         return True
     started = time.perf_counter()
     first_job = len(runner.used_jobs)
+    prior_issues = open_issues(project, name, include_warnings=True)
     project.analysis.stages[name] = StageRecord(fingerprint=identity, dependencies=dependencies)
     if not await operation():
         return False
     runner.assert_current()
+    # A complete traversal republishes outstanding failures. Replanning can remove
+    # a unit altogether, for example when a recovered page changes the source groups.
+    for old in prior_issues:
+        if (
+            project.analysis.processing_issues.get(old.id) is old
+            and old.id not in runner.deferred_issues
+        ):
+            old.status = "resolved"
     issues = [issue.id for issue in open_issues(project, name)]
     for dependency in dependencies:
         previous = project.analysis.stages.get(dependency)
         if previous and previous.status == "partial":
             issues.extend(previous.issue_ids)
     issues = sorted(
-        i for i in set(issues) if project.analysis.processing_issues[i].status != "resolved"
+        i
+        for i in set(issues)
+        if project.analysis.processing_issues[i].status in ("failed", "blocked")
     )
     source_role = {"reference_extraction": "reference", "offer_claim_extraction": "offer"}.get(name)
     if source_role:

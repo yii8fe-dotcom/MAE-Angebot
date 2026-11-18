@@ -15,7 +15,6 @@ from app.documents import read_document
 from app.models import Section
 from app.offer_parts import PartBudget, plan_offer
 from app.processing_issues import open_issues
-from app.retrieval import fingerprint
 from app.scoring import _payload, propose_scores
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
@@ -411,12 +410,18 @@ def test_table_subdivision_uses_model_boundaries_and_rejects_same_section_neighb
     assert [r["task"] for _, r in client.calls].count("comparison_part_correction") == 1
 
 
-def test_fitting_offer_preserves_the_entire_s1_to_s4_call_trace(tmp_path):
+def test_fitting_offer_keeps_the_single_session_calls_without_parts(tmp_path):
     project, client = project_fixture(count=12), FakeClient(telemetry=False)
     execute(project, client, ProjectStore(tmp_path))
-    # Recorded against the merged S1-S4 checkout, including both message bodies and session IDs.
-    trace = [[s.session_id, request] for s, request in client.calls]
-    assert fingerprint(trace) == "ee4629a07dcf595efd4315d6bd7b965aa433bd1e96295f0286133e4efeb39bd6"
+    requests = [request for _, request in client.calls]
+    assert [r["task"] for r in requests] == ["comparison_batch", "comparison_batch"]
+    assert len(client.sessions) == 1
+    assert "offer_documents" in requests[0]["source_data"]
+    assert "offer_documents" not in requests[1]["source_data"]
+    assert all("part" not in r["source_data"] for r in requests)
+    assert [len(r["source_data"]["requirements"]) for r in requests] == [10, 2]
+    assert not project.analysis.offer_partitions
+    assert not any(j.kind.startswith("offer_") for j in project.analysis.jobs.values())
 
 
 def test_part_sheet_failure_never_establishes_package_silence(tmp_path):

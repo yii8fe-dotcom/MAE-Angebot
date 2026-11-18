@@ -81,6 +81,15 @@ class Document(BaseModel):
     unprocessed_objects: list[dict] = Field(default_factory=list)
     structure_metadata: dict = Field(default_factory=dict)
 
+    @field_validator("warnings")
+    @classmethod
+    def discard_legacy_vision_notice(cls, warnings):
+        obsolete = (
+            "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei "
+            "qualifiziert; unsichere Angaben am Original prüfen."
+        )
+        return [w for w in warnings if w != obsolete]
+
 
 class Requirement(BaseModel):
     id: str
