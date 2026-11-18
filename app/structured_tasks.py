@@ -75,18 +75,23 @@ class TaskBudget:
     output_policy: str = OUTPUT_BUDGET_POLICY
     # Carries the live usage feedback of the run; never part of a signature or comparison.
     run: Run | None = field(default=None, compare=False, repr=False)
+    # The ~200 KB packet cap applies to tasks that split their sources into windows.
+    # Tasks that must see a whole catalogue or offer use the model's full input limit;
+    # their different input_tokens already distinguish their signatures.
+    packet_cap: bool = field(default=True, compare=False)
 
     def __post_init__(self):
-        object.__setattr__(
-            self, "input_tokens", capped_input_tokens(self.input_tokens, self.strategy)
-        )
+        if self.packet_cap:
+            object.__setattr__(
+                self, "input_tokens", capped_input_tokens(self.input_tokens, self.strategy)
+            )
 
     @property
     def settings(self):
         return {f.name: getattr(self, f.name) for f in fields(self) if f.compare}
 
     @classmethod
-    def from_run(cls, run, *, mapping=False):
+    def from_run(cls, run, *, mapping=False, full=False):
         names = (
             ("mapping_context_tokens", "mapping_input_tokens", "mapping_output_tokens")
             if mapping
@@ -95,15 +100,21 @@ class TaskBudget:
         values = [getattr(run, name, None) for name in names]
         if any(not isinstance(value, int) or value <= 0 for value in values):
             raise ValueError("Für die Analyse fehlen bestätigte positive Modell- und Jobbudgets.")
+        output_policy = (
+            PROVIDER_OUTPUT_POLICY
+            if run.requested_output_tokens is None
+            and (mapping or run.provider_output_tokens == values[2])
+            else OUTPUT_BUDGET_POLICY
+        )
+        if full and not mapping:
+            values[1] = full_input_tokens(run, values[1])
         return cls(
             *values,
             strategy=run.budget_strategy,
             reserve=run.context_reserve_tokens,
             run=run,
-            output_policy=PROVIDER_OUTPUT_POLICY
-            if run.requested_output_tokens is None
-            and (mapping or run.provider_output_tokens == values[2])
-            else OUTPUT_BUDGET_POLICY,
+            output_policy=output_policy,
+            packet_cap=not (full and not mapping),
         )
 
     def input_estimate(self, prompt):
@@ -612,12 +623,44 @@ async def isolated_json_call(
                     await asyncio.wait_for(session.disconnect(), 5)
 
 
+def full_input_tokens(run, job_input):
+    """The model's own input limit, as resolve_budgets computes it before the packet cap.
+
+    A job budget below the cap (an explicit request or a small model) stays as it is.
+    """
+    if job_input < capped_input_tokens(job_input + 1, run.budget_strategy):
+        return job_input
+    context = run.context_tokens
+    maximum = min(context - run.context_reserve_tokens - 1, run.provider_input_tokens or context)
+    if run.requested_input_tokens is not None:
+        maximum = min(maximum, run.requested_input_tokens)
+    return max(job_input, maximum)
+
+
+# Tasks that need the whole catalogue or the whole offer in one call or session.
+FULL_CONTEXT_KINDS = frozenset(
+    {
+        "requirement_deduplication",
+        "comparison_batch",
+        "comparison_batch_correction",
+        "criterion_evidence",
+        "criterion_part_evidence",
+        "comparison_part",
+        "comparison_part_correction",
+        "comparison_part_resolution",
+        "comparison_resolution",
+        "offer_part_plan",
+        "offer_element_subdivision",
+    }
+)
+
+
 class StructuredTaskRunner:
     def __init__(self, project, client, store, *, role="evaluation"):
         self.project, self.client, self.store = project, client, store
-        self.budget = TaskBudget.from_run(
-            project.run, mapping=role == "mapping" and bool(project.run.mapping_model)
-        )
+        mapping = role == "mapping" and bool(project.run.mapping_model)
+        self.budget = TaskBudget.from_run(project.run, mapping=mapping)
+        self.full_budget = TaskBudget.from_run(project.run, mapping=mapping, full=True)
         self.run_id = getattr(project.run, "id", None)
         self.project_revision = getattr(project, "revision", None)
         self.role = role
@@ -642,12 +685,15 @@ class StructuredTaskRunner:
         self._cooldown_until = 0.0
         self._rejected_answers = {}
 
+    def budget_for(self, kind):
+        return self.full_budget if kind in FULL_CONTEXT_KINDS else self.budget
+
     def signature(self, kind, instruction, response_model):
         return [
             TASK_VERSION,
             self.model,
             self.options,
-            self.budget.settings,
+            self.budget_for(kind).settings,
             SYSTEM_POLICY_VERSION,
             SYSTEM,
             prompt_version(kind),
@@ -898,16 +944,17 @@ class StructuredTaskRunner:
         split_incomplete=False,
         reuse_scope=None,
     ):
+        budget = self.budget_for(kind)
         # Serialize before yielding: the provider cannot mutate shared planning inputs.
         payload = json.loads(json.dumps(payload, ensure_ascii=False))
-        prompt = make_prompt(kind, instruction, payload, response_model, self.budget)
+        prompt = make_prompt(kind, instruction, payload, response_model, budget)
         key = job_key(
             kind,
             self.model,
             self.options,
             prompt,
-            self.budget.strategy,
-            self.budget.output_policy,
+            budget.strategy,
+            budget.output_policy,
             reuse_scope,
         )
         lock = self._job_locks.setdefault(key, asyncio.Lock())
@@ -990,7 +1037,7 @@ class StructuredTaskRunner:
                         instruction + VALIDATION_RETRY,
                         retry_payload,
                         response_model,
-                        self.budget,
+                        budget,
                     )
                 except BudgetExceededError as overflow:
                     overflow._response_job_id = parent.id
@@ -1011,7 +1058,7 @@ class StructuredTaskRunner:
                             instruction + VALIDATION_RETRY,
                             retry_payload,
                             response_model,
-                            self.budget,
+                            budget,
                         )
                     except BudgetExceededError as overflow:
                         overflow._response_job_id = parent.id
@@ -1024,8 +1071,8 @@ class StructuredTaskRunner:
                         self.model,
                         self.options,
                         retry_prompt,
-                        self.budget.strategy,
-                        self.budget.output_policy,
+                        budget.strategy,
+                        budget.output_policy,
                         reuse_scope,
                     )
                 )
@@ -1052,6 +1099,7 @@ class StructuredTaskRunner:
         split_incomplete=False,
     ):
         project = self.project
+        budget = self.budget_for(kind)
         self.assert_current()
         prompt_limits = json.loads(prompt)
         job_id = kind + ":" + identity
@@ -1121,14 +1169,14 @@ class StructuredTaskRunner:
             disposition="resumed" if prior else "new",
             prior_attempts=prior.attempts if prior else 0,
         )
-        estimate = self.budget.input_estimate(prompt)
+        estimate = budget.input_estimate(prompt)
         job = EvidenceJob(
             id=job_id,
             kind=kind,
-            output_budget_policy=self.budget.output_policy,
+            output_budget_policy=budget.output_policy,
             attempts=prior.attempts if prior else 0,
             fingerprint=identity,
-            effective_input_limit=self.budget.input_tokens,
+            effective_input_limit=budget.input_tokens,
             effective_output_limit=prompt_limits["max_output_tokens"],
             prompt=prompt,
             model=self.model or "",
@@ -1141,7 +1189,7 @@ class StructuredTaskRunner:
             output_schema_hash=fingerprint(prompt_schema(response_model)),
             source_fingerprint=fingerprint(payload),
             prompt_sha256=fingerprint([SYSTEM, prompt]),
-            budget_strategy=self.budget.strategy,
+            budget_strategy=budget.strategy,
             input_utf8_bytes=token_upper_bound(SYSTEM + prompt),
         )
         started = time.perf_counter()
@@ -1163,10 +1211,10 @@ class StructuredTaskRunner:
                     )
                     await self.wait_provider()
                     # A sibling call may have updated the run estimate while this job was queued.
-                    job.input_tokens_bound = self.budget.check_estimate(estimate)
+                    job.input_tokens_bound = budget.check_estimate(estimate)
                     if (
-                        job.input_tokens_bound + job.effective_output_limit + self.budget.reserve
-                        > self.budget.context_tokens
+                        job.input_tokens_bound + job.effective_output_limit + budget.reserve
+                        > budget.context_tokens
                     ):
                         raise BudgetExceededError(
                             "Das aktualisierte Eingabebudget lässt zu wenig Antwortkontext."
@@ -1177,8 +1225,8 @@ class StructuredTaskRunner:
                         "job.budgets",
                         effective_input_tokens=job.effective_input_limit,
                         effective_output_tokens=job.effective_output_limit,
-                        context_tokens=self.budget.context_tokens,
-                        context_reserve_tokens=self.budget.reserve,
+                        context_tokens=budget.context_tokens,
+                        context_reserve_tokens=budget.reserve,
                     )
                     try:
                         with (
@@ -1209,9 +1257,7 @@ class StructuredTaskRunner:
                                 prompt,
                                 prompt_schema(response_model),
                                 usage=usage,
-                                observe_input=lambda value: self.budget.observe_input(
-                                    estimate, value
-                                ),
+                                observe_input=lambda value: budget.observe_input(estimate, value),
                                 **self.options,
                             )
                         break
@@ -1269,7 +1315,7 @@ class StructuredTaskRunner:
             text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
             job = job.model_copy(
                 update={
-                    "output_tokens_bound": self.budget.count(text),
+                    "output_tokens_bound": budget.count(text),
                     "output_utf8_bytes": token_upper_bound(text),
                     "runtime_seconds": time.perf_counter() - started,
                     **usage,
@@ -1279,8 +1325,8 @@ class StructuredTaskRunner:
                 text,
                 tokens=job.effective_output_limit,
                 byte_limit=prompt_limits.get("max_output_utf8_bytes"),
-                policy=self.budget.output_policy,
-                strategy=self.budget.strategy,
+                policy=budget.output_policy,
+                strategy=budget.strategy,
                 observed=job.response_tokens,
                 incomplete=job.provider_output_incomplete,
             ):

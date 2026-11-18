@@ -24,7 +24,7 @@ from app.processing_issues import open_issues
 from app.prompt_registry import SYSTEM
 from app.scoring import propose_scores
 from app.store import ProjectStore
-from app.structured_tasks import StructuredTaskRunner, TaskBudget, make_prompt
+from app.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner, TaskBudget, make_prompt
 from app.vision_reader import WordImageReading, validate_word_reading, validated_visual
 
 
@@ -164,7 +164,7 @@ def test_mapping_packets_cover_every_candidate_with_a_separate_model(tmp_path):
     assert sorted(sent, key=lambda c: c["id"]) == sorted(criteria, key=lambda c: c["id"])
 
 
-def test_400kb_offer_reaches_parts_evidence_and_scoring_with_complete_originals(tmp_path):
+def test_400kb_offer_is_compared_whole_in_one_session_while_structuring_stays_capped(tmp_path):
     project = project_with_criteria()
     document = project.documents[1]
     document.sections = [
@@ -212,18 +212,26 @@ def test_400kb_offer_reaches_parts_evidence_and_scoring_with_complete_originals(
     assert not open_issues(project)
     jobs = list(project.analysis.jobs.values())
     counts = Counter(j.kind for j in jobs)
-    assert counts["document_structuring"] == 3 and counts["document_structure_boundary"] == 2
-    assert counts["offer_part_plan"] == counts["comparison_part_resolution"] == 1
-    assert counts["comparison_part"] == counts["criterion_part_evidence"] == 3
+    # v0.1.10: the whole offer goes into one comparison session: no offer parts and
+    # hence no structuring of the offer for a partition.
+    assert not counts["offer_part_plan"] and not counts["comparison_part"]
+    assert counts["comparison_batch"] and counts["criterion_evidence"]
     assert counts["criterion_scoring"] and project.matrix.scores
-    assert all(0 < j.input_utf8_bytes <= MAX_CALL_INPUT_BYTES for j in jobs)
+    assert all(
+        0 < j.input_utf8_bytes <= MAX_CALL_INPUT_BYTES
+        for j in jobs
+        if j.kind not in FULL_CONTEXT_KINDS
+    )
+    assert any(
+        j.kind == "comparison_batch" and j.input_utf8_bytes > MAX_CALL_INPUT_BYTES for j in jobs
+    )
     sections = [s for session in client.sessions for d in session.documents for s in d["sections"]]
     assert len(sections) == len(document.sections)
     assert {s["id"]: s["text"] for s in sections} == {s.id: s.text for s in document.sections}
-    assert len(project.results[0].evidence) == 3
+    assert project.results[0].evidence
 
 
-def test_full_history_rotates_at_byte_cap_and_is_measured_without_double_escaping(tmp_path):
+def test_full_history_is_measured_without_double_escaping_and_not_packet_capped(tmp_path):
     project, client = project_fixture(30), FakeClient(telemetry=False)
     project.documents[1].sections[0].text += "ß" * 66_000
     for requirement in project.requirements:
@@ -231,18 +239,18 @@ def test_full_history_rotates_at_byte_cap_and_is_measured_without_double_escapin
     assert execute(project, client, ProjectStore(tmp_path))
     assert not open_issues(project) and len(project.results) == 30
     sessions = project.analysis.comparison_sessions.values()
-    assert len(sessions) > 1 and any(s.close_reason == "context_budget" for s in sessions)
+    # Comparison sessions use the model's full input limit, so no rotation at 200 KB.
+    assert len(sessions) == 1
+    largest = 0
     for session in sessions:
         history = []
         for job_id in session.job_ids:
             job = project.analysis.jobs[job_id]
             history.append("user:\n" + job.prompt)
-            assert (
-                job.input_utf8_bytes
-                == len((SYSTEM + "\n".join(history)).encode())
-                <= MAX_CALL_INPUT_BYTES
-            )
+            assert job.input_utf8_bytes == len((SYSTEM + "\n".join(history)).encode())
+            largest = max(largest, job.input_utf8_bytes)
             history.append("assistant:\n" + job.response_text)
+    assert largest > MAX_CALL_INPUT_BYTES
 
 
 def test_vision_correction_uses_the_original_image_after_an_oversized_rejected_answer(monkeypatch):

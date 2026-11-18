@@ -72,7 +72,7 @@ class SupplierConversation:
         return kind + "_correction" if correction else kind
 
     def _prompt(self, requirements, correction, errors, first):
-        budget = self.runner.budget
+        budget = self.runner.full_budget
         task = self._comparison_kind(correction)
         body = {
             "task": task,
@@ -139,7 +139,7 @@ class SupplierConversation:
             ) from error
 
     def _measure(self, body, first, demand):
-        budget = self.runner.budget
+        budget = self.runner.full_budget
         body["max_output_tokens"] = budget.output_tokens
         history = [] if first else self.history
         while True:
@@ -305,7 +305,7 @@ class SupplierConversation:
                 "source_data": source_data,
             },
             first,
-            self.runner.budget.count(encoded(minimum_response)),
+            self.runner.full_budget.count(encoded(minimum_response)),
         )
 
     async def _request(self, kind, response_model, requirements, build_prompt, on_response):
@@ -407,10 +407,10 @@ class SupplierConversation:
             is_correction=kind.endswith("_correction"),
             input_tokens_bound=tokens,
             input_utf8_bytes=input_bytes,
-            effective_input_limit=self.runner.budget.input_tokens,
+            effective_input_limit=self.runner.full_budget.input_tokens,
             effective_output_limit=available,
-            budget_strategy=self.runner.budget.strategy,
-            output_budget_policy=self.runner.budget.output_policy,
+            budget_strategy=self.runner.full_budget.strategy,
+            output_budget_policy=self.runner.full_budget.output_policy,
             attempts=1,
         )
         self.receipt.requirement_ids = list(
@@ -467,7 +467,7 @@ class SupplierConversation:
                         setattr(job, key, (getattr(job, key) or 0) + int(value))
                         if key == "input_tokens":
                             last_input = int(value)
-                            self.runner.budget.observe_input(estimate, last_input)
+                            self.runner.full_budget.observe_input(estimate, last_input)
                 job.reported_model = getattr(data, "model", None) or job.reported_model
                 job.reported_reasoning_effort = (
                     getattr(data, "reasoning_effort", None) or job.reported_reasoning_effort
@@ -509,8 +509,8 @@ class SupplierConversation:
                     "job.budgets",
                     effective_input_tokens=job.effective_input_limit,
                     effective_output_tokens=available,
-                    context_tokens=self.runner.budget.context_tokens,
-                    context_reserve_tokens=self.runner.budget.reserve,
+                    context_tokens=self.runner.full_budget.context_tokens,
+                    context_reserve_tokens=self.runner.full_budget.reserve,
                 )
                 try:
                     with operation("send_and_wait", timeout_seconds=600):
@@ -525,7 +525,7 @@ class SupplierConversation:
                 job.response_text = content if isinstance(content, str) else ""
                 live.answer(job.response_text)
                 job.output_utf8_bytes = token_upper_bound(job.response_text)
-                job.output_tokens_bound = self.runner.budget.count(job.response_text)
+                job.output_tokens_bound = self.runner.full_budget.count(job.response_text)
                 job.runtime_seconds = time.perf_counter() - started
                 self.history.extend(
                     [
