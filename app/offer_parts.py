@@ -11,6 +11,14 @@ from .evidence_models import OfferPartPlan, OfferSubdivision
 from .prompt_registry import PLAN_OFFER, SUBDIVIDE_OFFER, prompt_version
 from .retrieval import assert_complete_coverage, fingerprint
 from .validation_feedback import invalid_field
+from .word_reader import format_fields, word_blocks, word_blocks_for_span
+
+
+def offer_sections(document, sections):
+    result = {**document, "sections": sections}
+    catalogs = result.pop("format_definitions", {})
+    result.update(format_fields(catalogs, (b for s in sections for b in s.get("blocks", ()))))
+    return result
 
 
 @dataclass
@@ -74,6 +82,7 @@ class OfferBlocks:
     def __init__(self, documents, projection, plans):
         self.documents = documents
         self.projection = projection
+        self.formats = {d["document_id"]: d.get("format_definitions", {}) for d in projection}
         self.uncertainties = {p.document_id: p.uncertainties for p in plans if p.uncertainties}
         self.sections = {(d["document_id"], s["id"]): s for d in projection for s in d["sections"]}
         self.blocks = {}
@@ -103,8 +112,15 @@ class OfferBlocks:
             return f
         return f.model_copy(update={"provenance": {**f.provenance, "table_context": kept}})
 
-    def section(self, f):
+    def section(self, f, *, include_formats=False):
         data = self.sections[f.document_id, f.section_id]
+        if (f.start or f.end != len(data["text"])) and word_blocks(f):
+            data = {
+                **data,
+                "blocks": word_blocks_for_span(
+                    data["blocks"], f.start, f.end, last=f.end == len(data["text"])
+                ),
+            }
         headers = f.provenance.get("table_context", [])
         return {
             **data,
@@ -112,10 +128,18 @@ class OfferBlocks:
             "start": f.start,
             "end": f.end,
             **({"table_context": headers} if headers else {}),
+            **(
+                format_fields(self.formats[f.document_id], data.get("blocks", ()))
+                if include_formats
+                else {}
+            ),
         }
 
     def descriptions(self, budget):
-        sizes = {f.id: budget.count(encoded(self.section(f))) for _, f in self.elements.values()}
+        sizes = {
+            f.id: budget.count(encoded(self.section(f, include_formats=True)))
+            for _, f in self.elements.values()
+        }
         names = {d.id: d.name for d in self.documents}
         return [
             {
@@ -191,7 +215,7 @@ class OfferBlocks:
                     section["scope"] = "Applies to the entire offer package."
                 by_doc.setdefault(f.document_id, []).append(section)
             docs = [
-                {**d, "sections": by_doc.get(d["document_id"], [])}
+                offer_sections(d, by_doc.get(d["document_id"], []))
                 for d in self.projection
                 if d["document_id"] in by_doc or not d["sections"]
             ]
@@ -240,7 +264,7 @@ async def describe_subdivisions(runner, blocks, descriptions, limit):
                 {
                     "topic": block["topic"],
                     "source_token_budget": available,
-                    "source": blocks.section(fragment),
+                    "source": blocks.section(fragment, include_formats=True),
                 },
                 OfferSubdivision,
                 locate,

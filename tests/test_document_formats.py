@@ -64,7 +64,7 @@ def test_word_paragraphs_and_table_cells_keep_source_order(namespace):
     assert doc.sections[1].blocks[0]["rows"][0]["cells"][1]["column"] == 1
     assert doc.sections[1].kind == "table"
     assert not doc.warnings
-    assert doc.importer_version == "word-ooxml-v3"
+    assert doc.importer_version == "word-ooxml-v4"
 
 
 @pytest.mark.parametrize("extension", ["md", "txt", "docx"])
