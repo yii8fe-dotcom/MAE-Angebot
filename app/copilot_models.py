@@ -2,6 +2,8 @@
 
 import os
 
+from .budgeting import DEFAULT_BUDGET_STRATEGY, capped_input_tokens
+
 
 def positive(value):
     return value if type(value) is int and value > 0 else None
@@ -107,7 +109,14 @@ def output_budget(limits, requested=None):
     return maximum if requested is None else requested
 
 
-def resolve_budgets(limits, requested_input=None, requested_output=None, reserve=8192):
+def resolve_budgets(
+    limits,
+    requested_input=None,
+    requested_output=None,
+    reserve=8192,
+    *,
+    strategy=DEFAULT_BUDGET_STRATEGY,
+):
     """Resolve requested ceilings without changing the chosen model/effort/tier."""
     output = output_budget(limits, requested_output)
     context = positive(limits.get("context_tokens"))
@@ -126,7 +135,7 @@ def resolve_budgets(limits, requested_input=None, requested_output=None, reserve
         raise ValueError("Die Modellgrenzen bieten nicht genügend Platz für Ausgabe und Reserve.")
     return {
         "context_tokens": context,
-        "job_input_tokens": maximum,
+        "job_input_tokens": capped_input_tokens(maximum, strategy),
         "output_tokens": output,
         "context_reserve_tokens": reserve,
         "provider_input_tokens": limits.get("max_prompt_tokens"),

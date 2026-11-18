@@ -19,7 +19,9 @@ from .budgeting import (
     PROVIDER_OUTPUT_POLICY,
     BudgetExceededError,
     BudgetStrategy,
+    capped_input_tokens,
     estimate_tokens,
+    estimate_tokens_for_bytes,
     output_exceeds_budget,
 )
 from .copilot_models import session_options, task_timeout
@@ -73,6 +75,11 @@ class TaskBudget:
     # Carries the live usage feedback of the run; never part of a signature or comparison.
     run: Run | None = field(default=None, compare=False, repr=False)
 
+    def __post_init__(self):
+        object.__setattr__(
+            self, "input_tokens", capped_input_tokens(self.input_tokens, self.strategy)
+        )
+
     @property
     def settings(self):
         return {f.name: getattr(self, f.name) for f in fields(self) if f.compare}
@@ -99,7 +106,10 @@ class TaskBudget:
         )
 
     def input_estimate(self, prompt):
-        return self.count(SYSTEM + prompt) + self.overhead
+        return self.input_estimate_for_bytes(token_upper_bound(SYSTEM + prompt))
+
+    def input_estimate_for_bytes(self, size):
+        return estimate_tokens_for_bytes(size, self.strategy) + self.overhead
 
     def observe_input(self, estimate, reported):
         if self.run is not None and reported > estimate:
@@ -477,6 +487,9 @@ async def isolated_json_call(
     usage=None,
     observe_input=None,
 ):
+    # The packet cap is enforced by TaskBudget before a job is sent. Diagnostic
+    # replays and connection probes may deliberately send other sizes.
+    input_bytes = token_upper_bound(SYSTEM + prompt)
     if callable(getattr(client, "run_structured_task", None)):
         return await client.run_structured_task(task, payload, schema, model)
     from copilot.generated.rpc import PermissionDecisionReject
@@ -525,7 +538,6 @@ async def isolated_json_call(
             else None
         )
 
-    input_bytes = len((SYSTEM + prompt).encode("utf-8"))
     with (
         operation(
             "structured.call",
@@ -881,6 +893,7 @@ class StructuredTaskRunner:
         validator=None,
         *,
         correct=True,
+        split_incomplete=False,
         reuse_scope=None,
     ):
         # Serialize before yielding: the provider cannot mutate shared planning inputs.
@@ -922,7 +935,13 @@ class StructuredTaskRunner:
                 ):
                     try:
                         return await self._run_locked(
-                            kind, prompt, key, payload, response_model, validator
+                            kind,
+                            prompt,
+                            key,
+                            payload,
+                            response_model,
+                            validator,
+                            split_incomplete=split_incomplete,
                         )
                     except TaskValidationError as error:
                         if correction or not error.recoverable_for_item:
@@ -1015,10 +1034,21 @@ class StructuredTaskRunner:
                     retry_payload,
                     response_model,
                     validator,
+                    split_incomplete=split_incomplete,
                     reuse_scope=reuse_scope,
                 )
 
-    async def _run_locked(self, kind, prompt, identity, payload, response_model, validator=None):
+    async def _run_locked(
+        self,
+        kind,
+        prompt,
+        identity,
+        payload,
+        response_model,
+        validator=None,
+        *,
+        split_incomplete=False,
+    ):
         project = self.project
         self.assert_current()
         prompt_limits = json.loads(prompt)
@@ -1291,8 +1321,9 @@ class StructuredTaskRunner:
                         "reason": "Das gesamte übergebene Arbeitspaket muss vollständig geprüft werden.",
                     }
                 ]
+                failure = IncompleteTaskError if split_incomplete else TaskValidationError
                 raise _response_failure(
-                    TaskValidationError("Das Modell meldet ein unvollständiges Arbeitspaket."),
+                    failure("Das Modell meldet ein unvollständiges Arbeitspaket."),
                     "model_incomplete",
                 )
             if validator:
