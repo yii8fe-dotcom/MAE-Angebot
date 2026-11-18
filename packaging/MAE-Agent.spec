@@ -34,6 +34,9 @@ except (OSError, ValueError, KeyError, zipfile.BadZipFile):
     pass
 binaries = []
 hidden = collect_submodules("uvicorn")
+# Written by scripts/build_windows.py from the release tag; imported lazily.
+if (root / "app" / "_release.py").is_file():
+    hidden.append("app._release")
 for package in ("copilot", "pypdfium2", "pypdfium2_raw"):
     package_data, package_binaries, package_hidden = collect_all(package)
     data += package_data

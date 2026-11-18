@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -145,6 +146,39 @@ def uninstall_manifest(package: Path, destination: Path):
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+RELEASE_FILE = ROOT / "app/_release.py"
+
+
+def release_version():
+    """The release tag the package is built from, shown in the app and diagnostics."""
+    explicit = os.environ.get("MAE_RELEASE_VERSION", "").strip()
+    if explicit:
+        version = explicit
+    elif os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ.get("GITHUB_REF_NAME"):
+        version = os.environ["GITHUB_REF_NAME"].strip()
+    else:
+        try:
+            described = subprocess.run(
+                ["git", "describe", "--tags", "--always", "--dirty"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            described = ""
+        version = f"{described} lokal" if described else "lokaler Build"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+ -]{0,63}", version):
+        raise ValueError(f"Unusable release version: {version!r}")
+    return version
+
+
+def installer_version(release, fallback):
+    """Windows shows this under installed apps; only plain x.y.z versions qualify."""
+    match = re.fullmatch(r"v?(\d+\.\d+\.\d+)", release)
+    return match.group(1) if match else fallback
+
+
 def build(output: Path, *, skip_frontend=False):
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Build this Windows x64 package on Windows x64.")
@@ -164,6 +198,19 @@ def build(output: Path, *, skip_frontend=False):
             [sys.executable, str(ROOT / "scripts/build_frontend.py")], cwd=ROOT, check=True
         )
     verify_bundle(ROOT)
+    release = release_version()
+    print(f"Release version {release}", flush=True)
+    RELEASE_FILE.write_text(
+        f'"""Written by scripts/build_windows.py; not versioned."""\n\nVERSION = {release!r}\n',
+        encoding="utf-8",
+    )
+    try:
+        _build_package(output, work, inputs, inventory, release)
+    finally:
+        RELEASE_FILE.unlink(missing_ok=True)
+
+
+def _build_package(output, work, inputs, inventory, release):
     env = os.environ.copy()
     env["MAE_PACKAGE_INPUT"] = str(inputs)
     command = [
@@ -230,7 +277,7 @@ def build(output: Path, *, skip_frontend=False):
             "/V2",
             f"/DPACKAGE_DIR={package}",
             f"/DOUTPUT_FILE={installer}",
-            f"/DAPP_VERSION={version}",
+            f"/DAPP_VERSION={installer_version(release, version)}",
             f"/DAPP_ICON={ROOT / 'public/mae-agent.ico'}",
             f"/DUNINSTALL_FILES={uninstall}",
             str(ROOT / "packaging/installer.nsi"),
@@ -257,6 +304,7 @@ def build(output: Path, *, skip_frontend=False):
 
     receipt = {
         "version": version,
+        "release": release,
         "platform": "win32-x64",
         "application_source": application_build_identity(),
         "executable_sha256": hashlib.sha256((package / "MAE-Agent.exe").read_bytes()).hexdigest(),

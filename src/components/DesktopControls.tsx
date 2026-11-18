@@ -14,6 +14,20 @@ export function useDesktop() {
   return desktop;
 }
 
+/** The release this program was built from, e.g. "v0.1.9"; null in a source checkout. */
+export function AppVersion() {
+  const [release, setRelease] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void api<{ release?: string | null }>("/api/desktop/status")
+      .then(value => { if (active) setRelease(value.release ?? null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+  if (release === undefined) return null;
+  return <p className="app-version">{release ? `MAE ${release}` : "MAE · Entwicklungsstand"}</p>;
+}
+
 export function DesktopControls({ setupOnly = false }: { setupOnly?: boolean }) {
   const desktop = useDesktop();
   const [notice, setNotice] = useState("");
