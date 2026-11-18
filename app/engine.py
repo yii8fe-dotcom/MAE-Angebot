@@ -21,6 +21,7 @@ from .diagnostics import (
     record,
 )
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
+from .live_activity import attach_client, live_run
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .processing_issues import completion_retry, open_issues
@@ -338,14 +339,17 @@ class Engine:
     async def _run(self, project):
         if project.run.mode != "copilot":
             return await self._run_impl(project)
-        with diagnostic_run(
-            self.store.directory,
-            project.id,
-            project.run.id,
-            model=project.run.model,
-            reasoning_effort=project.run.reasoning_effort,
-            context_tier=project.run.context_tier,
-            text_concurrency=project.run.text_concurrency,
+        with (
+            live_run(project),
+            diagnostic_run(
+                self.store.directory,
+                project.id,
+                project.run.id,
+                model=project.run.model,
+                reasoning_effort=project.run.reasoning_effort,
+                context_tier=project.run.context_tier,
+                text_concurrency=project.run.text_concurrency,
+            ),
         ):
             try:
                 await self._run_impl(project)
@@ -359,6 +363,7 @@ class Engine:
             if project.run.mode == "copilot":
                 with operation("client.initialize"):
                     client = new_client()
+                attach_client(client)
                 try:
                     with operation("client.start", timeout_seconds=45):
                         await asyncio.wait_for(start_client(client), 45)
@@ -397,7 +402,10 @@ class Engine:
                     )
                 limits = model_limits(allowed[project.run.model], project.run.context_tier)
                 for key, value in resolve_budgets(
-                    limits, project.run.requested_input_tokens, project.run.requested_output_tokens
+                    limits,
+                    project.run.requested_input_tokens,
+                    project.run.requested_output_tokens,
+                    strategy=project.run.budget_strategy,
                 ).items():
                     setattr(project.run, key, value)
                 record(
@@ -432,6 +440,7 @@ class Engine:
                         mapping_limits,
                         project.run.requested_input_tokens,
                         project.run.requested_output_tokens,
+                        strategy=project.run.budget_strategy,
                     )
                     project.run.mapping_context_tokens = mapping_budget["context_tokens"]
                     project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import suppress
 from html import escape
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -116,7 +117,10 @@ def run_browser_page(browser, target, work, environment, flags, expected_count):
         def do_GET(self):
             name = {"/": "index.html", "/tests.js": "tests.js"}.get(self.path)
             if name is None:
-                self.send_error(404)
+                # Components may poll local APIs that the harness does not serve;
+                # the page can already be gone when the 404 is written.
+                with suppress(ConnectionError):
+                    self.send_error(404)
                 return
             data = (target / name).read_bytes()
             self.send_response(200)

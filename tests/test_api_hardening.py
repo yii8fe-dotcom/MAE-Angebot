@@ -85,7 +85,7 @@ def closing_copilot_run(monkeypatch, stop_seconds):
         "available_models": models,
         "validate_options": lambda *_args: None,
         "model_limits": lambda *_args: {},
-        "resolve_budgets": lambda *_args: {},
+        "resolve_budgets": lambda *_args, **_kwargs: {},
         "prepare_documents": prepare,
     }.items():
         monkeypatch.setattr(engine_module, name, value)

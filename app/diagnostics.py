@@ -20,15 +20,17 @@ import threading
 import time
 import weakref
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from . import diagnostic_storage as storage
+from . import live_activity
 from .diagnostic_runtime import application_build_identity
 from .diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
+from .diagnostic_transport import empty_transport, summarize_transports
 
 SCHEMA_VERSION = 3
 MAX_RUNS = 20
@@ -532,6 +534,7 @@ class RunDiagnostics:
         from .diagnostic_transport import SDKTrace
 
         self.summary_counters = SummaryAccumulator()
+        self.transport_reports = {}
         self._sdk_trace = SDKTrace(started=self.started)
         self.buffer = storage.EventBuffer(self._persist_batch, self._buffer_issue)
         self.categories = Counter()
@@ -607,9 +610,13 @@ class RunDiagnostics:
             with self.state_lock:
                 item = self._item(event, metadata)
                 self.summary_counters.observe(item)
+                if "transport_report" in item:
+                    self.transport_reports[item["transport_client_id"]] = item["transport_report"]
                 for category in item.get("error", {}).get("categories", []):
                     storage._count(self.categories, category)
                 if final:
+                    if self.transport_reports:
+                        item["transport"] = summarize_transports(self.transport_reports.values())
                     item["summary_counters"] = self.summary_counters.snapshot()
                     item["sdk_trace"] = self._sdk_trace.snapshot()
                 accepted = self.buffer.append(item, _event_priority(item, terminal))
@@ -1164,7 +1171,10 @@ def record_failure(error, **metadata):
 
 
 def runtime_event(name, payload):
-    """Internal boundary: only diagnostic_runtime's sanitized structured payloads."""
+    """Internal boundary for sanitized runtime and model-transport payloads."""
+    if name.startswith("transport.") and live_activity.active():
+        with suppress(Exception):
+            live_activity.observe(name, payload)
     run = _current_run.get()
     if run is not None:
         try:
@@ -1578,7 +1588,14 @@ def operation(name, **metadata):
         _current_operation.reset(token)
 
 
+def context_metadata():
+    """The current job/stage context, e.g. for the live view."""
+    return dict(_current_metadata.get() or {})
+
+
 def record(event, **metadata):
+    if live_activity.active():
+        live_activity.observe(event, {**(_current_metadata.get() or {}), **metadata})
     run = _current_run.get()
     if run is not None:
         try:
@@ -1604,6 +1621,7 @@ def export_diagnostics(directory, project_id):
             "lifetime_job_attempt_is_not_sdk_or_network_retry": True,
             "compare_job_populations_before_interpreting_failure_rates": True,
         },
+        "transport": {**empty_transport(), "execution_id": None, "scope": "latest_execution"},
         "retention": {
             "max_detail_runs": MAX_RUNS,
             "max_run_bytes": MAX_RUN_BYTES,
@@ -1640,6 +1658,11 @@ def export_diagnostics(directory, project_id):
             ]
             result["history"].append(compact_summary(summary))
         result["history"].sort(key=lambda r: r.get("started_at") or "")
+        if result["history"]:
+            latest = result["history"][-1]
+            result["transport"].update(
+                latest.get("transport", {}), execution_id=latest["execution_id"]
+            )
         result["summary"] = {
             "retained_executions": len(result["history"]),
             "retained_detailed_executions": len(result["runs"]),

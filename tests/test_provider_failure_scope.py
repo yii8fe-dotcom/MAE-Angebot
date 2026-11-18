@@ -6,6 +6,7 @@ import json
 import pytest
 from test_evidence_pipeline import fixture_project
 
+from app.budgeting import BudgetExceededError
 from app.evidence_models import CriteriaMappingResponse
 from app.store import ProjectStore
 from app.structured_tasks import (
@@ -190,6 +191,75 @@ def test_provider_boundary_limits_retry_and_declares_item_scope(
         assert PRIVATE not in json.dumps(scopes)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "message,calls,exhaustion",
+    [
+        (
+            SDK_EXHAUSTED + "peer closed connection without sending TLS close_notify",
+            1,
+            "sdk_reported_exhausted",
+        ),
+        ("peer closed connection without sending TLS close_notify", 3, "application_attempt_limit"),
+    ],
+)
+def test_split_inside_budget_handler_keeps_transport_failure_recoverable(
+    tmp_path, monkeypatch, message, calls, exhaustion
+):
+    # Diagnose 2026-11-18: a document window was split inside `except
+    # BudgetExceededError`; Python linked that handled overflow as __context__ of
+    # the later TLS drop, which was then misread as an unknown fatal cause.
+    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+
+    class SdkError(Exception):
+        pass
+
+    class Model:
+        calls = 0
+
+        async def run_structured_task(self, *_):
+            self.calls += 1
+            raise SdkError(message)
+
+    async def scenario():
+        project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
+        try:
+            raise BudgetExceededError("Das Arbeitspaket überschreitet das Eingabebudget.")
+        except BudgetExceededError:
+            with pytest.raises(ProviderTaskError) as captured:
+                await StructuredTaskRunner(project, model, store).run(
+                    "test", "Test", {}, CriteriaMappingResponse
+                )
+        failure = captured.value
+        assert model.calls == calls
+        assert failure.provider_failure_reason == "transport_interrupted"
+        assert failure.retry_exhaustion == exhaustion
+        assert failure.recoverable_for_item
+
+    asyncio.run(scenario())
+
+
+def test_only_the_callers_handled_exception_is_ignored_as_context():
+    ambient = BudgetExceededError("overflow")
+    error = Exception(SDK_EXHAUSTED + "peer closed connection")
+    error.__context__ = ambient
+    assert provider_failure_reason(error) == "unknown_provider_failure"
+    assert provider_failure_reason(error, ambient=ambient) == "transport_interrupted"
+    # A timeout raised from cancellation while the caller handled an overflow.
+    cancellation = asyncio.CancelledError()
+    cancellation.__context__ = ambient
+    timeout = TimeoutError("request timed out")
+    timeout.__cause__ = timeout.__context__ = cancellation
+    assert provider_failure_reason(timeout, ambient=ambient) == "request_timeout"
+    # A different unclassified cause still fails closed, even when it wraps the ambient.
+    hidden = Exception("HTTP 401 unauthorized")
+    hidden.__context__ = ambient
+    error.__context__ = hidden
+    assert provider_failure_reason(error, ambient=ambient) == "unknown_provider_failure"
+    # An explicit cause is never excused.
+    error.__context__, error.__cause__ = None, ambient
+    assert provider_failure_reason(error, ambient=ambient) == "unknown_provider_failure"
 
 
 def test_default_and_untrusted_disposition_tags_fail_closed():

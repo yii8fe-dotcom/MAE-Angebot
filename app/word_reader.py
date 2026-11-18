@@ -13,8 +13,8 @@ from xml.etree import ElementTree as ET
 
 from .models import DocumentImage, Section
 
-# v3: legacy form-field values, symbol-font characters and linear OMML formulas.
-WORD_IMPORT_VERSION = "word-ooxml-v3"
+# v4 binds run formatting to exact source spans and retains referenced list/style dependencies.
+WORD_IMPORT_VERSION = "word-ooxml-v4"
 WORD_NAMESPACES = {
     "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "http://purl.oclc.org/ooxml/wordprocessingml/main",
@@ -31,11 +31,94 @@ def attrs(node):
 
 def properties(node):
     """Retain formatting data, without interpreting it as a semantic assertion."""
+    result = {"tag": local(node.tag)}
+    if node.attrib:
+        result["attributes"] = attrs(node)
+    if len(node):
+        result["children"] = [properties(c) for c in node]
+    return result
+
+
+_FORMAT_IDS = {"styles": "style_ids", "numbering": "numbering_ids"}
+_STYLE_TAGS = {"pStyle", "rStyle", "tblStyle", "link", "next", "styleLink", "numStyleLink"}
+
+
+def _format_references(value):
+    """Explicit OOXML references. basedOn chains and abstractNum are stored inline."""
+    if isinstance(value, dict):
+        tag = value.get("tag")
+        if tag in _STYLE_TAGS or tag == "numId":
+            identifier = value.get("attributes", {}).get("val")
+            if identifier is not None:
+                yield ("numbering" if tag == "numId" else "styles"), identifier
+        for child in value.values():
+            yield from _format_references(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _format_references(child)
+
+
+def _resolve_formats(catalogs, references):
+    """Follow cross-references from visible styles and lists, including cyclic links."""
+    selected = {}
+    pending = set(references)
+    while pending:
+        catalog, identifier = pending.pop()
+        if identifier in selected.get(catalog, {}) or identifier not in catalogs.get(catalog, {}):
+            continue
+        definition = catalogs[catalog][identifier]
+        selected.setdefault(catalog, {})[identifier] = definition
+        pending.update(_format_references(definition))
     return {
-        "tag": local(node.tag),
-        "attributes": attrs(node),
-        "children": [properties(c) for c in node],
+        catalog: {i: entries[i] for i in sorted(entries)}
+        for catalog, entries in sorted(selected.items())
     }
+
+
+def format_fields(catalogs, blocks):
+    if not catalogs:
+        return {}
+    references = (
+        (catalog, identifier)
+        for block in blocks
+        for catalog, field in _FORMAT_IDS.items()
+        for identifier in block.get(field, ())
+    )
+    selected = _resolve_formats(catalogs, references)
+    return {"format_definitions": selected} if selected else {}
+
+
+def word_blocks(fragment):
+    provenance = fragment.provenance
+    if provenance.get("reader_metadata", {}).get("importer_version") == WORD_IMPORT_VERSION:
+        return provenance.get("blocks", ())
+    return ()
+
+
+def word_blocks_for_span(blocks, start, end, *, last):
+    """Keep intersecting inline formats and the properties that apply to the whole paragraph."""
+
+    def visible(item):
+        if "end" not in item:
+            return True
+        first, stop = item["offset"], item["end"]
+        if first == stop:
+            return start <= first < end or last and first == end
+        return first < end and start < stop
+
+    result = []
+    for block in blocks:
+        formatting = block.get("formatting", [])
+        kept = [item for item in formatting if visible(item)]
+        if len(kept) != len(formatting):
+            block = {**block, "formatting": kept}
+            direct = set(_format_references(block))
+            for catalog, field in _FORMAT_IDS.items():
+                ids = [i for i in block.pop(field, ()) if (catalog, i) in direct]
+                if ids:
+                    block[field] = ids
+        result.append(block)
+    return result
 
 
 def _symbol_font():
@@ -440,7 +523,7 @@ class _Inventory:
     def paragraph(self, part, node, parent=None, context=None):
         # The full paragraph remains byte-for-byte character faithful. Anchors carry
         # character offsets, so inline images/text boxes can be located within it.
-        text, anchors, formatting, fields = [], [], [], []
+        text, anchors, formatting, fields = io.StringIO(), [], [], []
         open_fields = []  # [visible legacy form value, has its own result runs]
         math_gaps = {}
 
@@ -448,23 +531,45 @@ class _Inventory:
             tag = local(current.tag)
             if tag in {"del", "moveFrom"}:
                 return
+            if tag == "r":
+                first = len(formatting)
+                for child in current:
+                    inline(child)
+                for item in formatting[first:]:
+                    if item["tag"] == "rPr":
+                        item["end"] = text.tell()
+                return
             if tag in {"oMath", "oMathPara"}:
                 rendered, unknown = omml_text(current)
-                offset = sum(len(t) for t in text)
+                offset = text.tell()
                 fields.append({"offset": offset, "tag": tag, "length": len(rendered)})
+                # Linearized math is one source interval. Its native run styles
+                # still belong to the equation even though inline() skips its children.
+                refs = [
+                    properties(c)
+                    for c in current.iter()
+                    if local(c.tag) in {"rStyle", "pStyle", "numId"}
+                ]
+                if refs:
+                    formatting.append(
+                        {
+                            "tag": tag,
+                            "offset": offset,
+                            "end": offset + len(rendered),
+                            "format_references": refs,
+                        }
+                    )
                 if unknown:
                     math_gaps[id(current)] = unknown
                     anchors.append((current, offset))
-                text.append(rendered)
+                text.write(rendered)
                 return
             if tag == "sym":
                 # Symbol-font characters are text (±, Ø, ☑ …), not embedded objects.
                 symbol = symbol_text(attrs(current))
                 if symbol:
-                    fields.append(
-                        {"offset": sum(len(t) for t in text), "tag": tag, **attrs(current)}
-                    )
-                    text.append(symbol)
+                    fields.append({"offset": text.tell(), "tag": tag, **attrs(current)})
+                    text.write(symbol)
                     return
             if tag in {
                 "txbxContent",
@@ -478,23 +583,27 @@ class _Inventory:
                 "altChunk",
                 "sym",
             }:
-                anchors.append((current, sum(len(t) for t in text)))
+                anchors.append((current, text.tell()))
                 return
             if tag == "t":
-                text.append(current.text or "")
+                text.write(current.text or "")
             elif tag == "tab":
-                text.append("\t")
+                text.write("\t")
             elif tag in {"br", "cr"}:
-                text.append("\n")
+                text.write("\n")
             elif tag == "noBreakHyphen":
-                text.append("\u2011")
+                text.write("\u2011")
             elif tag == "softHyphen":
-                text.append("\u00ad")
+                text.write("\u00ad")
             elif tag in {"pPr", "rPr"}:
-                formatting.append({"offset": sum(len(t) for t in text), **properties(current)})
+                offset = text.tell()
+                entry = {"offset": offset, **properties(current)}
+                if tag == "rPr":
+                    entry["end"] = offset
+                formatting.append(entry)
             elif tag in {"instrText", "fldChar"}:
                 entry = {
-                    "offset": sum(len(t) for t in text),
+                    "offset": text.tell(),
                     "tag": tag,
                     "text": current.text or "",
                     **attrs(current),
@@ -511,11 +620,11 @@ class _Inventory:
                     value, has_result = open_fields.pop()
                     if value and not has_result:
                         entry["form_value"] = value
-                        text.append(value)
+                        text.write(value)
             elif tag == "hyperlink":
                 fields.append(
                     {
-                        "offset": sum(len(t) for t in text),
+                        "offset": text.tell(),
                         "tag": tag,
                         **attrs(current),
                         "relationship": self.rels(part).get(attrs(current).get("id"), {}),
@@ -536,30 +645,8 @@ class _Inventory:
 
         inline(node)
         block = {"type": "paragraph", "formatting": formatting, "fields": fields, **(context or {})}
-        style_ids = {
-            attrs(c).get("val") for c in node.iter() if local(c.tag) in {"pStyle", "rStyle"}
-        }
-        block["style_definitions"] = {
-            sid: self.styles[sid] for sid in sorted(style_ids, key=str) if sid in self.styles
-        }
-        num_ids = {attrs(c).get("val") for c in node.iter() if local(c.tag) == "numId"}
-
-        def numbering_ids(value):
-            if isinstance(value, dict):
-                if value.get("tag") == "numId":
-                    num_ids.add(value.get("attributes", {}).get("val"))
-                for child in value.values():
-                    numbering_ids(child)
-            elif isinstance(value, list):
-                for child in value:
-                    numbering_ids(child)
-
-        numbering_ids(block["style_definitions"])
-        block["numbering_definitions"] = {
-            nid: self.numbering[nid] for nid in sorted(num_ids, key=str) if nid in self.numbering
-        }
         section = self.section(
-            part, node, "".join(text), "table_cell" if context else "paragraph", parent, [block]
+            part, node, text.getvalue(), "table_cell" if context else "paragraph", parent, [block]
         )
         for anchor, offset in anchors:
             tag = local(anchor.tag)
@@ -834,6 +921,14 @@ class _Inventory:
                     "note_id": note_id,
                 }
             )
+        catalogs = {"styles": self.styles, "numbering": self.numbering}
+        for section in self.sections:
+            for block in section.blocks:
+                selected = _resolve_formats(catalogs, _format_references(block))
+                if styles := selected.get("styles"):
+                    block["style_definitions"] = styles
+                if numbering := selected.get("numbering"):
+                    block["numbering_definitions"] = numbering
         return self.sections, self.images, self.unprocessed
 
 

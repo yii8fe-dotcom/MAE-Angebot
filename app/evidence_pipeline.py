@@ -29,7 +29,13 @@ from .evidence_models import (
     SourceCitation,
 )
 from .positive_safety import GUARD, high_risk, scan_remaining
-from .processing_issues import note_issue, open_issues, resolve_issue, retryable_failure
+from .processing_issues import (
+    note_issue,
+    open_issues,
+    resolve_issue,
+    resolve_issues_after_planning,
+    retryable_failure,
+)
 from .prompt_registry import CITATION_CORRECTION, COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
 from .requirement_deduplication import DEDUPLICATE, deduplicate_requirements
 from .retrieval import (
@@ -1086,6 +1092,38 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
     return True
 
 
+async def _structure_required_documents(project, runner, documents):
+    with resolve_issues_after_planning(project):
+        if not await structure_documents(project, runner, documents):
+            return False
+        missing = [d for d in documents if d.id not in project.analysis.document_plans]
+        if missing:
+            # Both passes contribute their successful jobs to the same stage receipt.
+            record("document_structure.retry_missing_plans", document_count=len(missing))
+            return await structure_documents(project, runner, missing)
+        return True
+
+
+def _require_document_plans(project, documents):
+    missing = [d for d in documents if d.id not in project.analysis.document_plans]
+    if not missing:
+        return
+    reasons = {i.unit_key: i.reason for i in open_issues(project, "document_structuring")}
+    by_reason = {}
+    for document in missing:
+        kind = "Lastenheft" if document.kind == "reference" else "Angebot"
+        reason = reasons.get(document.id, "Es liegt kein Strukturplan vor.")
+        by_reason.setdefault(reason, []).append(f"das {kind} „{document.name}“")
+    details = " ".join(
+        f"Die Gliederung für {', '.join(names)} ist fehlgeschlagen. {reason}"
+        for reason, names in by_reason.items()
+    )
+    raise ValueError(
+        f"{details} Gespeicherte Teilergebnisse bleiben erhalten. "
+        "Mit „Fortsetzen“ wird die Gliederung erneut versucht."
+    )
+
+
 async def _run_evidence_pipeline(project, client, store) -> bool:
     """After document preparation and model discovery. No document or live access here."""
     runner = StructuredTaskRunner(project, client, store)
@@ -1197,19 +1235,18 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             ),
             [d.model_dump() for d in structured_documents],
         ],
-        lambda: structure_documents(project, runner, structured_documents),
+        lambda: _structure_required_documents(project, runner, structured_documents),
         lambda: {
-            d.id: project.analysis.document_plans[d.id].model_dump()
+            d.id: plan.model_dump() if (plan := project.analysis.document_plans.get(d.id)) else None
             for d in structured_documents
-            if d.id in project.analysis.document_plans
         },
     ):
         return False
+    _require_document_plans(project, structured_documents)
     reference_bundles = project_bundles(project, reference)
     reference_fragments = [
         f
         for d in reference
-        if d.id in project.analysis.document_plans
         for f in source_units(d, project.analysis.document_plans[d.id].spans).values()
     ]
     suppliers = [
@@ -1218,19 +1255,16 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             [
                 f
                 for d in ds
-                if d.id in project.analysis.document_plans
                 for f in source_units(d, project.analysis.document_plans[d.id].spans).values()
             ],
         )
         for s, ds in offers
+        if not batched
     ]
     offer_fragments = list({f.id: f for _, fs in suppliers for f in fs}.values())
     offer_documents = list({d.id: d for _, ds in offers for d in ds}.values())
     offer_bundles = [] if batched else project_bundles(project, offer_documents)
-    assert_complete_coverage(
-        reference_fragments + ([] if batched else offer_fragments),
-        [d for d in structured_documents if d.id in project.analysis.document_plans],
-    )
+    assert_complete_coverage(reference_fragments + offer_fragments, structured_documents)
 
     if not await run_stage(
         project,

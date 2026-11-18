@@ -141,6 +141,12 @@ def runtime_environment(environ=None):
     return {
         "proxy_environment": proxies,
         "no_proxy_present": bool(env.get("NO_PROXY") or env.get("no_proxy")),
+        "disable_websocket_responses_configured": bool(
+            env.get("COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES")
+        ),
+        "disable_websocket_http_fallback_configured": bool(
+            env.get("COPILOT_CLI_DISABLE_WEBSOCKET_HTTP_FALLBACK")
+        ),
         "certificate_environment": {
             name: bool(env.get(name))
             for name in (
@@ -206,7 +212,12 @@ def runtime_capabilities():
         "sdk_session_error_bridge": "message_only_exception_other_fields_not_transferred",
         "typed_event_unknown_wire_fields": "discarded_before_application_callback",
         "native_http_attempt_observation": "not_exposed_by_passive_public_interface",
-        "request_handler_not_used": "would_replace_native_transport_with_python_httpx_or_websockets",
+        "model_request_handler": "mae_httpx_and_websockets",
+        "model_proxy_resolution": "environment_with_no_proxy_bypass",
+        "model_transport_evaluates_pac": False,
+        "model_websocket_ping_interval_seconds": 10,
+        "model_websocket_ping_timeout_seconds": 20,
+        "model_http_read_timeout": "outer_task_deadline",
         "raw_runtime_log_sink": "no_public_bounded_redacting_callback",
         "observed_transport_timeouts": "only_when_reported_in_safe_error_evidence",
         "jsonrpc_default_timeout": "no_deadline" if sdk == "1.0.13" else "unknown",

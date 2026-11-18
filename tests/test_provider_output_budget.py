@@ -34,7 +34,7 @@ def test_default_uses_reported_output_without_an_application_ceiling(maximum):
     resolved = resolve_budgets({"context_tokens": 1050000, "max_output_tokens": maximum})
     assert StartRequest(mode="copilot").output_tokens is None
     assert resolved["output_tokens"] == resolved["provider_output_tokens"] == maximum
-    assert resolved["job_input_tokens"] == 1050000 - 8192 - 1
+    assert resolved["job_input_tokens"] == 80_000
 
 
 def test_explicit_api_budget_above_old_32000_ceiling_is_checked_against_provider():
@@ -215,6 +215,11 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             prepared.append(project.id)
             assert project.run.output_tokens == 128000
             assert project.run.mapping_output_tokens == 64000
+            assert project.run.job_input_tokens == 200_000
+            assert project.run.requested_input_tokens == 250_000
+            assert (
+                project.run.mapping_input_tokens == 200_000 - project.run.context_reserve_tokens - 1
+            )
             mapping = StructuredTaskRunner(project, object(), store, role="mapping")
             assert mapping.budget.output_policy == PROVIDER_OUTPUT_POLICY
             project.run.status = "paused"
@@ -230,6 +235,8 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
                 consent=True,
                 reasoning_effort="medium",
                 mapping_model="mapping-fixture",
+                budget_strategy="utf8-bound",
+                job_input_tokens=250_000,
             ),
         )
         await engine.tasks[current.id]

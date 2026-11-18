@@ -6,6 +6,7 @@ import re
 import sys
 from contextlib import suppress
 from pathlib import Path
+from typing import Literal
 from weakref import WeakKeyDictionary
 
 from . import diagnostics
@@ -16,6 +17,7 @@ from .diagnostic_runtime import (
     safe_version,
 )
 from .diagnostics import operation
+from .model_transport import ModelTransport
 from .prompts import SYSTEM_PROMPT, build_prompt, parse_assessment
 from .store import DATA_DIR
 
@@ -107,7 +109,12 @@ def native_runtime_connection():
     return RuntimeConnection.for_stdio(path=str(wrapper))
 
 
-def new_client():
+def session_transport_options(client, model=None):
+    handler = getattr(client, "_mae_model_transport", None)
+    return handler.session_options(model) if handler else {}
+
+
+def new_client(*, transport: Literal["auto", "websocket", "http"] = "auto"):
     from copilot import CopilotClient
 
     if not configured():
@@ -117,8 +124,20 @@ def new_client():
     directory = DATA_DIR.parent / "copilot"
     directory.mkdir(parents=True, exist_ok=True)
     connection = native_runtime_connection()
+    handler = ModelTransport(transport)
+    # These switches are local to the child. The native Responses dispatcher owns
+    # the retry and can reconstruct conversation state for the HTTP fallback.
+    connection.env = dict(os.environ if connection.env is None else connection.env)
+    for key, disable in (
+        ("COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES", transport == "http"),
+        ("COPILOT_CLI_DISABLE_WEBSOCKET_HTTP_FALLBACK", transport == "websocket"),
+    ):
+        connection.env.pop(key, None)
+        if disable:
+            connection.env[key] = "1"
     client = CopilotClient(
         connection=connection,
+        request_handler=handler,
         mode="empty",
         base_directory=str(directory),
         working_directory=str(directory),
@@ -128,6 +147,7 @@ def new_client():
         enable_remote_sessions=False,
     )
     try:
+        client._mae_model_transport = handler
         configured_env = runtime_environment()
         _runtime_clients[client] = {
             "connection": connection,
@@ -247,6 +267,9 @@ async def stop_client(client):
         with suppress(Exception), operation("client.force_stop"):
             await client.force_stop()
     finally:
+        if handler := getattr(client, "_mae_model_transport", None):
+            with suppress(Exception):
+                await handler.aclose()
         _runtime_event("runtime.lifecycle", {"runtime": {"phase": "post_cleanup"}})
         try:
             _runtime_clients.pop(client, None)
@@ -362,6 +385,7 @@ class CopilotEvaluator:
         try:
             session = await self.client.create_session(
                 model=self.model,
+                **session_transport_options(self.client, self.model),
                 **session_options(project.run),
                 available_tools=[],
                 tools=[],

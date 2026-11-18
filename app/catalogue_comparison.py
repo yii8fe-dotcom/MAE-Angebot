@@ -36,7 +36,7 @@ from .evidence_models import (
     SupplierPartition,
 )
 from .models import Evidence, Result
-from .offer_parts import PartBudget, plan_offer
+from .offer_parts import PartBudget, offer_sections, plan_offer
 from .processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
     COMPARE_BATCH,
@@ -109,7 +109,6 @@ def offer_projection(documents):
                 )
         details = model_source_fields(
             {
-                "format_definitions": document.structure_metadata,
                 "images": images,
                 "unprocessed_objects": document.unprocessed_objects,
                 "import_warnings": document.warnings,
@@ -122,7 +121,15 @@ def offer_projection(documents):
         ):
             details["read_complete"] = False
         projection.append(
-            {"document_id": document.id, "name": document.name, "sections": sections, **details}
+            offer_sections(
+                {
+                    "document_id": document.id,
+                    "name": document.name,
+                    "format_definitions": document.structure_metadata,
+                    **details,
+                },
+                sections,
+            )
         )
     return projection
 

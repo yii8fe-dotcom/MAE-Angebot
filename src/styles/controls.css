@@ -204,6 +204,107 @@ select {
   line-height: 1.6;
   margin: 16px 0 2px;
 }
+.live-activity summary {
+  font-variant-numeric: tabular-nums;
+}
+.live-calls,
+.live-log {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+.live-calls li {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.live-call-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-table);
+  color: var(--text);
+}
+.live-call-head span,
+.live-call-status,
+.live-context,
+.live-detail,
+.live-counters,
+.live-transport,
+.live-quiet {
+  color: var(--text-muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+}
+.live-call-status {
+  margin-top: var(--space-1);
+}
+.live-tail,
+.live-log pre {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  background: var(--surface-subtle);
+  border-radius: 4px;
+  font-size: var(--font-meta);
+  line-height: var(--line-meta);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.live-tail.reasoning {
+  font-style: italic;
+}
+.live-log {
+  max-height: 420px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.live-event {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-table);
+  color: var(--text);
+}
+.live-event time {
+  color: var(--text-muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+  padding-top: 1px;
+}
+.live-event > svg {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.live-event.success > svg {
+  color: var(--fulfilled-fg);
+}
+.live-event.warning > svg {
+  color: var(--partial-fg);
+}
+.live-event.error > svg,
+.live-event.error strong {
+  color: var(--not-fulfilled-fg);
+}
+.live-event.stage strong {
+  color: var(--accent);
+}
+.live-event details summary {
+  font-size: var(--font-meta);
+  font-weight: var(--weight-normal);
+  color: var(--accent);
+  margin-top: var(--space-1);
+}
+.live-log pre {
+  max-height: 320px;
+  overflow: auto;
+}
 .spin {
   animation: spin 1.2s linear infinite;
 }

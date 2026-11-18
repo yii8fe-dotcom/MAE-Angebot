@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from pydantic import TypeAdapter
 
+from .. import live_activity
 from ..decision import validate_weights
 from ..demo import create_demo
 from ..documents import MAX_FILE_BYTES, clean_name, make_doc, read_catalog, read_document
@@ -51,6 +52,12 @@ def project_progress(project_id: str, request: Request):
     store = request.app.state.store
     with store.lock:
         return progress_view(store.get(project_id))
+
+
+@router.get("/api/projects/{project_id}/activity")
+def project_activity(project_id: str, after: int = 0):
+    # In-memory live protocol of the current or last run; never persisted.
+    return live_activity.snapshot(project_id, max(0, after))
 
 
 @router.post("/api/projects/demo")
