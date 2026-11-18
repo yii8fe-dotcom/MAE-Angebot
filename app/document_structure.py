@@ -12,11 +12,11 @@ from .retrieval import (
     document_fragments,
     fingerprint,
     fragment_payload,
-    model_source_fields,
     partition_text,
 )
 from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
 from .validation_feedback import invalid_field
+from .word_reader import format_fields, word_blocks, word_blocks_for_span
 
 REJECTED_ELEMENT = (
     "Für ein Originalelement wurde keine gültige Strukturierung geliefert; es bleibt als "
@@ -59,6 +59,26 @@ class SourceBundle:
         }
 
 
+def _fragment_slice(fragment, start, end):
+    provenance = fragment.provenance
+    if blocks := word_blocks(fragment):
+        provenance = {
+            **provenance,
+            "blocks": word_blocks_for_span(
+                blocks, fragment.start + start, fragment.start + end, last=end == len(fragment.text)
+            ),
+        }
+    return fragment.model_copy(
+        update={
+            "id": "fragment-" + fingerprint([fragment.id, start, end])[:24],
+            "start": fragment.start + start,
+            "end": fragment.start + end,
+            "text": fragment.text[start:end],
+            "provenance": provenance,
+        }
+    )
+
+
 def source_units(document, spans=None):
     """Whole native elements initially. Split intervals exist only after budget overflow."""
     originals = {f.section_id: f for f in document_fragments(document, maxsize)}
@@ -73,14 +93,7 @@ def source_units(document, spans=None):
         result[identifier] = (
             original
             if start == 0 and end == len(original.text)
-            else original.model_copy(
-                update={
-                    "id": "fragment-" + fingerprint([original.id, start, end])[:24],
-                    "start": start,
-                    "end": end,
-                    "text": original.text[start:end],
-                }
-            )
+            else _fragment_slice(original, start, end)
         )
     assert_complete_coverage(list(result.values()), [document])
     return result
@@ -115,7 +128,10 @@ def structure_payload(document, units, *, neighbor_plans=None):
         "document_id": document.id,
         "document_name": document.name,
         "kind": document.kind,
-        **model_source_fields({"format_definitions": document.structure_metadata}),
+        **format_fields(
+            document.structure_metadata,
+            (block for f in units.values() for block in f.provenance.get("blocks", ())),
+        ),
         "primary_ids": list(aliases.values()),
         "elements": [
             {**fragment_payload(f), "id": aliases[identifier]} for identifier, f in units.items()
@@ -174,22 +190,41 @@ def validate_structure(response, primary_ids, allowed_ids):
 
 
 def _split_unit(identifier, fragment):
-    if len(fragment.text.encode()) <= 256:
-        raise BudgetExceededError(
-            "Ein Quellelement mit seinen Strukturmetadaten passt nicht ins Budget; keine Kürzung."
+    # Independent Word runs can carry large definitions even for just two characters.
+    boundaries = sorted(
+        {
+            offset - fragment.start
+            for block in word_blocks(fragment)
+            for item in block.get("formatting", ())
+            if "end" in item
+            for offset in (item["offset"], item["end"])
+            if fragment.start < offset < fragment.end
+        }
+    )
+    if boundaries:
+        cut = boundaries[len(boundaries) // 2]
+        spans = [(0, cut), (cut, len(fragment.text))]
+    elif (size := len(fragment.text.encode())) > 256:
+        spans = [(s, e) for s, e, _ in partition_text(fragment.text, size // 2, overlap=0)]
+    else:
+        error = BudgetExceededError(
+            "Ein Quellelement mit seinen Strukturmetadaten überschreitet das Eingabebudget "
+            "und lässt sich an keiner weiteren Quellgrenze aufteilen."
         )
-    return {
-        identifier + ":" + fingerprint([start, end])[:12]: fragment.model_copy(
-            update={
-                "id": "fragment-" + fingerprint([fragment.id, start, end])[:24],
-                "start": fragment.start + start,
-                "end": fragment.start + end,
-                "text": text,
+        error.issue_reason = str(error)
+        error.validation_feedback = [
+            {
+                "field": ["elements", fragment.section_id],
+                "rule": "source_element_budget",
+                "reason": error.issue_reason,
+                "start": fragment.start,
+                "end": fragment.end,
             }
-        )
-        for start, end, text in partition_text(
-            fragment.text, len(fragment.text.encode()) // 2, overlap=0
-        )
+        ]
+        raise error
+    return {
+        identifier + ":" + fingerprint([start, end])[:12]: _fragment_slice(fragment, start, end)
+        for start, end in spans
     }
 
 
@@ -338,6 +373,7 @@ async def structure_document(document, runner, rejections=None):
                     payload,
                     DocumentStructureResponse,
                     lambda value, scope=model_ids: validate_structure(value, scope, scope),
+                    split_incomplete=len(left_ids) > 1 or len(right_ids) > 1,
                 )
                 break
             except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
