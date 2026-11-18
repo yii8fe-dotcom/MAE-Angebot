@@ -22,7 +22,7 @@ async function waitFor(check: () => boolean) {
 }
 
 test("live snapshots append new events once and restart with a new run", () => {
-  const empty: LiveState = { runId: null, events: [], calls: [], counters: {}, lastActivity: null, finished: null, offset: 0 };
+  const empty: LiveState = { runId: null, events: [], calls: [], counters: {}, lastActivity: null, finished: null, transport: null, offset: 0 };
   const first = mergeSnapshot(empty, snapshot({ seq: 2, events: [
     { seq: 1, at: base, level: "stage", title: "Lauf gestartet" },
     { seq: 2, at: base, level: "request", title: "Anfrage an das Modell gesendet" },
@@ -52,6 +52,7 @@ test("the live view shows waiting calls, drops and the received answer", async (
     if (!path.includes("/activity")) throw new Error("Unerwartete Anfrage " + path);
     if (path.endsWith("after=0")) return Response.json(snapshot({
       now, seq: 3, last_activity_at: now - 1_000, counters: { calls: 1, drops: 2 },
+      transport: { in_use: "websocket", open_websockets: 1, last_pong_age_seconds: 3, fallback_reason: null },
       events: [
         { seq: 1, at: now - 90_000, level: "stage", title: "Phase: Dokumente gliedern" },
         { seq: 2, at: now - 80_000, level: "request", title: "Anfrage an das Modell gesendet", label: "Dokument gliedern", target: "Lastenheft.pdf", detail: "Umfang 2,2 MB" },
@@ -80,6 +81,7 @@ test("the live view shows waiting calls, drops and the received answer", async (
     assert.ok(text.includes("Versuch 3 · 2 Verbindungsabbrüche · Anfrage 2,2 MB"));
     assert.ok(text.includes("insgesamt 1 min 2"));
     assert.ok(text.includes("1 Modellaufruf · 2 Verbindungsabbrüche"));
+    assert.ok(text.includes("Verbindung: WebSocket mit Keepalive-Ping · Gegenstelle zuletzt erreichbar vor 3 s"));
     await waitFor(() => container.textContent?.includes("Antwort erhalten") ?? false);
     assert.ok(requests.some(path => path.endsWith("/api/projects/p1/activity?after=3")));
     const entries = [...container.querySelectorAll(".live-log > li")];

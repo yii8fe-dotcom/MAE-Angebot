@@ -1,6 +1,6 @@
 import { Brain, CircleCheck, CircleX, Flag, Info, LoaderCircle, Send, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import { formatDuration, useLiveActivity, type LiveCall, type LiveEvent } from "../liveActivity";
+import { formatDuration, useLiveActivity, type LiveCall, type LiveEvent, type LiveTransport } from "../liveActivity";
 
 const number = (value: number) => value.toLocaleString("de-DE");
 const clock = (at: number) => new Date(at).toLocaleTimeString("de-DE");
@@ -112,6 +112,18 @@ function EventLog({ events }: { events: LiveEvent[] }) {
   );
 }
 
+function TransportLine({ transport }: { transport: LiveTransport | null }) {
+  if (!transport?.in_use) return null;
+  const parts = transport.in_use === "websocket"
+    ? ["Verbindung: WebSocket mit Keepalive-Ping"]
+    : ["Verbindung: HTTP"];
+  if (transport.in_use === "websocket" && typeof transport.last_pong_age_seconds === "number")
+    parts.push(`Gegenstelle zuletzt erreichbar vor ${formatDuration(transport.last_pong_age_seconds * 1000)}`);
+  if (transport.in_use === "http" && transport.fallback_reason)
+    parts.push(`WebSocket nicht möglich: ${transport.fallback_reason}`);
+  return <p className="live-transport">{parts.join(" · ")}</p>;
+}
+
 export function LiveActivity({ projectId, running, runId }: { projectId: string; running: boolean; runId?: string | null }) {
   const live = useLiveActivity(projectId, running, runId);
   if (!live.runId && !live.events.length) return null;
@@ -124,6 +136,7 @@ export function LiveActivity({ projectId, running, runId }: { projectId: string;
   return (
     <details className="coverage-details live-activity" open>
       <summary>Live-Ablauf · {pulse}</summary>
+      {running && <TransportLine transport={live.transport} />}
       <ActiveCalls calls={live.calls} now={live.now} />
       {running && !live.calls.length && quiet > 5000 && (
         <p className="live-quiet">Kein Modellaufruf aktiv. Die Anwendung speichert und prüft gerade Ergebnisse oder plant die nächsten Arbeitspakete.</p>

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -214,3 +215,33 @@ def test_long_answers_are_clipped_for_display_only():
     assert received["text_length"] == len(answer)
     assert received["text"].endswith(" …")
     assert len(received["text"]) <= live_activity.TEXT_LIMIT + 2
+
+
+def test_transport_status_and_events_reach_the_live_view(monkeypatch):
+    item = project()
+    seen = []
+
+    def status(client):
+        seen.append(client)
+        return {"in_use": "websocket", "open_websockets": 1, "last_pong_age_seconds": 3.0}
+
+    monkeypatch.setitem(
+        sys.modules, "app.model_transport", SimpleNamespace(current_transport_status=status)
+    )
+    client = object()
+    with live_activity.live_run(item):
+        live_activity.attach_client(client)
+        record("transport.websocket_opened", ping_interval_seconds=10)
+        record("transport.websocket_failed", reason="proxy_rejected_upgrade")
+        record("transport.fallback_http", reason="proxy_rejected_upgrade")
+        record("transport.websocket_closed", abnormal=False)
+        view = live_activity.snapshot(item.id)
+    assert view["transport"]["in_use"] == "websocket"
+    assert seen == [client]
+    titles = [(e["title"], e.get("detail")) for e in view["events"]]
+    assert ("WebSocket-Verbindung zum Modell geöffnet", "Keepalive-Ping alle 10 s") in titles
+    assert ("WebSocket-Verbindung nicht möglich", "proxy_rejected_upgrade") in titles
+    assert ("Modellverbindung läuft ab jetzt über HTTP", "proxy_rejected_upgrade") in titles
+    assert not any(t == "WebSocket-Verbindung unerwartet getrennt" for t, _ in titles)
+    # After the run the client is gone; no stale transport line.
+    assert live_activity.snapshot(item.id)["transport"] is None

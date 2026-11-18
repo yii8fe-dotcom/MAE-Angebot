@@ -287,6 +287,7 @@ class LiveFeed:
         self.run_stage = None
         # Later pipeline decisions name the same document or supplier as the call.
         self.job_targets = OrderedDict()
+        self.client = None
 
     def add(self, level, title, detail=None, *, call=None, label=None, target=None, text=None):
         with self.lock:
@@ -435,6 +436,29 @@ class LiveFeed:
                 self.last_activity = _now()
         elif name == "pool.paused":
             self.add("info", "Pausiert")
+        elif name.startswith("transport."):
+            self._transport_event(name, metadata)
+
+    def _transport_event(self, name, metadata):
+        reason = (
+            metadata.get("reason") or metadata.get("failure_reason") or metadata.get("category")
+        )
+        reason = _clip(str(reason), MESSAGE_LIMIT) if reason else None
+        if name == "transport.websocket_opened":
+            interval = metadata.get("ping_interval_seconds")
+            self.add(
+                "info",
+                "WebSocket-Verbindung zum Modell geöffnet",
+                f"Keepalive-Ping alle {interval:g} s"
+                if isinstance(interval, (int, float))
+                else "Mit Keepalive-Ping",
+            )
+        elif name == "transport.websocket_failed":
+            self.add("warning", "WebSocket-Verbindung nicht möglich", reason)
+        elif name == "transport.fallback_http":
+            self.add("warning", "Modellverbindung läuft ab jetzt über HTTP", reason)
+        elif name == "transport.websocket_closed" and metadata.get("abnormal"):
+            self.add("warning", "WebSocket-Verbindung unerwartet getrennt", reason)
 
     def _job_error(self, error, label, target):
         from .budgeting import BudgetExceededError
@@ -500,11 +524,31 @@ class LiveFeed:
                 "events": [dict(e) for e in self.events if e["seq"] > after],
                 "calls": [c.view() for c in self.calls.values()],
                 "counters": dict(self.counters),
+                "transport": self.transport_status(),
             }
+
+    def transport_status(self):
+        """WebSocket or HTTP, and when the far end last answered a keepalive ping."""
+        if self.client is None or self.finished is not None:
+            return None
+        try:
+            from .model_transport import current_transport_status
+
+            status = current_transport_status(self.client)
+        except Exception:  # noqa: BLE001 — optional detail of the live view
+            return None
+        return status if isinstance(status, dict) else None
 
 
 def active():
     return _current.get() is not None
+
+
+def attach_client(client):
+    """Let the live view report the transport of the run's Copilot client."""
+    feed = _current.get()
+    if feed is not None:
+        feed.client = client
 
 
 @contextmanager

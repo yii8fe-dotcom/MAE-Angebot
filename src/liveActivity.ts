@@ -33,6 +33,14 @@ export type LiveCall = {
   answer_tail: string;
 };
 
+/** How the run's Copilot client currently reaches the model. */
+export type LiveTransport = {
+  in_use: "websocket" | "http" | null;
+  open_websockets?: number;
+  last_pong_age_seconds?: number | null;
+  fallback_reason?: string | null;
+};
+
 export type LiveSnapshot = {
   run_id: string | null;
   seq: number;
@@ -44,6 +52,7 @@ export type LiveSnapshot = {
   events: LiveEvent[];
   calls: LiveCall[];
   counters: Record<string, number>;
+  transport?: LiveTransport | null;
 };
 
 export type LiveState = {
@@ -53,13 +62,14 @@ export type LiveState = {
   counters: Record<string, number>;
   lastActivity: number | null;
   finished: number | null;
+  transport: LiveTransport | null;
   /** Server clock minus browser clock, so timers tick locally every second. */
   offset: number;
 };
 
 const MAX_EVENTS = 400;
 const empty: LiveState = {
-  runId: null, events: [], calls: [], counters: {}, lastActivity: null, finished: null, offset: 0,
+  runId: null, events: [], calls: [], counters: {}, lastActivity: null, finished: null, transport: null, offset: 0,
 };
 
 export function mergeSnapshot(state: LiveState, next: LiveSnapshot, receivedAt: number): LiveState {
@@ -74,6 +84,7 @@ export function mergeSnapshot(state: LiveState, next: LiveSnapshot, receivedAt: 
     counters: next.counters,
     lastActivity: next.last_activity_at,
     finished: next.finished_at,
+    transport: next.transport ?? null,
     offset: next.now - receivedAt,
   };
 }

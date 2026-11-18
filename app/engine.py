@@ -21,7 +21,7 @@ from .diagnostics import (
     record,
 )
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
-from .live_activity import live_run
+from .live_activity import attach_client, live_run
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .processing_issues import completion_retry, open_issues
@@ -363,6 +363,7 @@ class Engine:
             if project.run.mode == "copilot":
                 with operation("client.initialize"):
                     client = new_client()
+                attach_client(client)
                 try:
                     with operation("client.start", timeout_seconds=45):
                         await asyncio.wait_for(start_client(client), 45)

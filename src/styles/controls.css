@@ -233,6 +233,7 @@ select {
 .live-context,
 .live-detail,
 .live-counters,
+.live-transport,
 .live-quiet {
   color: var(--text-muted);
   font-size: var(--font-meta);
