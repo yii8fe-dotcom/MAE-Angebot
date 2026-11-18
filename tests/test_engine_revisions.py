@@ -4,9 +4,10 @@ from types import SimpleNamespace
 import pytest
 
 from app.demo import create_demo
-from app.engine import Engine
+from app.engine import Engine, start_impact
 from app.models import StartRequest
 from app.project_changes import record_change
+from app.prompt_registry import prompt_version
 from app.store import ProjectStore
 
 
@@ -95,6 +96,96 @@ def test_pipeline_upgrade_archives_old_results_once_and_preserves_source_bound_r
         engine.start(project, request)
         await engine.tasks[project.id]
         assert len(store.revisions(project.id)) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("options", "discard", "reread"),
+    [
+        (
+            {
+                "mapping_model": "mapping",
+                "mapping_reasoning_effort": "high",
+                "mapping_context_tier": "long_context",
+            },
+            False,
+            False,
+        ),
+        (
+            {
+                "text_concurrency": 4,
+                "job_input_tokens": 30000,
+                "output_tokens": 4000,
+                "budget_strategy": "utf8-bound",
+                "comparison_batch_size": 4,
+                "comparison_session_limit": 40,
+            },
+            False,
+            False,
+        ),
+        ({"reader_model": "another-reader"}, False, True),
+        ({"model": "another-model"}, True, False),
+        ({"reasoning_effort": "high"}, True, False),
+        ({"context_tier": "long_context"}, True, False),
+        ({"analysis_mode": "exhaustive"}, True, False),
+    ],
+)
+def test_start_matches_preview_for_comparison_and_reader_settings(
+    tmp_path, monkeypatch, options, discard, reread
+):
+    from test_scoring import project_fixture
+
+    from app.evidence_models import ComparisonReceipt
+
+    async def pause(self, current):
+        current.run.status = "paused"
+        self.store.save(current)
+
+    monkeypatch.setattr(Engine, "_run", pause)
+
+    async def scenario():
+        project, store = project_fixture(), ProjectStore(tmp_path)
+        project.run.model = "model"
+        project.run.reader_model = "reader"
+        project.run.analysis_mode = "catalogue_batched"
+        offer = project.documents[1]
+        offer.reader = "copilot_vision"
+        offer.reader_model = "reader"
+        offer.page_count = 1
+        for row in project.results:
+            row.prompt_version = prompt_version("comparison_batch")
+        outdated = project.results[0].model_copy(
+            update={"requirement_id": "earlier-instruction", "prompt_version": "comparison_batch:1"}
+        )
+        rows = project.results.copy()
+        project.results.append(outdated)
+        receipts = {
+            "stored": ComparisonReceipt(
+                input_fingerprint="input", output_fingerprint="output", job_id="job"
+            )
+        }
+        project.analysis.comparison_receipts = receipts.copy()
+        store.save(project)
+        request = StartRequest(
+            **(
+                {"mode": "copilot", "consent": True, "model": "model", "reader_model": "reader"}
+                | options
+            )
+        )
+        impact = start_impact(project, request)
+        engine = Engine(store)
+        engine.start(project, request)
+        await engine.tasks[project.id]
+        assert project.results == ([] if discard else rows)
+        assert project.analysis.comparison_receipts == ({} if discard else receipts)
+        assert impact["results_kept"] == len(project.results)
+        # A machine result of an earlier comparison instruction is predicted and dropped.
+        assert impact["results_reset"] == len(rows) + 1 - len(project.results)
+        assert impact["settings_changed"] == discard
+        assert impact["pages_to_read"] == int(reread)
+        assert offer.read_complete != reread
+        assert bool(offer.sections) != reread
 
     asyncio.run(scenario())
 

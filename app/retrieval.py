@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from itertools import pairwise
 
 from .evidence_models import SourceCitation, SourceFragment
 from .validation_feedback import combine_errors, invalid_field
@@ -188,6 +189,39 @@ def document_fragments(document, max_bytes: int) -> list[SourceFragment]:
     return fragments
 
 
+def model_source_fields(value):
+    """Strip reader bookkeeping and empty metadata fields, preserving positional table data."""
+    if isinstance(value, list):
+        return [model_source_fields(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: field
+        for key, item in value.items()
+        if key
+        not in {
+            "reader_metadata",
+            "reading_attempts",
+            "document_revision",
+            "revision",
+            "sha256",
+            "fingerprint",
+        }
+        and not key.endswith(("_sha256", "_fingerprint"))
+        and (field := model_source_fields(item)) not in (None, "", [], {})
+    }
+
+
+def fragment_payload(fragment):
+    data = model_source_fields(fragment.model_dump())
+    provenance = data.get("provenance", {})
+    if provenance.get("kind") == "text":
+        del provenance["kind"]
+    if not provenance:
+        data.pop("provenance", None)
+    return data
+
+
 def rank_fragments(query: str, fragments: list[SourceFragment]) -> list[SourceFragment]:
     """Ranking changes order only: every fragment remains in the result."""
     terms = set(re.findall(r"\w+", query.casefold()))
@@ -210,6 +244,16 @@ def validate_citations(citations: list[SourceCitation], fragments: list[SourceFr
             errors.append(error)
     if errors:
         raise errors[0] if len(errors) == 1 else combine_errors(errors)
+
+
+def citation_texts(fragment):
+    yield fragment.text
+    for context in fragment.provenance.get("table_context", []):
+        if (
+            context.get("role") == "table_header_context"
+            and context.get("section_id") == fragment.section_id
+        ):
+            yield context["text"]
 
 
 def _validate_citation(index, citation, fragments):
@@ -237,25 +281,23 @@ def _validate_citation(index, citation, fragments):
             rule="known_source_section",
             model_reason="The cited section_id does not belong to that document in the source package.",
         )
-    original_texts = [f.text for f in matches]
-    original_texts.extend(
-        context["text"]
-        for fragment in matches
-        for context in fragment.provenance.get("table_context", [])
-        if context.get("role") == "table_header_context"
-        and context.get("section_id") == citation.section_id
+    original_texts = [text for f in matches for text in citation_texts(f)]
+    if citation.quote.strip() and any(citation.quote in text for text in original_texts):
+        return
+    pattern = r"\s+".join(re.escape(word) for word in citation.quote.split())
+    if pattern:
+        for text in original_texts:
+            if match := re.search(pattern, text):
+                citation.quote = match.group()
+                return
+    raise invalid_field(
+        "Das Zitat ist leer oder liegt außerhalb der angegebenen Originalstelle; erforderlich ist ein zusammenhängender Text (Leerraum wird normalisiert).",
+        "evidence",
+        index,
+        "quote",
+        rule="nonempty_exact_source_quote",
+        model_reason="The quote must be a nonempty contiguous original substring of the cited source; whitespace is normalized.",
     )
-    if not normalized(citation.quote) or not any(
-        normalized(citation.quote) in normalized(text) for text in original_texts
-    ):
-        raise invalid_field(
-            "Das Zitat ist leer oder liegt außerhalb der angegebenen Originalstelle; erforderlich ist ein zusammenhängender Text (Leerraum wird normalisiert).",
-            "evidence",
-            index,
-            "quote",
-            rule="nonempty_exact_source_quote",
-            model_reason="The quote must be a nonempty contiguous original substring of the cited source; whitespace is normalized.",
-        )
 
 
 def unique_citations(citations: list[SourceCitation]) -> list[SourceCitation]:
@@ -267,18 +309,30 @@ def unique_citations(citations: list[SourceCitation]) -> list[SourceCitation]:
     return list(found.values())
 
 
-def assert_complete_coverage(fragments: list[SourceFragment], documents):
+def assert_complete_coverage(fragments: list[SourceFragment], documents, *, disjoint=False):
+    by_section = {}
+    for fragment in fragments:
+        key = (fragment.document_id, fragment.section_id)
+        by_section.setdefault(key, []).append((fragment.start, fragment.end))
     for document in documents:
         for section in document.sections:
-            spans = sorted(
-                (f.start, f.end)
-                for f in fragments
-                if f.document_id == document.id and f.section_id == section.id
-            )
+            spans = sorted(by_section.get((document.id, section.id), []))
+            if disjoint and (
+                len(spans) != len(set(spans))
+                or any(current[0] < previous[1] for previous, current in pairwise(spans))
+            ):
+                raise invalid_field(
+                    f"Mehrfach zugeordnete Hauptstelle in {document.id}/{section.id}.", "parts"
+                )
             cursor = 0
             for start, end in spans:
                 if start > cursor:
-                    raise ValueError("Die Quellenpakete enthalten eine nicht bearbeitete Lücke.")
+                    raise invalid_field(
+                        f"Lücke in {document.id}/{section.id} ab Zeichen {cursor}.", "parts"
+                    )
                 cursor = max(cursor, end)
             if not spans or cursor != len(section.text):
-                raise ValueError("Die Quellenpakete decken nicht alle Dokumentabschnitte ab.")
+                raise invalid_field(
+                    f"Unvollständige Abdeckung von {document.id}/{section.id} ab Zeichen {cursor}.",
+                    "parts",
+                )

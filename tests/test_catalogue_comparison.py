@@ -6,12 +6,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.catalogue_comparison import compare_catalogue, validate_plan
+from app.catalogue_comparison import (
+    compare_catalogue,
+    offer_projection,
+    plan_packets,
+    run_catalogue_comparison,
+)
 from app.copilot_models import resolve_budgets
-from app.evidence_models import ComparisonPacket, ComparisonPlan, ComparisonPlanningResponse
+from app.document_structure import SourceBundle, source_units, structure_payload
+from app.evidence_models import SourceCitation
 from app.evidence_pipeline import run_evidence_pipeline
-from app.models import Document, Project, Requirement, Run, Section, Supplier
+from app.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
+from app.pipeline_stages import run_stage
 from app.processing_issues import open_issues
+from app.retrieval import validate_citations
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 from app.work_pool import PauseRequested
@@ -71,18 +79,7 @@ def project_fixture(count=100, suppliers=1):
         ),
     )
     project.analysis.execution_mode = "catalogue_batched"
-    project.analysis.comparison_plan = ComparisonPlan(
-        fingerprint="fixture-plan",
-        job_id="fixture-plan-job",
-        packets=[
-            ComparisonPacket(
-                id=f"p{i}",
-                topic="Installation",
-                requirement_ids=[r.id for r in requirements[i : i + 10]],
-            )
-            for i in range(0, count, 10)
-        ],
-    )
+    project.analysis.comparison_plan = plan_packets(project)
     return project
 
 
@@ -103,6 +100,7 @@ class FakeSession:
         if "offer_documents" in payload:
             self.documents = payload["offer_documents"]
         assert self.documents
+        assert all("criterion_ids" not in r for r in payload.get("requirements", []))
         self.owner.active += 1
         self.owner.peak = max(self.owner.active, self.owner.peak)
         try:
@@ -123,9 +121,20 @@ class FakeSession:
                         }
                     ],
                 }
-                for r in payload["requirements"]
+                for r in payload.get("requirements", [])
             ]
             response = {"results": rows}
+            if request["task"] == "criterion_evidence":
+                response = {
+                    "entries": [
+                        {
+                            "criterion_id": c["id"],
+                            "fact": "Keine Aussage im Angebot",
+                            "evidence": [],
+                        }
+                        for c in payload["criteria"]
+                    ]
+                }
             if self.owner.behavior:
                 response = await self.owner.behavior(self, request, response)
             content = response if isinstance(response, str) else json.dumps(response)
@@ -176,9 +185,122 @@ def execute(project, client, store):
     return asyncio.run(compare_catalogue(project, StructuredTaskRunner(project, client, store)))
 
 
+def test_vision_projection_preserves_sources_and_verbatim_table_citations():
+    document = project_fixture(1).documents[1]
+    document.sha256 = "a" * 64
+    document.reader = "copilot_vision"
+    section = document.sections[0]
+    section.text = "| Wert |\n|---|\n| Öl 5 °C |"
+    section.page_number = 1
+    section.reader_metadata = {
+        key: "b" * 64
+        for key in ("document_sha256", "prompt_sha256", "image_sha256", "output_schema_sha256")
+    }
+    section.reading_attempts = [{"model": "reader"}]
+    before = document.model_dump()
+    assert offer_projection([document]) == [
+        {
+            "document_id": document.id,
+            "name": document.name,
+            "sections": [
+                {"id": section.id, "label": section.label, "text": section.text, "page_number": 1}
+            ],
+        }
+    ]
+    units = source_units(document)
+    fragment = units[section.id]
+    source = SourceBundle("bundle", "", "content", [fragment]).payload()["source_fragments"][0]
+    plan = structure_payload(document, units)
+    assert plan["elements"] == [{**source, "id": "e1"}]
+    assert "document_sha256" not in plan
+    assert source["provenance"] == {
+        "page_number": 1,
+        "table_context": fragment.provenance["table_context"],
+    }
+    assert source["text"] == section.text and source["id"] == fragment.id
+    assert fragment.provenance["reader_metadata"] == section.reader_metadata
+    citation = SourceCitation(
+        document_id=source["document_id"], section_id=source["section_id"], quote="Öl 5 °C"
+    )
+    validate_citations([citation], [fragment])
+    with pytest.raises(ValueError):
+        validate_citations([citation.model_copy(update={"quote": "Öl 9 °C"})], [fragment])
+    assert document.model_dump() == before
+
+
+def test_word_projection_keeps_table_positions_image_sources_and_open_status():
+    document = project_fixture(1).documents[1]
+    document.images = [
+        DocumentImage(
+            id="im",
+            section_id="im",
+            source_part="word",
+            status="completed",
+            transcription="30 kW",
+            description="Typenschild",
+        ),
+        DocumentImage(
+            id="open", section_id="open", source_part="word", status="unsupported", reason="WMF"
+        ),
+    ]
+    document.sections = [
+        Section(
+            id="t",
+            kind="table",
+            label="Tabelle",
+            text="",
+            blocks=[{"headers": ["", "Leistung"], "rows": [{"index": 0, "cells": ["", "im"]}]}],
+        ),
+        Section(
+            id="im",
+            kind="image",
+            parent_id="t",
+            label="Bild",
+            text="30 kW",
+            blocks=[
+                {"type": "image_reference", "sha256": "a" * 64, "reading_fingerprint": "b" * 64},
+                {
+                    "type": "visual_reading",
+                    "transcription_is_model_generated": True,
+                    "description": "Typenschild",
+                    "uncertainties": ["unscharf"],
+                },
+            ],
+        ),
+        Section(
+            id="desc",
+            kind="visual_description",
+            parent_id="im",
+            label="Beschreibung",
+            text="Typenschild",
+        ),
+    ]
+    document.warnings = ["Konvertierung offen"]
+    (data,) = offer_projection([document])
+    assert data["read_complete"] is False and "content_warning" not in data
+    assert data["import_warnings"] == document.warnings
+    assert data["images"] == [
+        {"id": "open", "section_id": "open", "status": "unsupported", "reason": "WMF"}
+    ]
+    assert data["sections"][0]["blocks"] == document.sections[0].blocks
+    assert data["sections"][1]["blocks"] == [
+        {"type": "image_reference"},
+        {
+            "type": "visual_reading",
+            "transcription_is_model_generated": True,
+            "uncertainties": ["unscharf"],
+        },
+    ]
+    assert data["sections"][2]["kind"] == "visual_description"
+    assert all(json.dumps(data).count(text) == 1 for text in ("30 kW", "Typenschild"))
+    document.sections = document.sections[:1]
+    image = offer_projection([document])[0]["images"][0]
+    assert image["transcription"] == "30 kW" and image["description"] == "Typenschild"
+
+
 @pytest.mark.parametrize(
     ("count", "suppliers", "calls", "sessions"),
-    [(100, 1, 10, 1), (101, 1, 11, 2), (300, 3, 90, 9), (7, 1, 1, 1)],
+    [(101, 1, 11, 1), (300, 3, 90, 3), (7, 1, 1, 1)],
 )
 def test_session_limits_and_independent_supplier_context(
     tmp_path, count, suppliers, calls, sessions
@@ -190,12 +312,19 @@ def test_session_limits_and_independent_supplier_context(
     assert not open_issues(project)
     assert client.peak <= 3
     for session in client.sessions:
+        assert list(session.requests[0]) == [
+            "task",
+            "instruction",
+            "output_schema",
+            "source_data",
+            "max_output_tokens",
+        ]
         assert "offer_documents" in session.requests[0]["source_data"]
         assert all("offer_documents" not in r["source_data"] for r in session.requests[1:])
         assert session.disconnected
         assert (
             len({r["id"] for call in session.requests for r in call["source_data"]["requirements"]})
-            <= 100
+            <= project.run.comparison_session_limit
         )
         assert all("REFERENCE_ONLY_SECRET" not in json.dumps(r) for r in session.requests)
     fresh = ProjectStore(tmp_path).get(project.id)
@@ -247,11 +376,10 @@ def test_repeated_invalid_row_and_unclear_target_do_not_abort(tmp_path):
     client, store = FakeClient(behavior), ProjectStore(tmp_path)
     execute(project, client, store)
     assert len(project.results) == 19
-    assert {i.requirement_id for i in open_issues(project)} == {"r002", "r003"}
+    assert {i.requirement_id for i in open_issues(project, include_warnings=True)} == {"r002"}
     unclear = next(r for r in project.results if r.requirement_id == "r003")
     assert unclear.status == "not_evidenced" and not unclear.evidence
     assert "interface is not defined" in unclear.clarification
-    assert next(i for i in open_issues(project) if i.requirement_id == "r003").status == "warning"
     assert next(r for r in project.results if r.requirement_id == "r004").status == "not_evidenced"
     assert len(client.calls) == 3
 
@@ -285,13 +413,77 @@ def test_unknown_cache_is_not_zero_or_hit(tmp_path):
     assert all(j.cache_read_tokens is None for j in project.analysis.jobs.values())
 
 
-def test_semantic_plan_exact_partition():
-    requirements = project_fixture(11).requirements
-    response = ComparisonPlanningResponse(
-        complete=True, packets=[{"topic": "All", "requirement_ids": ["r000", "r000"]}]
-    )
-    with pytest.raises(ValueError, match="exactly once"):
-        validate_plan(response, requirements, 10)
+def test_deterministic_plan_orders_first_assignments_and_partitions_the_catalogue():
+    from test_evidence_pipeline import fixture_project
+
+    project = project_fixture(8)
+    project.matrix = fixture_project(matrix=True).matrix
+    project.run.comparison_batch_size = 2
+    memberships = [
+        [],
+        ["c-other", "c-takt"],
+        ["c-takt"],
+        ["c-other"],
+        ["c-takt", "c-other"],
+        [],
+        ["c-takt"],
+        ["c-other"],
+    ]
+    for r, ids in zip(project.requirements, memberships, strict=True):
+        r.criterion_ids = ids
+    plan = plan_packets(project)
+    assert plan == plan_packets(project)
+    assert [p.requirement_ids for p in plan.packets] == [
+        ["r002", "r004"],
+        ["r006"],
+        ["r001", "r003"],
+        ["r007"],
+        ["r000", "r005"],
+    ]
+
+
+def test_comparison_reuses_each_supplier_requirement_pair(tmp_path):
+    project, store = project_fixture(40, 3), ProjectStore(tmp_path)
+    store.save(project)
+
+    def compare():
+        client = FakeClient()
+        runner = StructuredTaskRunner(project, client, store)
+        asyncio.run(run_catalogue_comparison(project, runner, run_stage, lambda *_: {}))
+        return [
+            (
+                session.requests[0]["source_data"]["supplier_id"],
+                [r["id"] for r in request["source_data"]["requirements"]],
+            )
+            for session, request in client.calls
+        ]
+
+    assert len(compare()) == 12
+    stage = project.analysis.stages["comparison"]
+    project.suppliers[0].internal_notes = "Nur für die Punkte relevant."
+    assert compare() == []
+    assert project.analysis.stages["comparison"] == stage
+    project.requirements[2].criterion_ids = ["c2"]
+    assert compare() == []
+    project.documents[1].sections[0].reader_metadata["model"] = "another-reader"
+    project.suppliers[0].name = "Neuer Anzeigename"
+    project.run.comparison_batch_size = 8
+    project.run.comparison_session_limit = 50
+    project.run.requested_input_tokens = project.run.job_input_tokens = 100000
+    assert compare() == []
+    assert project.analysis.stages["comparison"] == stage
+
+    project.requirements.append(project.requirements[0].model_copy(update={"id": "added"}))
+    assert sorted(compare()) == [(s.id, ["added"]) for s in project.suppliers]
+    project.requirements[0].text += " Provide installation within one week."
+    assert sorted(compare()) == [(s.id, ["r000"]) for s in project.suppliers]
+
+    # A new capture of the same file can change a judgment even if the cited quote survives.
+    project.documents[2].sections[0].text += " Installation requires a paid option."
+    calls = compare()
+    assert {supplier for supplier, _ in calls} == {"supplier-1"}
+    assert sorted(r for _, ids in calls for r in ids) == sorted(r.id for r in project.requirements)
+    assert len(project.results) == 41 * 3
 
 
 def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path):
@@ -309,16 +501,7 @@ def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path)
 
     class PipelineClient(FakeClient):
         async def run_structured_task(self, kind, payload, schema, model):
-            if kind == "comparison_planning":
-                return {
-                    "complete": True,
-                    "packets": [
-                        {
-                            "topic": "Requirements",
-                            "requirement_ids": [r["id"] for r in payload["requirements"]],
-                        }
-                    ],
-                }
+            assert kind != "comparison_planning"
             return await preparation.run_structured_task(kind, payload, schema, model)
 
     client, store = PipelineClient(), ProjectStore(tmp_path)
@@ -381,8 +564,8 @@ def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
                 data=SimpleNamespace(
                     model="offline-model",
                     reasoning_effort="high",
-                    input_tokens=199900,
-                    output_tokens=200,
+                    input_tokens=190000,
+                    output_tokens=11000,
                     reasoning_tokens=100,
                     cache_read_tokens=0,
                 ),
@@ -391,9 +574,13 @@ def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
         return response
 
     client = FakeClient(behavior, telemetry=False)
-    execute(project, client, ProjectStore(tmp_path))
+    store = ProjectStore(tmp_path)
+    execute(project, client, store)
     assert len(client.sessions) == 2
     assert len(project.results) == 20
+    runner = StructuredTaskRunner(project, client, store)
+    probe = "user:\n" + next(iter(project.analysis.jobs.values())).prompt
+    assert runner.budget.check_input(probe) >= 190000
     assert (
         next(iter(project.analysis.comparison_sessions.values())).close_reason == "context_budget"
     )
@@ -443,17 +630,13 @@ def test_context_loss_restarts_with_original_offer_and_no_prior_answers(tmp_path
     assert "Die Montage ist enthalten." not in json.dumps(client.sessions[1].requests[0])
 
 
-def test_partly_read_supplier_continues_with_visible_source_warning(tmp_path):
+def test_partly_read_supplier_compares_available_sources_without_duplicate_notice(tmp_path):
     project, client = project_fixture(10, 2), FakeClient()
     project.documents[1].read_complete = False
     execute(project, client, ProjectStore(tmp_path))
     assert len(project.results) == 20
     assert {r.supplier_id for r in project.results} == {"supplier-0", "supplier-1"}
-    assert len(open_issues(project)) == 1 and not project.analysis.offers_complete
-    assert open_issues(project)[0].status == "warning"
-    # The package note is recorded once for the supplier, not repeated in each result.
-    assert "unvollständig" in open_issues(project)[0].reason
-    assert open_issues(project)[0].supplier_id == "supplier-0"
+    assert not open_issues(project, include_warnings=True) and project.analysis.offers_complete
     assert not any("unvollständig" in r.clarification for r in project.results)
     incomplete = next(
         call["source_data"]["offer_documents"][0]
@@ -478,13 +661,16 @@ def test_known_and_model_found_uncertainty_are_advisory_and_reusable(tmp_path):
     execute(project, client, store)
     assert len(project.results) == 20 and len(client.calls) == 2
     assert client.calls[0][1]["source_data"]["requirements"][0]["comparison_uncertainty"]
-    assert all(i.status == "warning" for i in open_issues(project))
-    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+    assert not open_issues(project, include_warnings=True)
+    assert next(r for r in project.results if r.requirement_id == "r000").clarification == ""
+    assert (
+        "Zielwert" in next(r for r in project.results if r.requirement_id == "r001").clarification
+    )
     assert all(r.status == "fulfilled" for r in project.results)
     resumed = FakeClient()
     execute(project, resumed, store)
     assert resumed.calls == []
-    assert {i.requirement_id for i in open_issues(project)} == {"r000", "r001"}
+    assert not open_issues(project, include_warnings=True)
 
 
 def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_path):
@@ -497,43 +683,25 @@ def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_pa
     assert resumed.calls == []
     assert len(project.results) == 3
     assert {r.supplier_id for r in project.results} == {"supplier-1"}
-    assert len([i for i in open_issues(project) if i.requirement_id]) == 3
-    assert all(i.status == "warning" for i in open_issues(project))
+    [issue] = open_issues(project, include_warnings=True)
+    assert (issue.status, issue.supplier_id, issue.requirement_id) == (
+        "blocked",
+        "supplier-0",
+        None,
+    )
+    from app.project_view import comparison_progress
+
+    assert comparison_progress(project)["open_pairs"] == 3
 
 
-def test_previous_stricter_comparison_prompt_reuses_only_valid_unchanged_rows(
-    tmp_path, monkeypatch
-):
-    from app import catalogue_comparison, prompt_registry
-
+def test_altered_result_repeats_only_its_own_pair(tmp_path):
     project, store = project_fixture(10), ProjectStore(tmp_path)
-    with monkeypatch.context() as old:
-        old.setattr(catalogue_comparison, "COMPARE_BATCH", prompt_registry.COMPARE_BATCH_LEGACY)
-        old.setitem(
-            prompt_registry.PROMPTS, "comparison_batch", ("1", prompt_registry.COMPARE_BATCH_LEGACY)
-        )
-        execute(project, FakeClient(), store)
-    preserved = [r.model_dump() for r in project.results]
-    resumed = FakeClient()
-    execute(project, resumed, store)
-    assert resumed.calls == []
-    assert [r.model_dump() for r in project.results] == preserved
-    # An altered result must not become valid merely because its prompt is supported.
+    execute(project, FakeClient(), store)
     project.results[0].evidence[0].quote = "Invented."
-    corrected = FakeClient()
-    execute(project, corrected, store)
-    assert len(corrected.calls) == 1
-    assert len(corrected.calls[0][1]["source_data"]["requirements"]) == 1
-
-
-def test_oversize_offer_never_gets_truncated_and_other_supplier_continues(tmp_path):
-    project, client = project_fixture(10, 2), FakeClient(telemetry=False)
-    project.run.job_input_tokens = 12000
-    project.documents[1].sections[0].text = "A very long original offer sentence. " * 2000
-    execute(project, client, ProjectStore(tmp_path))
-    assert len(project.results) == 10
-    assert len(client.sessions) == 1
-    assert len(open_issues(project)) == 10
+    client = FakeClient()
+    execute(project, client, store)
+    assert len(client.calls) == 1
+    assert [r["id"] for r in client.calls[0][1]["source_data"]["requirements"]] == ["r000"]
 
 
 def test_cancel_aborts_sdk_and_preserves_completed_packet(tmp_path):

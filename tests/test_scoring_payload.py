@@ -8,7 +8,7 @@ import pytest
 from test_scoring import Client, Store, project_fixture
 
 from app.budgeting import BudgetExceededError
-from app.models import Section
+from app.models import Evidence, Section
 from app.prompt_registry import SCORE_INSTRUCTION
 from app.scoring import PointResponse, _payload, _scoring_input, propose_scores
 from app.scoring_payload import (
@@ -100,7 +100,6 @@ def test_integrity_decoder_rejects_cycles():
 
 def repeated_offer_project():
     project = project_fixture()
-    project.run.analysis_mode = "catalogue_batched"
     text = "Support is available Monday to Friday; excluded on public holidays. " * 6
     for document in project.documents[1:]:
         document.sections.extend(
@@ -146,8 +145,63 @@ def test_original_offers_with_repeated_tables_fit_without_changing_budget_or_los
     assert payload == original
     assert unpack_scoring_payload(packed) == original
     assert [len(s["documents"][0]["sections"]) for s in original["suppliers"]] == [41, 41]
-    assert all("evidence" not in requirement for requirement in original["requirements"])
-    assert all(source["kind"] == "offer" for source in original["source_fragments"])
+    assert original["requirements"][0]["evidence"]
+
+
+def test_four_forty_page_offers_and_six_requirements_fit_the_ordinary_batched_prompt():
+    project = project_fixture()
+    project.run.analysis_mode = "catalogue_batched"
+    criterion = project.matrix.criteria[0]
+    project.requirements = [
+        project.requirements[0].model_copy(update={"id": f"r{i}"}) for i in range(6)
+    ]
+    criterion.requirement_ids = [r.id for r in project.requirements]
+    doc, supplier, result = project.documents[1], project.suppliers[0], project.results[0]
+    project.documents = project.documents[:1]
+    project.suppliers, project.results = [], []
+    for name in ("a", "b", "c", "d"):
+        sections = [
+            Section(
+                id=f"p{i}",
+                label=f"Page {i}",
+                text=(
+                    f"Cycle {i} for {name}. "
+                    + "Installation and service under the specified conditions. " * 52
+                )[:2800],
+            )
+            for i in range(40)
+        ]
+        document_id = f"offer-{name}"
+        project.documents.append(doc.model_copy(update={"id": document_id, "sections": sections}))
+        project.suppliers.append(
+            supplier.model_copy(update={"id": name, "document_id": document_id})
+        )
+        for r, s in zip(project.requirements, sections, strict=False):
+            project.results.append(
+                result.model_copy(
+                    update={
+                        "supplier_id": name,
+                        "requirement_id": r.id,
+                        "evidence": [
+                            Evidence(document_id=document_id, section_id=s.id, quote=s.text[:13])
+                        ],
+                    }
+                )
+            )
+    budget = TaskBudget.from_run(project.run)
+    payload = _payload(project, criterion)
+    selected, instruction = _scoring_input(payload, budget)
+    prompt = make_prompt("criterion_scoring", instruction, selected, PointResponse, budget)
+    assert selected is payload
+    assert budget.check_input(prompt) <= budget.input_tokens
+    assert sum(len(s.text) for d in project.documents[1:] for s in d.sections) == 4 * 40 * 2800
+    with pytest.raises(BudgetExceededError):
+        budget.check_input("".join(s.text for d in project.documents[1:] for s in d.sections))
+    assert sum(len(s["results"]) for s in payload["suppliers"]) == 24
+    assert len(payload["source_fragments"]) == 24
+    for document in project.documents[1:]:
+        for i, section in enumerate(document.sections):
+            assert prompt.count(section.text) == (1 if i < 6 else 0)
 
 
 def test_ordinary_payload_and_prompt_remain_identical_for_existing_job_cache(monkeypatch):

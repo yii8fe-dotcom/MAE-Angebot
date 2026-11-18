@@ -11,6 +11,7 @@ from .chat_store import ChatStore
 from .demo import create_demo
 from .desktop_bridge import router as desktop_router
 from .diagnostics import flush_diagnostics
+from .documents import MAX_FILE_BYTES
 from .engine import Engine
 from .matrix_standard import MatrixStandardStore
 from .portable_run import open_store
@@ -72,7 +73,8 @@ async def local_access(request: Request, call_next):
             length = int(request.headers.get("content-length", "0"))
         except ValueError:
             return JSONResponse({"detail": "Ungültige Uploadgröße."}, status_code=400)
-        if length > 110 * 1024 * 1024:
+        # Catalogue, reference and eight offers, plus multipart framing.
+        if length > 10 * MAX_FILE_BYTES + 1024 * 1024:
             return JSONResponse({"detail": "Der Upload ist zu groß."}, status_code=413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"

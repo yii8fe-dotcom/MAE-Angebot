@@ -352,8 +352,11 @@ def test_changed_source_rejects_stale_citation_without_stopping_another_criterio
     )
 
 
-def test_batched_scoring_receives_original_offer_order_tables_and_annexes_without_reference_blocks():
-    from app.scoring import _payload
+def test_batched_prompt_contains_only_cited_offer_sections_once_including_condition_sources():
+    from app.evidence_models import ConditionResult, SourceCitation
+    from app.prompt_registry import SCORE_INSTRUCTION
+    from app.scoring import PointResponse, _payload
+    from app.structured_tasks import TaskBudget, make_prompt
 
     project = project_fixture()
     project.run.analysis_mode = "catalogue_batched"
@@ -381,18 +384,47 @@ def test_batched_scoring_receives_original_offer_order_tables_and_annexes_withou
     )
     project.documents.append(annex)
     project.suppliers[0].document_ids = [offer.id, annex.id]
-    payload = _payload(project, project.matrix.criteria[0])
-
-    suppliers = {s["supplier_id"]: s for s in payload["suppliers"]}
-    assert [d["document_id"] for d in suppliers["a"]["documents"]] == [offer.id, annex.id]
-    assert [s["id"] for s in suppliers["a"]["documents"][0]["sections"]] == ["s1", "timing-table"]
-    assert suppliers["a"]["documents"][0]["sections"][1] == offer.sections[1].model_dump(
-        exclude={"reading_attempts"}, exclude_none=True
+    result = project.results[0]
+    result.status, result.clarification = "partial", "Dauer nach Kaltstart?"
+    whole = ConditionResult(
+        complete=True,
+        condition_id="req:whole",
+        **result.model_dump(include={"status", "rationale", "evidence", "clarification"}),
     )
-    assert suppliers["a"]["documents"][1]["sections"][0]["text"] == annex.sections[0].text
-    assert [d["document_id"] for d in suppliers["b"]["documents"]] == ["offer-b"]
+    result.condition_results = [whole]
+    criterion = project.matrix.criteria[0]
+    criterion.rubric = "  Project-specific rule.\nUnchanged.  "
+    payload = _payload(project, criterion)
+    row = payload["suppliers"][0]
+    assert "condition_results" not in row["results"][0]
+    assert result.clarification not in str(row["data_gaps"])
+    assert payload["rubric"] == criterion.rubric
+
+    whole.evidence.append(
+        SourceCitation(document_id=annex.id, section_id="exception", quote="warm-up")
+    )
+    payload = _payload(project, criterion)
+    assert (
+        payload["suppliers"][0]["results"][0]["condition_results"][0]["evidence"][-1]["quote"]
+        == "warm-up"
+    )
+    prompt = make_prompt(
+        "criterion_scoring",
+        SCORE_INSTRUCTION,
+        payload,
+        PointResponse,
+        TaskBudget.from_run(project.run),
+    )
+    assert offer.sections[1].text not in prompt and "timing-table" not in prompt
+    assert all("documents" not in s for s in payload["suppliers"])
+    assert all(
+        set(s) == {"document_id", "section_id", "label", "text"}
+        for s in payload["source_fragments"]
+    )
+    for section in (offer.sections[0], annex.sections[0], project.documents[2].sections[0]):
+        assert prompt.count(section.text) == 1
     assert "evidence" not in payload["requirements"][0]
-    assert all(source["kind"] == "offer" for source in payload["source_fragments"])
+    assert list(payload).index("supplier_information") < list(payload).index("criterion")
 
 
 def test_missing_annex_remains_visible_while_the_available_offer_is_scored():
@@ -407,8 +439,10 @@ def test_missing_annex_remains_visible_while_the_available_offer_is_scored():
     assert score.points == 10 and score.warnings == []
 
 
-def test_no_assigned_requirements_still_compares_criterion_against_original_offers():
+@pytest.mark.parametrize("mode", ["targeted", "exhaustive"])
+def test_no_assigned_requirements_still_compares_criterion_against_original_offers(mode):
     project, client = project_fixture(), Client()
+    project.run.analysis_mode = mode
     project.matrix.criteria[0].requirement_ids = []
     project.requirements[0].criterion_ids = []
     assert asyncio.run(propose_scores(project, client, Store()))
@@ -495,6 +529,10 @@ def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier
     assert len(client.calls) == 1
     assert [s.points for s in project.matrix.scores] == [10, None]
     assert any("Keine aktiven Angebotsdokumente" in w for w in project.matrix.scores[1].warnings)
+    from app.processing_issues import open_issues
+
+    # The missing offer is one open point at the supplier; its empty cell is a consequence.
+    assert not open_issues(project, "scoring") and not project.analysis.review_required
 
 
 def test_every_readable_offer_receives_points_instead_of_an_open_cell():
@@ -534,55 +572,3 @@ def test_score_warnings_are_limited_to_two_short_notes():
     client.response["scores"][0]["warnings"] = ["Hinweis 1", "Hinweis 1", "Hinweis 2", "Hinweis 3"]
     assert asyncio.run(propose_scores(project, client, Store()))
     assert project.matrix.scores[0].warnings == ["Hinweis 1", "Hinweis 2"]
-
-
-def test_scoring_archives_and_migrates_only_known_historical_factual_gates():
-    from app.processing_issues import note_issue
-
-    class ArchivingStore(Store):
-        def __init__(self):
-            super().__init__()
-            self.archives = []
-
-        def archive(self, project, reason):
-            self.archives.append((project.model_copy(deep=True), reason))
-
-    project, client, store = project_fixture(), Client(), ArchivingStore()
-    reasons = [
-        "Die Anforderung enthält ungeklärten Referenzkontext.",
-        "Es liegt kein vergleichbarer Anforderungskatalog vor.",
-        "Dieses eingebettete Objekt kann nicht erfasst werden.",
-        "Nicht erfasste Word-Objekte sind in der Quellenansicht aufgeführt.",
-    ]
-    migrated = [
-        note_issue(project, "reference", f"old-{index}", blocked=True, reason=reason)
-        for index, reason in enumerate(reasons)
-    ]
-    untouched = [
-        note_issue(project, "reference", "failed", reason=reasons[0]),
-        note_issue(
-            project, "reference", "technical", blocked=True, reason="Kontextbudget überschritten."
-        ),
-        note_issue(project, "reference", "unknown", blocked=True, reason=reasons[0] + " Zusatz"),
-    ]
-    prior_issues = {
-        i: issue.model_dump() for i, issue in project.analysis.processing_issues.items()
-    }
-    old_revision = project.matrix.revision
-    assert asyncio.run(propose_scores(project, client, store))
-
-    assert len(client.calls) == 1 and len(store.archives) == 1
-    assert project.matrix.revision == old_revision + 1
-    assert all(
-        store.archives[0][0].analysis.processing_issues[i].status == "blocked" for i in migrated
-    )
-    for identifier in migrated:
-        assert project.analysis.processing_issues[identifier].model_dump() == {
-            **prior_issues[identifier],
-            "status": "warning",
-        }
-    for identifier in untouched:
-        assert (
-            project.analysis.processing_issues[identifier].model_dump() == prior_issues[identifier]
-        )
-    assert [s.points for s in project.matrix.scores] == [10, 7]

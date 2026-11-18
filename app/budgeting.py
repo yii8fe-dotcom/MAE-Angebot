@@ -1,11 +1,4 @@
-"""Conservative packet estimates, distinct from provider tokens and UTF-8 safety caps.
-
-No arbitrary-input tokenizer is exposed by pinned Copilot SDK 1.0.13. calibrated-v1
-charges one unit per TWO ASCII letters/digits (2x the common 4-char heuristic), one
-per punctuation, whitespace pair, and every non-ASCII UTF-8 byte. This intentionally
-overestimates ordinary technical prose. It is an estimate, never a provider guarantee.
-utf8-bound remains available. No content is truncated to meet either budget.
-"""
+"""Local packet estimates and provider-reported output limits."""
 
 import math
 import re
@@ -31,7 +24,9 @@ def output_exceeds_budget(
     return measured > tokens or len(text.encode("utf-8")) > byte_limit
 
 
-def estimate_tokens(text: str, strategy="calibrated-v1") -> int:
+def estimate_tokens(text: str, strategy="calibrated-v2") -> int:
+    if strategy == "calibrated-v2":
+        return (len(text.encode("utf-8")) * 2 + 4) // 5
     if strategy == "utf8-bound":
         return len(text.encode("utf-8"))
     if strategy != "calibrated-v1":

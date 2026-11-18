@@ -55,11 +55,12 @@ def p(text, props=""):
     return f"<w:p>{props}<w:r><w:t xml:space='preserve'>{text}</w:t></w:r></w:p>"
 
 
-def image_word():
+def image_word(count=1):
     binary = io.BytesIO()
     Image.new("RGB", (20, 20), "white").save(binary, format="PNG")
     return word(
-        p("Bildbezug") + '<w:p><w:r><w:drawing><a:blip r:embed="img"/></w:drawing></w:r></w:p>',
+        p("Bildbezug")
+        + '<w:p><w:r><w:drawing><a:blip r:embed="img"/></w:drawing></w:r></w:p>' * count,
         {
             "word/media/picture.png": binary.getvalue(),
             "word/_rels/document.xml.rels": '<Relationships><Relationship Id="img" Target="media/picture.png"/></Relationships>',
@@ -111,8 +112,9 @@ def test_word_inventory_preserves_auxiliary_sources_table_spans_and_version_ids(
 
 
 def test_unsupported_objects_are_never_reported_as_complete(tmp_path):
-    document = read_document("Quelle.docx", word("<w:p><w:r><w:object/></w:r></w:p>"), "reference")
-    assert document.unprocessed_objects and not document.read_complete
+    data = word("<w:p><w:r><w:object/>" + '<a:blip r:embed="missing"/>' * 2 + "</w:r></w:p>")
+    document = read_document("Quelle.docx", data, "reference")
+    assert len(document.unprocessed_objects) == 1 and len(document.images) == 2
     project = Project(
         name="Offline",
         is_demo=False,
@@ -121,9 +123,12 @@ def test_unsupported_objects_are_never_reported_as_complete(tmp_path):
         suppliers=[],
         run=Run(**resolve_budgets({"context_tokens": 328000, "max_output_tokens": 128000})),
     )
-    assert asyncio.run(prepare_documents(project, object(), ProjectStore(tmp_path)))
-    assert not document.read_complete
-    assert any(i.status == "warning" for i in project.analysis.processing_issues.values())
+    store = ProjectStore(tmp_path)
+    for _ in range(2):
+        assert asyncio.run(prepare_documents(project, object(), store))
+        [notice] = project.analysis.processing_issues.values()
+        assert (notice.status, notice.document_id) == ("warning", document.id)
+        assert "3" in notice.reason
     assert not document.read_complete
 
 
@@ -173,16 +178,64 @@ def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path,
     assert len([s for s in document.sections if s.kind == "visual_description"]) == 1
 
 
+def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_path, monkeypatch):
+    from app.vision_reader import WordImageReading
+
+    async def scenario():
+        project = project_fixture()
+        document = read_document("Bilder.docx", image_word(6), "reference")
+        project.documents = [document]
+        project.run.text_concurrency = 1
+        store = ProjectStore(tmp_path)
+        calls, release = [], asyncio.Event()
+        ids = [image.id for image in document.images]
+
+        async def read(client, doc, image, *_args, **_kwargs):
+            calls.append(image.id)
+            if len(calls) == 4:
+                project.run.pause_requested = True
+                release.set()
+            await asyncio.wait_for(release.wait(), 2)
+            return WordImageReading(
+                complete=True,
+                transcription=image.id,
+                description="Bild",
+                uncertainties=[],
+                is_blank=False,
+            ), {}
+
+        monkeypatch.setattr("app.preprocessing.read_word_image", read)
+        assert not await prepare_documents(project, None, store)
+        assert calls == ids[:4]
+        assert not document.read_complete
+        assert [i.status for i in document.images] == ["completed"] * 4 + ["pending"] * 2
+        store = ProjectStore(tmp_path)
+        project = store.get(project.id)
+        project.run.pause_requested = False
+        assert await prepare_documents(project, None, store)
+        assert calls == ids
+        document = project.documents[0]
+        assert document.read_complete
+        assert [s.text for s in document.sections if s.kind == "image"] == ids
+        images = [s for s in document.sections if s.kind in {"image", "visual_description"}]
+        assert all(
+            description.parent_id == image.id
+            for image, description in zip(images[::2], images[1::2], strict=True)
+        )
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     "context,prompt,expected",
-    [(328000, 200000, 200000), (1050000, 922000, 250000), (240000, 230000, 230000)],
+    [(328000, 200000, 200000), (1050000, 922000, 922000), (240000, 230000, 230000)],
 )
 def test_budgets_use_prompt_limit_and_answer_reserve(context, prompt, expected):
     requested = StartRequest(mode="copilot")
     result = resolve_budgets(
         {"context_tokens": context, "max_prompt_tokens": prompt, "max_output_tokens": 128000}
     )
-    assert requested.job_input_tokens == 250000 and requested.output_tokens is None
+    assert requested.job_input_tokens is requested.output_tokens is None
     assert result["job_input_tokens"] == expected and result["output_tokens"] == 128000
     assert result["job_input_tokens"] + result["context_reserve_tokens"] < context
     # Response space is resolved for the actual serialized prompt, not the input ceiling.
@@ -370,7 +423,13 @@ class SemanticModel:
         if kind == "mapping":
             return {
                 "complete": True,
-                "matches": [{"criterion_id": "c-montage", "rationale": "Montage"}],
+                "rows": [
+                    {
+                        "id": r["id"],
+                        "matches": [{"criterion_id": "c-montage", "rationale": "Montage"}],
+                    }
+                    for r in payload["requirements"]
+                ],
             }
         if kind == "requirement_conditions":
             return {"complete": True, "segments": [payload["requirement"]["text"]]}
@@ -606,18 +665,29 @@ def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_stat
         class Model:
             async def run_structured_task(self, task, payload, *_):
                 observed.append(payload)
-                return answer(context if len(observed) == 1 else primary)
+                if task == "citation_correction":
+                    return {
+                        "complete": True,
+                        "rows": [
+                            {
+                                "id": payload["items"][0]["id"],
+                                "evidence": answer(primary)[field][0]["evidence"],
+                            }
+                        ],
+                    }
+                return answer(context)
 
         runner = StructuredTaskRunner(project, Model(), ProjectStore(tmp_path))
         values = await bundle_source_task(
             runner, bundle, kind, EXTRACT if kind == "reference" else CLAIMS, response_model
         )
         assert len(observed) == 2
-        assert observed[1]["_validation_retry"]["errors"][0]["rule"] == "primary_source_anchor"
+        assert "primary_fragment_ids" in observed[1]["items"][0]["reasons"][0]
         assert observed[0]["source_fragments"] == observed[1]["source_fragments"]
         assert any(f["text"] == context.text for f in observed[1]["source_fragments"])
         accepted = getattr(values[0][1], field)
-        assert len(accepted) == 1 and accepted[0].evidence[0].quote == "Montage"
+        assert len(accepted) == 1
+        assert {e.quote for e in accepted[0].evidence} == {context.text, primary.text}
         # The same original is valid in its OWN primary extraction task.
         _validate_source_response(response_model.model_validate(answer(context)), units, [context])
 
@@ -670,7 +740,7 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
                 )
                 for i in range(20)
             ]
-        project.run.job_input_tokens = 14000
+        project.run.job_input_tokens = 8000 if repair_overflow else 14000
         model = SemanticModel()
         runner = StructuredTaskRunner(project, model, ProjectStore(tmp_path))
         original_run = runner.run
@@ -696,7 +766,10 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
             for e in payload["elements"]:
                 source = next(s for s in document.sections if s.id == e["section_id"])
                 assert e["text"] == source.text[e["start"] : e["end"]]
-        assert all(j.input_tokens_bound <= 14000 for j in project.analysis.jobs.values())
+        assert all(
+            j.input_tokens_bound <= project.run.job_input_tokens
+            for j in project.analysis.jobs.values()
+        )
 
     asyncio.run(scenario())
 

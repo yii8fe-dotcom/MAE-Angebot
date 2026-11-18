@@ -179,7 +179,7 @@ def test_stale_matrix_revision_and_mutated_template_are_rejected_without_changes
     assert current["matrix"]["template"] == body["template"]
 
 
-def test_profile_preview_is_read_only_and_application_invalidates_semantic_results(client):
+def test_profile_change_preserves_comparisons_and_resets_mapping_and_scores(client):
     stored = seed_evidence(client, import_project(client))
     path = f"/api/projects/{stored.id}"
     before = stored.model_dump()
@@ -193,9 +193,68 @@ def test_profile_preview_is_read_only_and_application_invalidates_semantic_resul
     after = response.json()
     assert after["matrix"]["profile_id"] == "cgp-04"
     assert all(c["id"].startswith("cgp-04:") for c in after["matrix"]["criteria"])
-    assert not after["results"] and not after["matrix"]["scores"]
+    assert after["results"] == before["results"]
+    assert not after["matrix"]["scores"]
+    assert not after["requirements"][0]["criterion_ids"]
     assert "seed-job" in after["analysis"]["jobs"]
-    assert not after["analysis"]["reference_complete"]
+    assert after["analysis"]["reference_complete"]
+
+
+@pytest.mark.parametrize("edit", ["add", "text", "remove", "mapping"])
+def test_manual_edit_only_invalidates_its_own_judgments_and_dependent_points(client, edit):
+    from app.catalogue_comparison import pair_key
+    from app.evidence_models import ComparisonReceipt
+    from app.matrix_models import ManualRequirement
+
+    project = seed_evidence(client, import_project(client))
+    first, second = project.matrix.criteria[:2]
+    manual = ManualRequirement(
+        id="manual-local", title="Support", text="Reply within 24 h", criterion_ids=[second.id]
+    )
+    if edit != "add":
+        project.matrix.manual_requirements.append(manual)
+        project.requirements.append(Requirement(**manual.model_dump(), source="Manual"))
+        project.results.extend(
+            [r.model_copy(update={"requirement_id": manual.id}) for r in project.results]
+        )
+    for r in project.results:
+        project.analysis.comparison_receipts[pair_key(r.supplier_id, r.requirement_id)] = (
+            ComparisonReceipt(
+                input_fingerprint=r.input_fingerprint, output_fingerprint="out", job_id="job"
+            )
+        )
+    project.matrix.scores.extend(
+        [s.model_copy(update={"criterion_id": second.id}) for s in project.matrix.scores]
+    )
+    client.app.state.store.save(project)
+    body = project.matrix.model_dump()
+    if edit == "add":
+        body["manual_requirements"].append(manual.model_dump())
+    elif edit == "remove":
+        body["manual_requirements"].clear()
+    elif edit == "text":
+        body["manual_requirements"][0]["text"] = "Reply within 2 h"
+    else:
+        body["manual_requirements"][0]["criterion_ids"] = [first.id]
+    response = client.put(f"/api/projects/{project.id}/matrix", json=body)
+    assert response.status_code == 200, response.text
+    expected = [r for r in project.results if r.requirement_id != manual.id or edit == "mapping"]
+    updated = response.json()
+    assert updated["results"] == [r.model_dump() for r in expected]
+    assert set(updated["analysis"]["comparison_receipts"]) == {
+        pair_key(r.supplier_id, r.requirement_id) for r in expected
+    }
+    assert {s["criterion_id"] for s in updated["matrix"]["scores"]} == (
+        set() if edit == "mapping" else {first.id}
+    )
+    effective = {r["id"]: r for r in updated["requirements"]}
+    if edit == "remove":
+        assert manual.id not in effective
+    else:
+        entry = body["manual_requirements"][0]
+        assert effective[manual.id]["text"] == entry["text"]
+        assert effective[manual.id]["criterion_ids"] == entry["criterion_ids"]
+    assert updated["requirements"][0]["criterion_ids"] == [first.id]
 
 
 def test_weight_preview_accepts_unsaved_criteria_without_mutating_project(client):

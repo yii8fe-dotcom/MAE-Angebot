@@ -34,7 +34,7 @@ def test_default_uses_reported_output_without_an_application_ceiling(maximum):
     resolved = resolve_budgets({"context_tokens": 1050000, "max_output_tokens": maximum})
     assert StartRequest(mode="copilot").output_tokens is None
     assert resolved["output_tokens"] == resolved["provider_output_tokens"] == maximum
-    assert resolved["job_input_tokens"] == 250000
+    assert resolved["job_input_tokens"] == 1050000 - 8192 - 1
 
 
 def test_explicit_api_budget_above_old_32000_ceiling_is_checked_against_provider():
@@ -67,16 +67,27 @@ def provider_project():
     return current
 
 
-@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v1"])
+@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v1", "calibrated-v2"])
 def test_full_prompt_reports_provider_maximum_without_hidden_byte_ceiling(strategy):
     current = provider_project()
     current.run.budget_strategy = strategy
     budget = TaskBudget.from_run(current.run)
-    prompt = make_prompt("mapping", "Map", {"criteria": []}, CriteriaMappingResponse, budget)
+    prompt = make_prompt(
+        "mapping",
+        "Map",
+        {"criteria": [], "requirements": [{"id": "r"}]},
+        CriteriaMappingResponse,
+        budget,
+    )
     body = json.loads(prompt)
     assert body["max_output_tokens"] == 128000
-    assert body["output_budget_policy"] == PROVIDER_OUTPUT_POLICY
-    assert "max_output_utf8_bytes" not in body
+    assert list(body) == [
+        "task",
+        "instruction",
+        "output_schema",
+        "source_data",
+        "max_output_tokens",
+    ]
     assert (
         budget.check_input(prompt) + body["max_output_tokens"] + budget.reserve
         <= budget.context_tokens
@@ -98,9 +109,19 @@ def test_provider_answers_and_diagnostic_replay_share_output_rules(tmp_path, opt
     async def scenario():
         current, store, client = provider_project(), ProjectStore(tmp_path), UsageClient(**options)
         # A compressible complete JSON response above the old UTF-8/estimate caps.
-        client.text = json.dumps({"complete": True, "matches": [], "unmapped_reason": "x" * 520000})
+        client.text = json.dumps(
+            {
+                "complete": True,
+                "rows": [{"id": "r", "matches": [], "unmapped_reason": "x" * 520000}],
+            }
+        )
         runner = StructuredTaskRunner(current, client, store)
-        operation = runner.run("mapping", "Map", {"criteria": []}, CriteriaMappingResponse)
+        operation = runner.run(
+            "mapping",
+            "Map",
+            {"criteria": [], "requirements": [{"id": "r"}]},
+            CriteriaMappingResponse,
+        )
         if accepted:
             await operation
         else:
@@ -126,7 +147,10 @@ def test_provider_answers_and_diagnostic_replay_share_output_rules(tmp_path, opt
             restored_store = ProjectStore(tmp_path)
             restored = restored_store.get(current.id)
             await StructuredTaskRunner(restored, client, restored_store).run(
-                "mapping", "Map", {"criteria": []}, CriteriaMappingResponse
+                "mapping",
+                "Map",
+                {"criteria": [], "requirements": [{"id": "r"}]},
+                CriteriaMappingResponse,
             )
             assert client.calls == 1  # durable reuse under identical provider policy
 
@@ -137,7 +161,7 @@ def test_output_maximum_does_not_bypass_schema_or_completeness(tmp_path):
     async def scenario():
         current, store, client = provider_project(), ProjectStore(tmp_path), UsageClient(events=0)
         runner = StructuredTaskRunner(current, client, store)
-        for text in ('{"complete":', '{"complete":false,"matches":[],"unmapped_reason":"pending"}'):
+        for text in ('{"complete":', '{"complete":false,"rows":[]}'):
             client.text = text
             with pytest.raises(TaskValidationError):
                 await runner.run(

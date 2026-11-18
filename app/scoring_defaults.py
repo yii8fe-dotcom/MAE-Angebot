@@ -39,8 +39,8 @@ zero or invent commitments, external supplier experience, thresholds, properties
 Template examples are not binding supplier commitments. Keep mandatory compliance separate
 from relative scoring. Mark limitations openly; no proposal implies human confirmation."""
 
-DEFAULT_RUBRIC_VERSION = "relative-best-ten-v3"
-DEFAULT_SCORING_RUBRIC = """Use the criterion title, effective explanation and assigned requirements
+BEST_TEN_RUBRIC_VERSION = "relative-best-ten-v3"
+BEST_TEN_SCORING_RUBRIC = """Use the criterion title, effective explanation and assigned requirements
 to compare all suppliers under the same project conditions using the original offers, the
 validated findings and any internal_information about a supplier. Decide on the available
 evidence like an experienced buyer; gaps and open details never stop the assessment.
@@ -60,10 +60,15 @@ if no supplier has relevant information, all receive 10 (neutral for the ranking
 Never invent commitments, thresholds, properties or weights. Template examples are not supplier
 commitments. Keep mandatory compliance separate from relative scoring."""
 
+DEFAULT_RUBRIC_VERSION = "relative-best-ten-v4"
+DEFAULT_SCORING_RUBRIC = """Compare the offered scope and commitments under the same project
+conditions, accounting for options, reservations and operating limits."""
+
 # Unchanged application defaults that may be replaced by the current default.
 KNOWN_DEFAULT_RUBRICS = {
     LEGACY_SCORING_RUBRIC: LEGACY_RUBRIC_VERSION,
     ADVISORY_SCORING_RUBRIC: ADVISORY_RUBRIC_VERSION,
+    BEST_TEN_SCORING_RUBRIC: BEST_TEN_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC: DEFAULT_RUBRIC_VERSION,
 }
 

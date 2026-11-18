@@ -84,7 +84,7 @@ def test_supported_text_formats_are_ready_for_analysis(extension, kind):
         (word_file("<w:p>"), "DOCX"),
         (word_file(""), "keinen auswertbaren Text"),
         (word_file("<w:p/>", "urn:invalid"), "gültiges Word-Dokument"),
-        (word_file("<w:p><w:r><w:t>" + "x" * 1_000_001 + "</w:t></w:r></w:p>"), "zu viel Text"),
+        (word_file("<w:p><w:r><w:t>" + "x" * 5_000_001 + "</w:t></w:r></w:p>"), "zu viel Text"),
     ],
 )
 def test_invalid_or_empty_word_files_are_rejected(data, message):

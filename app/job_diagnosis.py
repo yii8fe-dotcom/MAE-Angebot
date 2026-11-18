@@ -35,6 +35,8 @@ _KINDS = {
     "reference",
     "reference_context",
     "mapping",
+    "mapping_correction",
+    "citation_correction",
     "claim_extraction",
     "claim_routing",
     "offer",
@@ -51,6 +53,7 @@ _RESPONSES = (
     "ReferenceContextResponse",
     "MappingResponse",
     "CriteriaMappingResponse",
+    "CitationCorrectionResponse",
     "ClaimExtractionResponse",
     "ClaimRoutingResponse",
     "OfferResponse",
@@ -105,7 +108,7 @@ def read_job(directory, project_id, job_id):
 
 
 def job_contract(job):
-    from .structured_tasks import TASK_VERSION
+    from .structured_tasks import TASK_VERSION, job_key, prompt_schema
 
     if job.reasoning_effort not in {
         None,
@@ -132,8 +135,15 @@ def job_contract(job):
     from .scoring import PointResponse
 
     models.append(PointResponse)
+    legacy = "task_version" in body
     model = next(
-        (item for item in models if fingerprint(item.model_json_schema()) == schema_hash), None
+        (
+            item
+            for item in models
+            if (item.model_json_schema() if legacy else prompt_schema(item))
+            == body.get("output_schema")
+        ),
+        None,
     )
     if model is None or job.output_schema_hash != schema_hash:
         raise DiagnosisFailure("schema_version_unavailable")
@@ -142,18 +152,19 @@ def job_contract(job):
         or job.system_policy_version != SYSTEM_POLICY_VERSION
     ):
         raise DiagnosisFailure("system_or_prompt_drift")
-    if job.task_version != body.get("task_version") or job.task_version != prompt_version(job.kind):
+    if (legacy and job.task_version != body["task_version"]) or job.task_version != prompt_version(
+        job.kind
+    ):
         raise DiagnosisFailure("task_version_drift")
     if job.source_fingerprint != fingerprint(body["source_data"]):
         raise DiagnosisFailure("source_fingerprint_mismatch")
-    identity = fingerprint(
-        [
-            TASK_VERSION,
-            job.model,
-            {"reasoning_effort": job.reasoning_effort, "context_tier": job.context_tier},
-            SYSTEM,
-            job.prompt,
-        ]
+    options = {"reasoning_effort": job.reasoning_effort, "context_tier": job.context_tier}
+    identity = (
+        fingerprint([TASK_VERSION, job.model, options, SYSTEM, job.prompt])
+        if legacy
+        else job_key(
+            job.kind, job.model, options, job.prompt, job.budget_strategy, job.output_budget_policy
+        )
     )
     if job.fingerprint != identity or job.id != f"{job.kind}:{identity}":
         raise DiagnosisFailure("original_options_or_identity_drift")
@@ -164,11 +175,22 @@ def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
     from .claim_pipeline import validate_routes
     from .conditions import validate_plan
-    from .criterion_mapping import validate_mapping
-    from .evidence_pipeline import _validate_condition_packet, _validate_source_response
+    from .criterion_mapping import valid_mapping
+    from .evidence_pipeline import (
+        _source_evidence,
+        _validate_condition_packet,
+        _validate_source_response,
+    )
     from .positive_safety import validate_safety
 
     data, kind = body["source_data"], body["task"]
+
+    def sources():
+        return [
+            evidence_models.SourceFragment.model_validate({"text": "", "label": "", **f})
+            for f in data["source_fragments"]
+        ]
+
     if kind in {
         "reference",
         "reference_context",
@@ -180,15 +202,14 @@ def _semantic(result, body, model):
         "ClaimExtractionResponse",
         "OfferResponse",
     }:
-        fragments = [
-            evidence_models.SourceFragment.model_validate(f) for f in data["source_fragments"]
-        ]
+        fragments = sources()
         primary = (
             [f for f in fragments if f.id in data["primary_fragment_ids"]]
             if data.get("extraction_scope") == "primary_with_context"
             else None
         )
-        _validate_source_response(result, fragments, primary)
+        if _validate_source_response(result, fragments, primary):
+            raise ValueError("Einträge benötigen eine Zitatkorrektur.")
     elif (
         kind in {"document_structuring", "document_structure_boundary"}
         and model is evidence_models.DocumentStructureResponse
@@ -196,8 +217,26 @@ def _semantic(result, body, model):
         from .document_structure import validate_structure
 
         validate_structure(result, data["primary_ids"], [e["id"] for e in data["elements"]])
-    elif kind == "mapping" and model is evidence_models.CriteriaMappingResponse:
-        validate_mapping(result, data["criteria"])
+    elif (kind, model) in {
+        ("mapping", evidence_models.CriteriaMappingResponse),
+        ("mapping_correction", evidence_models.CriteriaMappingResponse),
+        ("citation_correction", evidence_models.CitationCorrectionResponse),
+    }:
+        if kind == "citation_correction":
+            fragments = [
+                evidence_models.SourceFragment.model_validate(f) for f in data["source_fragments"]
+            ]
+            primary = [f for f in fragments if f.id in data["primary_fragment_ids"]]
+            requested = {i["id"] for i in data["items"]}
+            result.retain(
+                requested, lambda row: not _source_evidence(row.evidence, fragments, primary)[1]
+            )
+        else:
+            allowed = {c["id"] for c in data["criteria"]}
+            requested = {r["id"] for r in data["requirements"]}
+            result.retain(requested, lambda row: valid_mapping(row, allowed))
+        if len(result.rows) != len(requested):
+            raise ValueError("Gültige Antworten fehlen für angeforderte Zeilen.")
     elif kind == "requirement_conditions" and model is evidence_models.ConditionPlanResponse:
         validate_plan(result, data["requirement"]["text"])
     elif kind == "claim_routing" and model is evidence_models.ClaimRoutingResponse:
@@ -207,9 +246,7 @@ def _semantic(result, body, model):
 
         _validate_proposals(result, data)
     elif kind in {"comparison", "positive_safety", "comparison_resolution"}:
-        fragments = [
-            evidence_models.SourceFragment.model_validate(f) for f in data["source_fragments"]
-        ]
+        fragments = sources()
         if kind == "comparison" and model is evidence_models.ConditionPacket:
             _validate_condition_packet(result, fragments, data["requirement"])
         elif kind == "positive_safety" and model is evidence_models.SafetyResponse:
@@ -232,7 +269,7 @@ def validate_response(text, job, body, model, usage=None):
     outcome = {"schema_validation": "not_run", "semantic_validation": "not_run", "valid": False}
     usage = usage or {}
     byte_limit, token_limit = body.get("max_output_utf8_bytes"), body.get("max_output_tokens")
-    policy = body.get("output_budget_policy", "observed-response-v1")
+    policy = job.output_budget_policy
     if (
         type(token_limit) is not int
         or token_limit <= 0

@@ -1,14 +1,16 @@
 """Failure and audit integration of the SDK-backed path; all answers are simulated."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.catalogue_comparison import offer_projection, requirement_payload
 from app.comparison_sessions import SupplierConversation
-from app.models import StartRequest
+from app.models import Run, StartRequest
 from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
@@ -98,28 +100,38 @@ def test_any_reported_model_change_is_fatal_even_if_later_usage_matches(tmp_path
 
 
 def test_storage_failure_does_not_turn_uncommitted_rows_into_resume_cache(tmp_path, monkeypatch):
-    project, store = project_fixture(10), ProjectStore(tmp_path)
+    project, store = project_fixture(20), ProjectStore(tmp_path)
     original = store.save
-    failed = False
+    checkpoints = []
+
+    async def one_bad_row(session, request, response):
+        if len(session.owner.calls) == 2:
+            response["results"][0]["evidence"][0]["quote"] = "Invented."
+        return response
 
     def save(current):
-        nonlocal failed
-        if not failed and len(current.results) == 5:
-            failed = True
+        checkpoints.append(len(current.results))
+        if len(current.results) == 19:
+            assert len(open_issues(current, "comparison")) == 1
             raise OSError("Simulated storage failure")
         return original(current)
 
     monkeypatch.setattr(store, "save", save)
     with pytest.raises(OSError, match="storage failure"):
-        execute(project, FakeClient(), store)
+        execute(project, FakeClient(one_bad_row), store)
+    assert set(checkpoints) == {0, 10, 19}
     restored_store = ProjectStore(tmp_path)
     restored = restored_store.get(project.id)
-    assert len(project.results) == len(restored.results) == 4
+    for current in (project, restored):
+        assert len(current.results) == len(current.analysis.comparison_receipts) == 10
+        assert set(current.analysis.condition_plans) == {r.requirement_id for r in current.results}
+        assert not open_issues(current)
     restored.run.status = "running"
     client = FakeClient()
     execute(restored, client, restored_store)
-    assert len(restored.results) == 10
-    assert len(client.calls[0][1]["source_data"]["requirements"]) == 6
+    assert len(restored.results) == 20
+    assert len(client.calls) == 1
+    assert len(client.calls[0][1]["source_data"]["requirements"]) == 10
 
 
 def test_diagnostic_and_prompt_exports_distinguish_text_and_telemetry(tmp_path):
@@ -148,9 +160,33 @@ def test_diagnostic_and_prompt_exports_distinguish_text_and_telemetry(tmp_path):
 def test_versioned_new_default_has_no_fixed_response_ceiling():
     request = StartRequest(mode="copilot", model="selected-model", consent=True)
     assert request.analysis_mode == "catalogue_batched"
-    assert (request.comparison_batch_size, request.comparison_session_limit) == (10, 100)
+    assert (request.comparison_batch_size, request.comparison_session_limit) == (10, 1000)
     assert request.comparison_policy == "ten-by-hundred-v1"
-    assert request.output_tokens is None and request.job_input_tokens == 250000
+    assert request.output_tokens is request.job_input_tokens is None
+
+
+@pytest.mark.parametrize("limit", [10, 1000])
+def test_session_rotates_only_on_next_distinct_requirement(tmp_path, limit):
+    async def scenario():
+        project, client = project_fixture(1), FakeClient(telemetry=False)
+        project.run.comparison_session_limit = limit
+        runner = StructuredTaskRunner(project, client, ProjectStore(tmp_path))
+        conversation = SupplierConversation(
+            runner, "supplier-0", offer_projection(project.documents[1:]), "test"
+        )
+        await conversation.request([{"id": "first"}])
+        receipt = conversation.receipt
+        receipt.requirement_ids.extend(str(i) for i in range(limit - 1))
+        repeat = await conversation.request([{"id": "first"}], correction=True)
+        assert repeat.session_id == receipt.id
+        fresh = await conversation.request([{"id": "new"}])
+        assert receipt.close_reason == "requirement_limit" and fresh.session_id != receipt.id
+        await conversation.close()
+
+    asyncio.run(scenario())
+    for model, options in ((StartRequest, {"mode": "copilot"}), (Run, {})):
+        with pytest.raises(ValidationError):
+            model(**options, comparison_session_limit=1001)
 
 
 def test_newly_incomplete_offer_cannot_keep_stale_valid_results(tmp_path):
@@ -161,9 +197,7 @@ def test_newly_incomplete_offer_cannot_keep_stale_valid_results(tmp_path):
     execute(project, client, store)
     assert len(client.calls) == 1
     assert len(project.results) == 20
-    # The incomplete package is noted once for the supplier instead of in every result.
-    notes = [i for i in open_issues(project) if i.supplier_id == "supplier-0"]
-    assert len(notes) == 1 and "unvollständig" in notes[0].reason
+    assert not open_issues(project, include_warnings=True)
     assert not any("unvollständig" in r.clarification for r in project.results)
 
 

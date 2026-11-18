@@ -2,11 +2,19 @@
 
 from dataclasses import dataclass, field
 from itertools import pairwise
+from sys import maxsize
 
 from .budgeting import BudgetExceededError
 from .evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
 from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
-from .retrieval import assert_complete_coverage, document_fragments, fingerprint, partition_text
+from .retrieval import (
+    assert_complete_coverage,
+    document_fragments,
+    fingerprint,
+    fragment_payload,
+    model_source_fields,
+    partition_text,
+)
 from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
 from .validation_feedback import invalid_field
 
@@ -47,13 +55,13 @@ class SourceBundle:
             "structure_uncertainty": self.uncertainty,
             "primary_fragment_ids": [f.id for f in self.primary],
             "context_fragment_ids": [f.id for f in self.context],
-            "source_fragments": [f.model_dump() for f in self.sources],
+            "source_fragments": [fragment_payload(f) for f in self.sources],
         }
 
 
 def source_units(document, spans=None):
     """Whole native elements initially. Split intervals exist only after budget overflow."""
-    originals = {f.section_id: f for f in document_fragments(document, 8_000_000)}
+    originals = {f.section_id: f for f in document_fragments(document, maxsize)}
     if not spans:
         return originals
     result = {}
@@ -107,12 +115,10 @@ def structure_payload(document, units, *, neighbor_plans=None):
         "document_id": document.id,
         "document_name": document.name,
         "kind": document.kind,
-        "document_sha256": document.sha256,
-        "format_definitions": document.structure_metadata,
+        **model_source_fields({"format_definitions": document.structure_metadata}),
         "primary_ids": list(aliases.values()),
         "elements": [
-            {"id": aliases[identifier], **f.model_dump(exclude={"id"})}
-            for identifier, f in units.items()
+            {**fragment_payload(f), "id": aliases[identifier]} for identifier, f in units.items()
         ],
         "neighbor_plans": [
             {
@@ -122,13 +128,7 @@ def structure_payload(document, units, *, neighbor_plans=None):
             }
             for group in neighbor_plans or []
         ],
-        **(
-            {
-                "document_reading_warning": "Document capture is incomplete. Structure all available original elements and retain uncertainty about missing content."
-            }
-            if not document.read_complete
-            else {}
-        ),
+        **({"read_complete": False} if not document.read_complete else {}),
     }
 
 
@@ -420,15 +420,7 @@ async def structure_document(document, runner, rejections=None):
     assert_complete_coverage(list(stable.values()), [document])
     return DocumentStructurePlan(
         document_id=document.id,
-        fingerprint=fingerprint(
-            [
-                document.model_dump(),
-                runner.signature("document_structuring", STRUCTURE, DocumentStructureResponse),
-                runner.signature(
-                    "document_structure_boundary", STRUCTURE_BOUNDARY, DocumentStructureResponse
-                ),
-            ]
-        ),
+        fingerprint=structure_identity(document, runner),
         groups=groups,
         global_context_ids=sorted(global_ids),
         uncertainties=uncertainties,
@@ -439,86 +431,91 @@ async def structure_document(document, runner, rejections=None):
     )
 
 
-async def structure_documents(project, runner, documents):
-    from .evidence_pipeline import _record_coverage
-    from .processing_issues import note_issue, resolve_issue
+def structure_identity(document, runner):
+    return fingerprint(
+        [
+            document.model_dump(),
+            runner.signature("document_structuring", STRUCTURE, DocumentStructureResponse),
+            runner.signature(
+                "document_structure_boundary", STRUCTURE_BOUNDARY, DocumentStructureResponse
+            ),
+        ]
+    )
 
-    project.run.stage = "document_structuring"
+
+async def structure_and_record(project, runner, document, phase="document_structuring"):
+    from .evidence_pipeline import _record_coverage
+    from .processing_issues import note_issue, resolve_issue, retryable_failure
+
+    runner.check_pause()
     project.analysis.coverage = {
-        k: v for k, v in project.analysis.coverage.items() if v.phase != "structure"
+        k: v
+        for k, v in project.analysis.coverage.items()
+        if v.phase != "structure" or v.document_id != document.id
     }
-    for document in documents:
-        runner.check_pause()
-        warning_key = "reading:" + document.id
-        if not document.read_complete:
-            note_issue(
-                project,
-                "document_structuring",
-                warning_key,
-                warning=True,
-                document_id=document.id,
-                reason="Die Dokumenterfassung ist unvollständig; vorhandene Originalinhalte werden weiterverarbeitet.",
-            )
-        else:
-            resolve_issue(project, "document_structuring", warning_key)
-        if not any(s.text.strip() for s in document.sections):
-            project.analysis.document_plans.pop(document.id, None)
-            note_issue(
-                project,
-                "document_structuring",
-                document.id,
-                warning=True,
-                document_id=document.id,
-                reason="Keine lesbaren Originalinhalte vorhanden; das Dokument bleibt zur Klärung offen.",
-            )
-            runner.save()
-            continue
-        resolve_issue(project, "document_structuring", document.id)
-        project.run.current_document = document.id
-        runner.save()
-        # Use the same durable failure/resume handling as extraction. A terminal
-        # rejected structure response must be eligible for an explicit later retry.
-        rejections = []
-        plans = await runner.collect(
-            [document],
-            lambda item, rejections=rejections: structure_document(item, runner, rejections),
-            phase="document_structuring",
-            key=lambda item: item.id,
-            target=lambda item: {"document_id": item.id},
+    if not any(s.text.strip() for s in document.sections):
+        project.analysis.document_plans.pop(document.id, None)
+        note_issue(
+            project,
+            phase,
+            document.id,
+            blocked=True,
+            document_id=document.id,
+            reason="Keine lesbaren Originalinhalte vorhanden; das Dokument bleibt zur Klärung offen.",
         )
-        if not plans:
-            project.analysis.document_plans.pop(document.id, None)
-            continue
-        plan = plans[0][1]
-        runner.assert_current()
-        project.analysis.document_plans[document.id] = plan
-        units = source_units(document, plan.spans)
-        # The document stays usable with its fallback blocks, but the stage remains
-        # open and the rejected answers are requested again on an explicit resume.
-        rejected_key = document.id + ":rejected-structure"
-        if rejections:
-            for _, error in rejections:
-                runner.allow_retry_on_resume(error)
-            note_issue(
-                project,
-                "document_structuring",
-                rejected_key,
-                error=rejections[0][1],
-                document_id=document.id,
-                fragment_ids=[units[i].id for ids, _ in rejections for i in ids if i in units],
-            )
-        else:
-            resolve_issue(project, "document_structuring", rejected_key)
-        for job_id in plan.jobs:
-            response = runner.project.analysis.jobs[job_id].result
-            for group in response["groups"]:
-                for identifier in group["primary_ids"]:
-                    source_id = plan.model_id_maps.get(job_id, {}).get(identifier, identifier)
-                    _record_coverage(project, runner.store, units[source_id], "structure", job_id)
-        for warning in plan.uncertainties:
-            if warning not in project.analysis.warnings:
-                project.analysis.warnings.append(warning)
         runner.save()
+        return None
+    resolve_issue(project, phase, document.id)
+    if phase == "document_structuring":
+        project.run.current_document = document.id
+    runner.save()
+    # Use the same durable failure/resume handling as extraction. A terminal
+    # rejected structure response must be eligible for an explicit later retry.
+    rejections = []
+    plans = await runner.collect(
+        [document],
+        lambda item: structure_document(item, runner, rejections),
+        phase=phase,
+        key=lambda item: item.id,
+        target=lambda item: {"document_id": item.id},
+    )
+    if not plans:
+        project.analysis.document_plans.pop(document.id, None)
+        return None
+    plan = plans[0][1]
+    runner.assert_current()
+    project.analysis.document_plans[document.id] = plan
+    units = source_units(document, plan.spans)
+    # The document stays usable with its fallback blocks, but the stage remains
+    # open and the rejected answers are requested again on an explicit resume.
+    rejected_key = document.id + ":rejected-structure"
+    if rejections:
+        for _, error in rejections:
+            runner.allow_retry_on_resume(error)
+        note_issue(
+            project,
+            phase,
+            rejected_key,
+            error=next((e for _, e in rejections if retryable_failure(e)), rejections[0][1]),
+            document_id=document.id,
+            fragment_ids=[units[i].id for ids, _ in rejections for i in ids if i in units],
+        )
+    else:
+        resolve_issue(project, phase, rejected_key)
+    for job_id in plan.jobs:
+        response = runner.project.analysis.jobs[job_id].result
+        for group in response["groups"]:
+            for identifier in group["primary_ids"]:
+                source_id = plan.model_id_maps.get(job_id, {}).get(identifier, identifier)
+                _record_coverage(project, runner.store, units[source_id], "structure", job_id)
+    runner.save()
+    return plan
+
+
+async def structure_documents(project, runner, documents):
+    project.run.stage = "document_structuring"
+    for document in documents:
+        await structure_and_record(project, runner, document)
     project.run.current_document = None
     return True
 

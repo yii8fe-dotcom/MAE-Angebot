@@ -65,7 +65,8 @@ async def read_upload(upload: UploadFile):
     await upload.close()
     if not data or len(data) > MAX_FILE_BYTES:
         raise ValueError(
-            f"{clean_name(upload.filename or 'Datei')}: Bitte eine Datei mit Inhalt und höchstens 10 MB auswählen."
+            f"{clean_name(upload.filename or 'Datei')}: Bitte eine Datei mit Inhalt "
+            "und höchstens 50 MB auswählen."
         )
     return data
 

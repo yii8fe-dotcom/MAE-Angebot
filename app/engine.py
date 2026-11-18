@@ -23,8 +23,9 @@ from .diagnostics import (
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
+from .processing_issues import completion_retry, open_issues
+from .prompt_registry import prompt_version
 from .prompts import validate_assessment
-from .retrieval import review_source_fingerprint
 from .scoring import propose_scores
 from .structured_tasks import ProviderTaskError
 from .work_pool import PauseRequested
@@ -35,34 +36,55 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
     reader = request.reader_model or request.model
     evaluation_options = session_options(request)
     reader_options = session_options(request, reader=bool(request.reader_model))
-    reader_changed = (project.run.reader_model or project.run.model) != reader or session_options(
-        project.run, reader=True
-    ) != reader_options
+    reader_changed = bool(project.run.model) and (
+        (project.run.reader_model or project.run.model) != reader
+        or session_options(project.run, reader=True) != reader_options
+    )
     pipeline_changed = (
         bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
     )
-    changed = bool(project.run.model) and (
+    comparison_changed = bool(project.run.model) and (
         project.run.model != request.model
-        or reader_changed
         or session_options(project.run) != evaluation_options
         or project.run.analysis_mode != request.analysis_mode
-        or project.run.comparison_policy != request.comparison_policy
-        or project.run.comparison_batch_size != request.comparison_batch_size
-        or project.run.comparison_session_limit != request.comparison_session_limit
-        or project.run.mapping_model != request.mapping_model
+    )
+    mapping_changed = bool(project.run.model) and (
+        project.run.mapping_model != request.mapping_model
         or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
         or project.run.mapping_context_tier != request.mapping_context_tier
-        or project.run.budget_strategy != request.budget_strategy
-        or project.run.requested_input_tokens != request.job_input_tokens
-        or project.run.requested_output_tokens != request.output_tokens
     )
+    kept = project.results
+    if comparison_changed:
+        kept = kept_after_reset(project) if request.analysis_mode == "catalogue_batched" else []
+    elif pipeline_changed:
+        kept = kept_after_reset(project)
+    if request.analysis_mode == "catalogue_batched":
+        # Machine results of an earlier comparison instruction are assessed again.
+        current = {
+            "",
+            None,
+            prompt_version("comparison_batch"),
+            prompt_version("comparison_part_resolution"),
+        }
+        kept = [r for r in kept if r.reviewed_at or r.prompt_version in current]
+    reread = [
+        d
+        for d in project.documents
+        if d.active
+        and d.reader == "copilot_vision"
+        and (reader_changed or (d.reader_model is not None and d.reader_model != reader))
+    ]
     return SimpleNamespace(
         reader=reader,
         evaluation_options=evaluation_options,
         reader_options=reader_options,
         reader_changed=reader_changed,
+        comparison_changed=comparison_changed,
+        mapping_changed=mapping_changed,
         pipeline_changed=pipeline_changed,
-        changed=changed,
+        kept=kept,
+        reimports=word_reimports(project, pipeline_changed),
+        reread=reread,
     )
 
 
@@ -80,14 +102,9 @@ def word_reimports(project: Project, pipeline_changed: bool):
 
 def kept_after_reset(project: Project) -> list:
     """Results that survive a pipeline reset: person-reviewed with unchanged sources."""
-    return [
-        result
-        for result in project.results
-        if result.reviewed_at
-        and result.reviewer.strip()
-        and result.review_source_fingerprint
-        == review_source_fingerprint(project, result.requirement_id, result.supplier_id)
-    ]
+    from .catalogue_comparison import current_human_review
+
+    return [result for result in project.results if current_human_review(project, result)]
 
 
 def start_impact(project: Project, request: StartRequest) -> dict:
@@ -107,39 +124,21 @@ def start_impact(project: Project, request: StartRequest) -> dict:
             "scores_outdated": list(project.analysis.scores_outdated),
         }
     change = settings_change(project, request)
-    reimports = word_reimports(project, change.pipeline_changed)
-    resets = bool(change.changed or change.pipeline_changed or reimports)
-    if not resets:
-        kept = project.results
-    elif change.changed:
-        kept = []
-    else:
-        kept = kept_after_reset(project)
-    if request.analysis_mode == "catalogue_batched":
-        from .prompt_registry import prompt_version
-
-        # Machine results of an earlier comparison instruction are assessed again.
-        current = prompt_version("comparison_batch")
-        kept = [r for r in kept if r.reviewed_at or r.prompt_version in ("", None, current)]
     rereads = [
         d
         for d in project.documents
-        if d.active
-        and d.reader == "copilot_vision"
-        and (
-            not d.read_complete
-            or (resets and (d.reader_model != change.reader or change.reader_changed))
-        )
+        if d.active and d.reader == "copilot_vision" and (not d.read_complete or d in change.reread)
     ]
+    kept = len(change.kept)
     return {
-        "settings_changed": bool(change.changed),
+        "settings_changed": change.comparison_changed,
         "results_total": len(project.results),
-        "results_kept": len(kept),
-        "results_reset": len(project.results) - len(kept),
-        "pending_pairs": max(0, total_pairs - len(kept)),
+        "results_kept": kept,
+        "results_reset": len(project.results) - kept,
+        "pending_pairs": max(0, total_pairs - kept),
         "pages_to_read": sum(d.page_count or 0 for d in rereads),
         "documents_to_read": len(rereads),
-        "word_reimports": len(reimports),
+        "word_reimports": len(change.reimports),
         "scores_outdated": list(project.analysis.scores_outdated),
     }
 
@@ -209,7 +208,7 @@ class Engine:
 
             reparsed = {}
             change = settings_change(project, request)
-            for document in word_reimports(project, change.pipeline_changed):
+            for document in change.reimports:
                 data = original_word_bytes(document, self.store.directory)
                 fresh = read_document(document.name, data, document.kind)
                 fresh.id = document.id
@@ -220,10 +219,8 @@ class Engine:
             reader = change.reader
             evaluation_options = change.evaluation_options
             reader_options = change.reader_options
-            reader_changed = change.reader_changed
-            pipeline_changed = change.pipeline_changed
-            changed = change.changed
-            if changed or pipeline_changed or reparsed:
+            reset = change.comparison_changed or change.pipeline_changed
+            if reset or change.mapping_changed or change.reader_changed or reparsed:
                 reason = (
                     "Word-Importer geändert; Originale neu eingelesen"
                     if reparsed
@@ -239,27 +236,30 @@ class Engine:
                         "created_at": now(),
                     }
                 )
-                project.results = [] if changed else kept_after_reset(project)
-                if pipeline_changed:
-                    project.analysis.version = EVIDENCE_VERSION
-                project.analysis.document_plans = {}
-                project.analysis.stages = {}
-                project.analysis.processing_issues = {}
-                project.analysis.requirement_context_ids = {}
-                project.analysis.comparison_plan = None
-                project.analysis.comparison_receipts = {}
-                project.analysis.comparison_sessions = {}
-                if request.analysis_mode == "catalogue_batched":
-                    # The archived revision keeps the old pipeline's evidence.
-                    # Its claim index must not appear as work of the new mode.
-                    project.analysis.claims = []
-                    project.analysis.claim_routes = []
-                    project.analysis.candidate_graph = {}
-                    project.analysis.uncertain_offer_fragment_ids = []
-                    project.analysis.condition_plans = {}
-                    project.analysis.coverage = {}
-                    project.analysis.planned_comparison_packets = 0
-                project.analysis.reference_complete = project.analysis.offers_complete = False
+                if reset:
+                    if change.pipeline_changed:
+                        project.analysis.version = EVIDENCE_VERSION
+                    project.analysis.document_plans = {}
+                    project.analysis.stages = {}
+                    project.analysis.processing_issues = {}
+                    project.analysis.requirement_context_ids = {}
+                    project.analysis.comparison_plan = None
+                    project.analysis.comparison_receipts = {}
+                    project.analysis.comparison_sessions = {}
+                    project.analysis.offer_partitions.clear()
+                    project.analysis.criterion_part_evidence.clear()
+                    project.analysis.criterion_evidence.clear()
+                    if request.analysis_mode == "catalogue_batched":
+                        # The archived revision keeps the old pipeline's evidence.
+                        # Its claim index must not appear as work of the new mode.
+                        project.analysis.claims = []
+                        project.analysis.claim_routes = []
+                        project.analysis.candidate_graph = {}
+                        project.analysis.uncertain_offer_fragment_ids = []
+                        project.analysis.condition_plans = {}
+                        project.analysis.coverage = {}
+                        project.analysis.planned_comparison_packets = 0
+                    project.analysis.reference_complete = project.analysis.offers_complete = False
                 if project.matrix:
                     project.matrix.revision += 1
                     project.matrix.history.append(
@@ -270,15 +270,14 @@ class Engine:
                     )
                     for score in project.matrix.scores:
                         score.confirmed = score.manual = False
-                for document in project.documents:
-                    if (
-                        document.active
-                        and document.reader == "copilot_vision"
-                        and (document.reader_model != reader or reader_changed)
-                    ):
-                        document.sections = []
-                        document.read_complete = False
-                        document.reader_model = None
+            # The preview counts exactly these results; the comparison would drop the rest.
+            project.results = change.kept
+            for document in change.reread:
+                document.sections = []
+                document.read_complete = False
+                document.reader_model = None
+            if change.reread:
+                project.analysis.reference_complete = project.analysis.offers_complete = False
             if reparsed:
                 project.documents = [reparsed.get(d.id, d) for d in project.documents]
                 project.analysis.reference_complete = project.analysis.offers_complete = False
@@ -296,9 +295,8 @@ class Engine:
             project.run.requested_input_tokens = request.job_input_tokens
             project.run.requested_output_tokens = request.output_tokens
             project.run.context_reserve_tokens = 8192
-            # Pending only: never reject a valid large output before model discovery.
-            project.run.job_input_tokens = min(request.job_input_tokens, 4096)
-            project.run.output_tokens = None
+            project.run.job_input_tokens = project.run.output_tokens = None
+            project.run.input_token_factor = 1.0
             project.run.context_tokens = 0
             project.run.provider_input_tokens = project.run.provider_output_tokens = None
             project.run.mapping_output_tokens = None
@@ -439,16 +437,26 @@ class Engine:
                     project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]
                     project.run.mapping_output_tokens = mapping_budget["output_tokens"]
                 self.store.save(project)
-                if not await prepare_documents(project, client, self.store):
-                    return
-                if await run_evidence_pipeline(
-                    project, client, self.store
-                ) and await propose_scores(project, client, self.store):
-                    from .processing_issues import open_issues
 
-                    project.run.status = (
-                        "completed_with_warnings" if open_issues(project) else "completed"
+                async def process():
+                    finished = (
+                        await prepare_documents(project, client, self.store)
+                        and await run_evidence_pipeline(project, client, self.store)
+                        and await propose_scores(project, client, self.store)
                     )
+                    if project.run.pause_requested:
+                        raise PauseRequested()
+                    return finished
+
+                if not await process():
+                    return
+                remaining = open_issues(project)
+                if any(issue.retryable for issue in remaining):
+                    with completion_retry(remaining):
+                        if not await process():
+                            return
+                    remaining = open_issues(project)
+                project.run.status = "completed_with_warnings" if remaining else "completed"
                 return
             done = {(r.requirement_id, r.supplier_id) for r in project.results}
             for req_index, requirement in enumerate(project.requirements):

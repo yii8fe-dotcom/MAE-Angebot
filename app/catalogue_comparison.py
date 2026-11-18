@@ -1,37 +1,54 @@
-"""Catalogue-only requirement packets, full supplier sources, row-wise durable judgments."""
+"""Catalogue-only requirement packets, full supplier sources, packet-wise durable judgments."""
 
 import json
 from collections import Counter
+from contextlib import contextmanager
+from functools import cache
+from itertools import batched
 
 from pydantic import ValidationError
 
 from .budgeting import BudgetExceededError
-from .comparison_sessions import SupplierConversation
+from .comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
+from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
+from .criterion_evidence import (
+    collect_criterion_evidence,
+    failed_sheet_plan,
+    join_sheets,
+    joined_identity,
+    read_part_sheet,
+    sheet_identity,
+    sheet_task,
+    unmapped_criteria,
+)
 from .diagnostics import record
 from .document_structure import source_units
 from .evidence_models import (
     ComparisonBatchResponse,
     ComparisonPacket,
     ComparisonPlan,
-    ComparisonPlanningResponse,
     ComparisonReceipt,
     ComparisonRow,
     ConditionResult,
     ConditionSpec,
+    ResolutionBatch,
+    StoredPartRow,
+    SupplierPartition,
 )
 from .models import Evidence, Result
-from .processing_issues import issue_key, note_issue, open_issues, resolve_issue
+from .offer_parts import PartBudget, plan_offer
+from .processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
     COMPARE_BATCH,
-    COMPARE_BATCH_LEGACY,
     COMPARE_BATCH_RETRY,
-    COMPARISON_PLANNING,
+    COMPARE_PART,
+    RESOLVE_PARTS,
+    SYSTEM,
     prompt_version,
 )
 from .response_validation import json_content, validation_feedback
-from .retrieval import fingerprint, review_source_fingerprint
-from .structured_tasks import ProviderTaskError, TaskValidationError
-from .validation_feedback import invalid_field
+from .retrieval import fingerprint, model_source_fields, review_source_fingerprint
+from .structured_tasks import ProviderTaskError, TaskValidationError, can_split
 
 
 def requirement_payload(requirement):
@@ -43,142 +60,154 @@ def requirement_payload(requirement):
             "text",
             "conditions",
             "priority",
-            "criterion_ids",
             "comparison_uncertainty",
         }
     )
 
 
 def offer_projection(documents):
-    """Keep original order/text/table topology and image provenance, omit runtime traces."""
-    return [
-        {
-            "document_id": d.id,
-            "name": d.name,
-            "sha256": d.sha256,
-            "revision": d.revision,
-            "format_definitions": d.structure_metadata,
-            "sections": [
-                s.model_dump(exclude={"reading_attempts"}, exclude_none=True) for s in d.sections
-            ],
-            "images": [i.model_dump(exclude={"metadata", "fingerprint"}) for i in d.images],
-            "unprocessed_objects": d.unprocessed_objects,
-            **(
-                {
-                    "read_complete": False,
-                    "content_warning": "The document package is incomplete. Assess available evidence and explicitly identify any limitations; do not infer missing content.",
-                    "import_warnings": d.warnings,
-                }
-                if not d.read_complete
-                or d.unprocessed_objects
-                or any(i.status != "completed" for i in d.images)
-                else {}
-            ),
+    projection = []
+    for document in documents:
+        descriptions = {
+            (s.parent_id, s.text) for s in document.sections if s.kind == "visual_description"
         }
-        for d in documents
-    ]
-
-
-def validate_plan(response, requirements, batch_size):
-    actual = [i for p in response.packets for i in p.requirement_ids]
-    expected = [r.id for r in requirements]
-    if len(actual) != len(set(actual)) or set(actual) != set(expected):
-        raise invalid_field(
-            "Assign every supplied requirement ID exactly once.", "packets", rule="exact_partition"
+        transcriptions = {}
+        sections = []
+        for section in document.sections:
+            data = section.model_dump(
+                exclude={"reader_metadata", "reading_attempts", "id", "label", "text"},
+                exclude_defaults=True,
+            )
+            if document.images:
+                transcriptions[section.id] = section.text
+            for block in data.get("blocks", []):
+                if block.get("type") == "visual_reading" and block.get("description"):
+                    description = (section.id, block["description"])
+                    if description in descriptions:
+                        del block["description"]
+                    descriptions.add(description)
+            if "inline_offset" in section.reader_metadata:
+                data["inline_offset"] = section.reader_metadata["inline_offset"]
+            sections.append(
+                {
+                    "id": section.id,
+                    "label": section.label,
+                    "text": section.text,
+                    **model_source_fields(data),
+                }
+            )
+        images = []
+        for image in document.images:
+            extra = {}
+            if image.transcription and image.transcription != transcriptions.get(image.section_id):
+                extra["transcription"] = image.transcription
+            if image.description and (image.section_id, image.description) not in descriptions:
+                extra["description"] = image.description
+            if extra or image.status != "completed":
+                images.append(
+                    {**image.model_dump(include={"id", "section_id", "status", "reason"}), **extra}
+                )
+        details = model_source_fields(
+            {
+                "format_definitions": document.structure_metadata,
+                "images": images,
+                "unprocessed_objects": document.unprocessed_objects,
+                "import_warnings": document.warnings,
+            }
         )
-    if any(len(p.requirement_ids) > batch_size for p in response.packets):
-        raise invalid_field(
-            f"A packet may contain at most {batch_size} requirements.",
-            "packets",
-            rule="packet_size",
+        if (
+            not document.read_complete
+            or document.unprocessed_objects
+            or any(image.status != "completed" for image in document.images)
+        ):
+            details["read_complete"] = False
+        projection.append(
+            {"document_id": document.id, "name": document.name, "sections": sections, **details}
         )
+    return projection
 
 
-async def plan_packets(project, runner):
-    project.run.stage = "comparison_planning"
-    project.run.current_requirement = project.run.current_supplier = None
-    runner.save()
-    payload = {
-        "requirements": [requirement_payload(r) for r in project.requirements],
-        "criteria": [
-            {"id": c.id, "title": c.title, "explanation": c.explanation}
-            for c in project.matrix.criteria
-            if c.active
-        ]
-        if project.matrix
-        else [],
-        "batch_size": project.run.comparison_batch_size,
-    }
-    identity = fingerprint(
-        [
-            runner.signature(
-                "comparison_planning", COMPARISON_PLANNING, ComparisonPlanningResponse
-            ),
-            payload,
-        ]
-    )
-    project.analysis.comparison_plan = None
+def plan_packets(project):
     if not project.requirements:
-        note_issue(
-            project,
-            "comparison_planning",
-            "catalogue",
-            warning=True,
-            reason="Es liegt kein vergleichbarer Anforderungskatalog vor.",
-        )
-        runner.save()
-        return True
-
-    async def plan(_):
-        return await runner.run(
-            "comparison_planning",
-            COMPARISON_PLANNING,
-            payload,
-            ComparisonPlanningResponse,
-            lambda value: validate_plan(
-                value, project.requirements, project.run.comparison_batch_size
-            ),
-        )
-
-    valid = await runner.collect(["catalogue"], plan, phase="comparison_planning", key=str)
-    if valid:
-        response, job_id = valid[0][1]
-        packets = [p.model_dump() for p in response.packets]
-        resolve_issue(project, "comparison_planning", "fallback")
-    else:
-        # A rejected planning answer must not stop every supplier comparison. Packets
-        # in catalogue order are a neutral, reproducible grouping without semantic claims.
-        packets = fallback_packets(project.requirements, project.run.comparison_batch_size)
-        job_id = FALLBACK_PLAN_JOB
-        note_issue(
-            project,
-            "comparison_planning",
-            "fallback",
-            warning=True,
-            reason="Die Paketplanung ist fehlgeschlagen; die Anforderungen werden ersatzweise "
-            "in Katalogreihenfolge verglichen.",
-        )
-    project.analysis.comparison_plan = ComparisonPlan(
-        fingerprint=identity,
-        job_id=job_id,
-        packets=[
-            ComparisonPacket(id="packet-" + fingerprint([index, p])[:24], **p)
-            for index, p in enumerate(packets)
-        ],
+        return None
+    titles = (
+        {c.id: c.title for c in project.matrix.criteria}
+        if project.matrix
+        else {r.id: r.title for r in project.catalog_requirements}
     )
-    runner.save()
-    return True
-
-
-FALLBACK_PLAN_JOB = "fallback:catalogue-order"
-
-
-def fallback_packets(requirements, batch_size):
-    identifiers = list(dict.fromkeys(r.id for r in requirements))
-    return [
-        {"topic": "Katalogreihenfolge", "requirement_ids": identifiers[i : i + batch_size]}
-        for i in range(0, len(identifiers), batch_size)
+    groups = {key: [] for key in titles}
+    unmapped = []
+    for requirement in {r.id: r for r in project.requirements}.values():
+        if requirement.criterion_ids:
+            groups.setdefault(requirement.criterion_ids[0], []).append(requirement.id)
+        else:
+            unmapped.append(requirement.id)
+    packets = [
+        ComparisonPacket(
+            id="packet-" + fingerprint(ids)[:24],
+            topic=titles.get(key, key) if key else "Ohne Zuordnung",
+            requirement_ids=list(ids),
+        )
+        for key, group in [*groups.items(), (None, unmapped)]
+        for ids in batched(group, project.run.comparison_batch_size)
     ]
+    return ComparisonPlan(
+        fingerprint=fingerprint([p.model_dump() for p in packets]), packets=packets
+    )
+
+
+def _comparison_inputs(project, runner):
+    instruction = fingerprint(
+        [
+            SYSTEM,
+            COMPARE_BATCH,
+            COMPARE_BATCH_RETRY,
+            ComparisonBatchResponse.model_json_schema(),
+            runner.model,
+            runner.options,
+        ]
+    )
+    # Bind the captured content independently of the compact prompt and reader telemetry.
+    section_exclusions = {
+        "reading_attempts": True,
+        "reader_metadata": {
+            "model",
+            "reasoning_effort",
+            "context_tier",
+            "reading_fingerprint",
+            "prompt_version",
+            "prompt_sha256",
+            "output_schema_sha256",
+            "importer_version",
+        },
+    }
+    versions = {
+        d.id: fingerprint(
+            [
+                d.sha256,
+                d.revision,
+                d.read_complete,
+                d.structure_metadata,
+                d.unprocessed_objects,
+                d.warnings,
+                [s.model_dump(exclude=section_exclusions) for s in d.sections],
+                [i.model_dump(exclude={"metadata", "fingerprint"}) for i in d.images],
+            ]
+        )
+        for d in project.documents
+        if d.active and d.kind == "offer"
+    }
+    suppliers = {
+        s.id: fingerprint(
+            [
+                instruction,
+                s.id,
+                [(i, versions.get(i)) for i in sorted({s.document_id, *s.document_ids})],
+            ]
+        )
+        for s in project.suppliers
+    }
+    return suppliers, {r.id: requirement_payload(r) for r in project.requirements}
 
 
 class _ProviderOutage(Exception):
@@ -229,7 +258,6 @@ def _field_error(identifier, field, rule, reason):
 
 
 def validate_rows(job, expected, fragments):
-    from .evidence_pipeline import _validate_packet
 
     errors, accepted = {}, {}
     if job.context_lost:
@@ -294,25 +322,7 @@ def validate_rows(job, expected, fragments):
             continue
         try:
             row = ComparisonRow.model_validate(raw)
-            if not row.complete:
-                raise invalid_field(
-                    "Evaluate the whole requirement before setting complete=true.",
-                    "complete",
-                    rule="complete_required",
-                )
-            if row.status is None:
-                if not row.requirement_issue.strip():
-                    raise invalid_field(
-                        "Explain the missing target meaning in requirement_issue, or use a comparison status.",
-                        "requirement_issue",
-                    )
-                if row.evidence:
-                    # Even an unclear requirement cannot carry fabricated citations.
-                    from .retrieval import validate_citations
-
-                    validate_citations(row.evidence, fragments)
-            else:
-                _validate_packet(row, fragments)
+            validate_comparison_row(row, fragments)
             accepted[identifier] = row
         except (ValidationError, ValueError) as error:
             if isinstance(error, ValidationError):
@@ -342,18 +352,10 @@ def validate_rows(job, expected, fragments):
     return accepted, errors
 
 
-def _publish_row(project, runner, supplier, requirement, row, job, identity):
+def _apply_row(project, runner, supplier, requirement, row, job, identity):
     key = pair_key(supplier.id, requirement.id)
     assessment = row.model_dump(include={"status", "rationale", "evidence", "clarification"})
-    uncertainty = "\n".join(
-        dict.fromkeys(
-            text.strip()
-            for text in (requirement.comparison_uncertainty, row.requirement_issue)
-            if text.strip()
-        )
-    )
-    # An incompletely read supplier package is recorded once per supplier as a
-    # processing note instead of being repeated in every single result.
+    uncertainty = row.requirement_issue.strip()
     assessment["clarification"] = "\n".join(
         text
         for text in (
@@ -362,8 +364,7 @@ def _publish_row(project, runner, supplier, requirement, row, job, identity):
         )
         if text
     )
-    # No supplier noncompliance is inferred from an unevaluable target. Keep the
-    # model's explanation and original response while storing an explicit open result.
+    # An unevaluable target cannot establish supplier noncompliance.
     if row.status is None:
         assessment["status"] = "not_evidenced"
     condition_id = requirement.id + ":whole"
@@ -374,20 +375,14 @@ def _publish_row(project, runner, supplier, requirement, row, job, identity):
         supplier_id=supplier.id,
         mode=project.run.mode or "copilot",
         model=runner.model,
-        prompt_version=prompt_version("comparison_batch"),
+        prompt_version=prompt_version(
+            job.kind if job.kind == "comparison_part_resolution" else "comparison_batch"
+        ),
         input_fingerprint=identity,
         condition_results=[ConditionResult(condition_id=condition_id, complete=True, **assessment)],
     )
     result.output_fingerprint = output_receipt(result)
-    old_results = project.results
-    old_receipt = project.analysis.comparison_receipts.get(key)
-    old_conditions = project.analysis.condition_plans.get(requirement.id)
-    issue_id = issue_key("comparison", key)
-    old_issue = project.analysis.processing_issues.get(issue_id)
-    old_issue = old_issue.model_copy(deep=True) if old_issue else None
-    project.results = [
-        r for r in old_results if (r.supplier_id, r.requirement_id) != (supplier.id, requirement.id)
-    ] + [result]
+    project.results.append(result)
     project.analysis.comparison_receipts[key] = ComparisonReceipt(
         input_fingerprint=identity,
         output_fingerprint=result.output_fingerprint,
@@ -401,43 +396,41 @@ def _publish_row(project, runner, supplier, requirement, row, job, identity):
             end=len(requirement.text),
         )
     ]
-    if uncertainty:
-        note_issue(
-            project,
-            "comparison",
-            key,
-            warning=True,
-            requirement_id=requirement.id,
-            supplier_id=supplier.id,
-            reason="Die Bewertung enthält ungeklärten Referenzkontext; der Vergleich wurde fortgesetzt.",
-        )
-        issue = project.analysis.processing_issues[issue_id]
-        issue.validation_feedback = [
-            _field_error(requirement.id, ["requirement_issue"], "unclear_requirement", uncertainty)
-        ]
-        issue.job_id = job.id
-    else:
-        resolve_issue(project, "comparison", key)
+    resolve_issue(project, "comparison", key)
+
+
+@contextmanager
+def _packet_update(project, supplier_id, identifiers, part_rows=None):
+    # Only this synchronous publication can change these rows before the checkpoint.
+    length = len(project.results)
+    analysis = project.analysis
+    previous = []
+    for identifier in identifiers:
+        key = pair_key(supplier_id, identifier)
+        if part_rows is not None:
+            previous.append((part_rows, identifier, part_rows.get(identifier)))
+        for mapping, entry in (
+            (analysis.comparison_receipts, key),
+            (analysis.condition_plans, identifier),
+            (analysis.processing_issues, issue_key("comparison", key)),
+        ):
+            value = mapping.get(entry)
+            if value is not None and mapping is analysis.processing_issues:
+                value = value.model_copy()  # resolve_issue updates the status in place.
+            previous.append((mapping, entry, value))
     try:
-        runner.save()
+        yield
     except BaseException:
-        project.results = old_results
-        if old_receipt is None:
-            project.analysis.comparison_receipts.pop(key, None)
-        else:
-            project.analysis.comparison_receipts[key] = old_receipt
-        if old_conditions is None:
-            project.analysis.condition_plans.pop(requirement.id, None)
-        else:
-            project.analysis.condition_plans[requirement.id] = old_conditions
-        if old_issue is not None:
-            project.analysis.processing_issues[issue_id] = old_issue
-        else:
-            project.analysis.processing_issues.pop(issue_id, None)
+        del project.results[length:]
+        for mapping, entry, value in previous:
+            if value is None:
+                mapping.pop(entry, None)
+            else:
+                mapping[entry] = value
         raise
 
 
-async def compare_catalogue(project, runner):
+async def compare_catalogue(project, runner, inputs=None):
     from .evidence_pipeline import supplier_documents
 
     project.run.stage = "comparing"
@@ -450,35 +443,8 @@ async def compare_catalogue(project, runner):
         project.analysis.offers_complete = False
         runner.save()
         return True
-    validate_plan(
-        ComparisonPlanningResponse(complete=True, packets=plan.packets),
-        project.requirements,
-        project.run.comparison_batch_size,
-    )
-    project.analysis.planned_comparison_packets = len(plan.packets) * len(project.suppliers)
     requirements = {r.id: r for r in project.requirements}
-    shared = [
-        runner.signature("comparison_batch", COMPARE_BATCH, ComparisonBatchResponse),
-        COMPARE_BATCH_RETRY,
-        prompt_version("comparison_batch_correction"),
-        project.run.comparison_policy,
-        project.run.comparison_batch_size,
-        project.run.comparison_session_limit,
-        plan.model_dump(),
-        [requirement_payload(r) for r in project.requirements],
-        [
-            [d.id, d.sha256, d.revision, d.importer_version]
-            for d in project.documents
-            if d.active and d.kind == "reference"
-        ],
-    ]
-    # This policy change adds advisory handling; it does not invalidate an already
-    # valid assessment of exactly the same requirement and original supplier text.
-    # Reproduce only the immediately preceding prompt signature, preserving all
-    # model, budget, schema, source, plan and output receipt checks below.
-    legacy_signature = list(shared[0])
-    legacy_signature[6:8] = ["comparison_batch:1", COMPARE_BATCH_LEGACY]
-    legacy_shared = [legacy_signature, *shared[1:]]
+    supplier_fingerprints, payloads = inputs or _comparison_inputs(project, runner)
     # A restarted process never pretends an old SDK context is still available.
     for session in project.analysis.comparison_sessions.values():
         if session.status == "active":
@@ -490,7 +456,7 @@ async def compare_catalogue(project, runner):
     async def supplier_worker(supplier):
         dependency = "supplier:" + supplier.id
 
-        def block_supplier(reason, *, warning=False):
+        def block_supplier(reason):
             for result in list(project.results):
                 if result.supplier_id == supplier.id:
                     project.results.remove(result)
@@ -501,8 +467,7 @@ async def compare_catalogue(project, runner):
                 project,
                 "comparison",
                 dependency,
-                blocked=not warning,
-                warning=warning,
+                blocked=True,
                 supplier_id=supplier.id,
                 reason=reason,
             )
@@ -519,32 +484,12 @@ async def compare_catalogue(project, runner):
                 "Das aktive Lieferantenpaket enthält fremde Quellen."
                 if invalid_sources
                 else "Das aktive Lieferantenpaket fehlt; die Lieferantenbewertung bleibt offen.",
-                warning=not invalid_sources,
             )
             return
         source_ids = {d.id for d in documents}
         missing = (set(supplier.document_ids) | {supplier.document_id}) - source_ids
-        if missing or any(
-            not d.read_complete
-            or d.unprocessed_objects
-            or any(i.status != "completed" for i in d.images)
-            for d in documents
-        ):
-            note_issue(
-                project,
-                "comparison",
-                dependency,
-                warning=True,
-                supplier_id=supplier.id,
-                reason="Das Lieferantenpaket ist unvollständig erfasst. Die Bewertung verwendet die verfügbaren Originalinhalte; fehlende Inhalte bleiben ungeklärt.",
-            )
-        else:
-            resolve_issue(project, "comparison", dependency)
-        projection = offer_projection(documents)
-        if missing and projection:
-            projection[0]["missing_document_ids"] = sorted(missing)
-        identity = fingerprint([shared, supplier.model_dump(), projection])
-        legacy_identity = fingerprint([legacy_shared, supplier.model_dump(), projection])
+        resolve_issue(project, "comparison", dependency)
+        identity = supplier_fingerprints[supplier.id]
         fragments = [f for d in documents for f in source_units(d, {}).values()]
         if not any(f.text.strip() for f in fragments):
             reviewed = set()
@@ -554,34 +499,74 @@ async def compare_catalogue(project, runner):
                         project, result
                     ):
                         reviewed.add(result.requirement_id)
-                        resolve_issue(
-                            project, "comparison", pair_key(supplier.id, result.requirement_id)
-                        )
                         continue
                     project.results.remove(result)
                     project.analysis.comparison_receipts.pop(
                         pair_key(supplier.id, result.requirement_id), None
                     )
-            for requirement in requirements.values():
-                if requirement.id in reviewed:
-                    continue
+            for identifier in requirements:
+                resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
+            if requirements.keys() - reviewed:
                 note_issue(
                     project,
                     "comparison",
-                    pair_key(supplier.id, requirement.id),
-                    warning=True,
+                    dependency,
+                    blocked=True,
                     supplier_id=supplier.id,
-                    requirement_id=requirement.id,
-                    reason="Keine lesbaren Angebotsinhalte vorhanden; diese Bewertung bleibt ohne erfundene Belege offen.",
+                    reason="Keine lesbaren Angebotsinhalte vorhanden.",
                 )
             runner.save()
             return
         valid = set()
         reviewed = set()
-        packet_ids = {i: p.id for p in plan.packets for i in p.requirement_ids}
 
+        @cache
         def row_identity(identifier):
-            return fingerprint([identity, packet_ids[identifier], identifier])
+            return fingerprint([identity, payloads[identifier]])
+
+        partition = project.analysis.offer_partitions.get(supplier.id)
+        part = None
+        resolver_signature = runner.signature(
+            "comparison_part_resolution", RESOLVE_PARTS, ResolutionBatch
+        )
+
+        def part_identity(identifier, source):
+            return fingerprint(
+                [
+                    row_identity(identifier),
+                    source,
+                    COMPARE_PART,
+                    prompt_version("comparison_part"),
+                    prompt_version("comparison_part_correction"),
+                ]
+            )
+
+        def current_part_row(saved, identifier, source):
+            if (
+                not saved
+                or saved.row.requirement_id != identifier
+                or (saved.input_fingerprint != part_identity(identifier, source))
+            ):
+                return False
+            job = project.analysis.jobs.get(saved.job_id)
+            return bool(
+                job
+                and job.supplier_id == supplier.id
+                and job.source_fingerprint == source
+                and job.result
+                and saved.row.model_dump() in job.result.get("results", [])
+            )
+
+        def resolution_identity(identifier):
+            if not partition:
+                return None
+            rows = {}
+            for label, source in partition.part_sources.items():
+                saved = partition.rows.get(label, {}).get(identifier)
+                if not current_part_row(saved, identifier, source):
+                    return None
+                rows[label] = saved.model_dump()
+            return fingerprint([resolver_signature, rows])
 
         for result in list(project.results):
             if result.supplier_id != supplier.id:
@@ -592,6 +577,7 @@ async def compare_catalogue(project, runner):
                 # unchanged sources keep them valid independent of model, prompt or plan.
                 valid.add(identifier)
                 reviewed.add(identifier)
+                resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
                 continue
             if identifier in requirements and human_review(result):
                 warning = (
@@ -604,12 +590,14 @@ async def compare_catalogue(project, runner):
             receipt = project.analysis.comparison_receipts.get(pair_key(supplier.id, identifier))
             if (
                 identifier in requirements
+                and not human_review(result)
                 and receipt
                 and receipt.input_fingerprint
-                in {
-                    row_identity(identifier),
-                    fingerprint([legacy_identity, packet_ids[identifier], identifier]),
-                }
+                == (
+                    resolution_identity(identifier)
+                    if result.prompt_version == prompt_version("comparison_part_resolution")
+                    else row_identity(identifier)
+                )
                 and receipt.output_fingerprint == output_receipt(result)
             ):
                 from .evidence_pipeline import _validate_packet
@@ -626,9 +614,13 @@ async def compare_catalogue(project, runner):
             else:
                 project.results.remove(result)
                 project.analysis.comparison_receipts.pop(pair_key(supplier.id, identifier), None)
+        # Also needed when every row is reused: the evidence sheet may open the session.
+        projection = offer_projection(documents)
+        if missing and projection:
+            projection[0]["missing_document_ids"] = sorted(missing)
         conversation = SupplierConversation(runner, supplier.id, projection, identity)
 
-        def fail(identifier, reason, *, job=None, errors=(), blocked=False):
+        def fail(identifier, reason, *, error=None, job=None, errors=()):
             key = pair_key(supplier.id, identifier)
             note_issue(
                 project,
@@ -637,34 +629,27 @@ async def compare_catalogue(project, runner):
                 supplier_id=supplier.id,
                 requirement_id=identifier,
                 reason=reason,
-                blocked=blocked,
+                input_fingerprint=row_identity(identifier),
+                job=job,
+                error=error,
+                validation_feedback=errors,
             )
-            issue = next(i for i in open_issues(project, "comparison") if i.unit_key == key)
-            issue.validation_feedback = list(errors)
-            if job:
-                issue.job_id = job.id
-                issue.attempts += job.attempts
-            runner.save()
+
+        def fail_packet(identifiers, reason, error=None):
+            with _packet_update(project, supplier.id, identifiers):
+                for identifier in identifiers:
+                    fail(identifier, reason, error=error)
+                runner.save()
 
         async def packet(identifiers, correction=False, errors=()):
             runner.check_pause()
-            items = [requirement_payload(requirements[i]) for i in identifiers]
+            items = [payloads[i] for i in identifiers]
             rejected = {}
 
             def accept_response(job):
                 nonlocal rejected
                 runner.assert_current()
                 accepted, rejected = validate_rows(job, set(identifiers), fragments)
-                for identifier, row in accepted.items():
-                    _publish_row(
-                        project,
-                        runner,
-                        supplier,
-                        requirements[identifier],
-                        row,
-                        job,
-                        row_identity(identifier),
-                    )
                 job.validation_feedback.extend(e for entries in rejected.values() for e in entries)
                 job.result = {"results": [row.model_dump() for row in accepted.values()]}
                 job.status = "failed" if rejected else "completed"
@@ -676,6 +661,25 @@ async def compare_catalogue(project, runner):
                     error.validation_feedback = job.validation_feedback
                     record("validation.error", error=error)
                     record("job.error", error=error)
+                part_rows = partition.rows.setdefault(part.label, {}) if part else None
+                with _packet_update(project, supplier.id, identifiers, part_rows):
+                    for identifier, row in accepted.items():
+                        if part_rows is not None:
+                            part_rows[identifier] = StoredPartRow(
+                                input_fingerprint=part_identity(identifier, part.identity),
+                                row=row,
+                                job_id=job.id,
+                            )
+                            continue
+                        _apply_row(
+                            project,
+                            runner,
+                            supplier,
+                            requirements[identifier],
+                            row,
+                            job,
+                            row_identity(identifier),
+                        )
                     for identifier, entries in rejected.items():
                         fail(
                             identifier,
@@ -685,34 +689,37 @@ async def compare_catalogue(project, runner):
                             job=job,
                             errors=entries,
                         )
-                else:
+                    runner.publish_job(job.model_copy())
+                if not rejected:
                     runner.used_jobs.append(job.id)
                     record("job.completed")
-                runner.publish_job(job.model_copy())
 
             try:
                 job = await conversation.request(
                     items, correction=correction, errors=errors, on_response=accept_response
                 )
-            except BudgetExceededError:
+            except BudgetExceededError as error:
+                if isinstance(error, OfferBudgetExceeded):
+                    error.requirement_id = identifiers[0]
+                    raise
                 if len(identifiers) > 1:
                     middle = len(identifiers) // 2
                     await packet(identifiers[:middle], correction, errors)
                     await packet(identifiers[middle:], correction, errors)
                 else:
-                    fail(
-                        identifiers[0],
+                    fail_packet(
+                        identifiers,
                         "Das vollständige Angebot und diese Anforderung passen nicht ins wirksame Budget.",
                     )
                 return
             except ProviderTaskError as error:
                 if not error.recoverable_for_item:
                     raise
-                for identifier in identifiers:
-                    fail(
-                        identifier,
-                        "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich.",
-                    )
+                fail_packet(
+                    identifiers,
+                    "Vergleich nach begrenzten Provider-Wiederholungen nicht möglich.",
+                    error,
+                )
                 # Item recovery must not turn a provider outage into hours of retries
                 # over every remaining packet of every supplier.
                 outage["failures"] += 1
@@ -758,17 +765,18 @@ async def compare_catalogue(project, runner):
                     )
             runner.save()
 
-        try:
+        async def process_packets(valid):
             for index, group in enumerate(plan.packets):
                 runner.check_pause()
                 identifiers = []
                 for identifier in group.requirement_ids:
+                    key = pair_key(supplier.id, identifier)
                     if identifier in valid:
-                        issue = project.analysis.processing_issues.get(
-                            issue_key("comparison", pair_key(supplier.id, identifier))
-                        )
-                        if identifier in reviewed or not issue or issue.status != "warning":
-                            resolve_issue(project, "comparison", pair_key(supplier.id, identifier))
+                        # A reused part row has no overall judgment yet.
+                        if not part:
+                            resolve_issue(project, "comparison", key)
+                    elif deferred_unit("comparison", key, row_identity(identifier)):
+                        runner.deferred_issues.add(issue_key("comparison", key))
                     else:
                         identifiers.append(identifier)
                 if identifiers:
@@ -784,7 +792,218 @@ async def compare_catalogue(project, runner):
                             provider_failure_reason=stop.error.provider_failure_reason,
                             retry_exhaustion=stop.error.retry_exhaustion,
                         ) from None
+
+        async def process_parts(trigger):
+            nonlocal conversation, fragments, part, partition
+            await conversation.close("offer_budget")
+
+            def discard_unverified(keep):
+                for result in list(project.results):
+                    if result.supplier_id == supplier.id and result.requirement_id not in keep:
+                        project.results.remove(result)
+                        project.analysis.comparison_receipts.pop(
+                            pair_key(supplier.id, result.requirement_id), None
+                        )
+
+            finals = {
+                r.requirement_id
+                for r in project.results
+                if r.supplier_id == supplier.id
+                and r.requirement_id in valid
+                and r.prompt_version == prompt_version("comparison_part_resolution")
+            }
+            discard_unverified(reviewed | finals)
+            budget = PartBudget(runner, supplier)
+            without_offer = SupplierConversation(runner, supplier.id, [], "")
+            impossible = set()
+            for identifier, item in payloads.items():
+                if identifier in reviewed:
+                    continue
+
+                def probe(session, item=item):
+                    return session._prompt([item], False, (), True)
+
+                try:
+                    probe(without_offer)
+                    budget.add(probe)
+                except BudgetExceededError:
+                    impossible.add(identifier)
+                    fail(
+                        identifier, "Diese Anforderung allein überschreitet das Teilauftragsbudget."
+                    )
+            criteria = unmapped_criteria(project)
+            sheet_input = (
+                sheet_identity(runner, supplier, documents, projection, criteria)
+                if criteria
+                else None
+            )
+            sheets = project.analysis.criterion_evidence
+            prior_sheet = sheets.get(supplier.id)
+            if prior_sheet and (
+                not sheet_input
+                or prior_sheet.input_fingerprint != joined_identity(runner, sheet_input)
+            ):
+                sheets.pop(supplier.id)
+            if not criteria:
+                project.analysis.criterion_part_evidence.pop(supplier.id, None)
+                resolve_issue(project, "criterion_evidence", supplier.id)
+            if criteria:
+                task = sheet_task(criteria, True)
+
+                def sheet_probe(session):
+                    return session.task_prompt(*task, True)
+
+                try:
+                    budget.add(sheet_probe)
+                except BudgetExceededError:
+                    pass
+            if not budget.probes:
                 runner.save()
+                return
+            source_fingerprint = fingerprint(projection)
+            preferred = (
+                partition.plan_job_id
+                if partition and partition.source_fingerprint == source_fingerprint
+                else None
+            )
+            try:
+                parts, plan_job_id = await plan_offer(
+                    runner, supplier, documents, projection, budget, preferred=preferred
+                )
+            except ValueError as error:
+                if not (
+                    isinstance(error, BudgetExceededError)
+                    or getattr(error, "recoverable_for_item", False)
+                ):
+                    raise
+                runner.allow_retry_on_resume(error)
+                job = project.analysis.jobs.get(getattr(error, "_response_job_id", None))
+                details = job.validation_feedback if job else []
+                reason = details[0]["reason"] if details else str(error)
+                discard_unverified(reviewed)
+                if criteria:
+                    failed_sheet_plan(
+                        runner,
+                        supplier,
+                        sheet_input,
+                        reason,
+                        job.id if job else None,
+                    )
+                # One cause, one open point: every requirement of this supplier waits for it.
+                note_issue(
+                    project,
+                    "comparison",
+                    dependency,
+                    supplier_id=supplier.id,
+                    reason="Kein gültiger Angebotsteilplan: " + reason,
+                    error=error,
+                    job=job,
+                    validation_feedback=details,
+                )
+                runner.save()
+                return
+            sources = {p.label: p.identity for p in parts}
+            if partition is None or partition.part_sources != sources:
+                partition = SupplierPartition(
+                    source_fingerprint=source_fingerprint,
+                    part_sources=sources,
+                    plan_job_id=plan_job_id,
+                )
+                sheets.pop(supplier.id, None)
+                finals.clear()
+                discard_unverified(reviewed)
+            partition.source_fingerprint = source_fingerprint
+            partition.plan_job_id = plan_job_id
+            partition.trigger_requirement = trigger
+            project.analysis.offer_partitions[supplier.id] = partition
+            runner.save()
+            for part in parts:
+                conversation = SupplierConversation(
+                    runner, supplier.id, part.documents, part.identity, part=part.label
+                )
+                fragments = part.fragments
+                rows = partition.rows.setdefault(part.label, {})
+                reused = {
+                    i
+                    for i, saved in rows.items()
+                    if i in requirements and current_part_row(saved, i, part.identity)
+                }
+                for identifier in rows.keys() - reused:
+                    del rows[identifier]
+                await process_packets(reviewed | impossible | reused)
+                if criteria:
+                    await read_part_sheet(runner, supplier, conversation, part, criteria)
+                await conversation.close()
+            if criteria:
+                join_sheets(
+                    runner,
+                    supplier,
+                    parts,
+                    criteria,
+                    sheet_input,
+                    plan_job_id,
+                )
+
+            async def resolve_batch(ids):
+                inputs = {
+                    i: part_resolution_input(payloads[i], supplier.id, parts, partition)
+                    for i in ids
+                }
+                identities = {i: resolution_identity(i) for i in ids}
+                try:
+                    rows, job = await resolve_parts(runner, inputs, identities)
+                except ValueError as error:
+                    if can_split(error) and len(ids) > 1:
+                        middle = len(ids) // 2
+                        await resolve_batch(ids[:middle])
+                        await resolve_batch(ids[middle:])
+                        return
+                    if not (can_split(error) or getattr(error, "recoverable_for_item", False)):
+                        raise
+                    runner.allow_retry_on_resume(error)
+                    fail_packet(ids, "Das Gesamturteil bleibt offen: " + str(error), error)
+                    return
+                with _packet_update(project, supplier.id, ids):
+                    for row in rows:
+                        i = row.requirement_id
+                        _apply_row(
+                            project, runner, supplier, requirements[i], row, job, identities[i]
+                        )
+                    runner.save()
+
+            for group in plan.packets:
+                complete = []
+                for i in group.requirement_ids:
+                    if i in reviewed or i in impossible or i in finals:
+                        continue
+                    if all(i in partition.rows[p.label] for p in parts):
+                        complete.append(i)
+                if complete:
+                    await resolve_batch(complete)
+            runner.save()
+
+        try:
+            try:
+                if (
+                    partition
+                    and partition.trigger_requirement in payloads
+                    and reviewed != requirements.keys()
+                ):
+                    identifier = partition.trigger_requirement
+                    try:
+                        conversation._prompt([payloads[identifier]], False, (), True)
+                    except OfferBudgetExceeded as error:
+                        error.requirement_id = identifier
+                        raise
+                    except BudgetExceededError:
+                        pass
+                await process_packets(valid)
+            except OfferBudgetExceeded as error:
+                await process_parts(error.requirement_id)
+            else:
+                await collect_criterion_evidence(
+                    project, runner, supplier, documents, conversation, fragments
+                )
         except BaseException:
             await conversation.close("interrupted", interrupted=True)
             raise
@@ -804,19 +1023,33 @@ async def compare_catalogue(project, runner):
 
 
 async def run_catalogue_comparison(project, runner, run_stage, dependencies):
+    plan = plan_packets(project)
+    project.analysis.planned_comparison_packets = (
+        len(plan.packets) * len(project.suppliers) if plan else 0
+    )
+
+    async def publish_plan():
+        runner.check_pause()
+        project.run.stage = "comparison_planning"
+        project.run.current_requirement = project.run.current_supplier = None
+        project.analysis.comparison_plan = plan
+        resolve_issue(project, "comparison_planning", "catalogue")
+        if plan is None:
+            note_issue(
+                project,
+                "comparison_planning",
+                "catalogue",
+                warning=True,
+                reason="Es liegt kein vergleichbarer Anforderungskatalog vor.",
+            )
+        return True
+
     if not await run_stage(
         project,
         runner,
         "comparison_planning",
-        [
-            runner.signature(
-                "comparison_planning", COMPARISON_PLANNING, ComparisonPlanningResponse
-            ),
-            [requirement_payload(r) for r in project.requirements],
-            project.run.comparison_batch_size,
-            [c.model_dump() for c in project.matrix.criteria] if project.matrix else [],
-        ],
-        lambda: plan_packets(project, runner),
+        plan.fingerprint if plan else None,
+        publish_plan,
         lambda: (
             project.analysis.comparison_plan.model_dump()
             if project.analysis.comparison_plan
@@ -825,24 +1058,35 @@ async def run_catalogue_comparison(project, runner, run_stage, dependencies):
         dependencies("criterion_mapping"),
     ):
         return False
+    inputs = _comparison_inputs(project, runner)
     return await run_stage(
         project,
         runner,
         "comparison",
         [
-            runner.signature("comparison_batch", COMPARE_BATCH, ComparisonBatchResponse),
-            COMPARE_BATCH_RETRY,
-            project.run.comparison_policy,
-            project.run.comparison_batch_size,
-            project.run.comparison_session_limit,
-            [requirement_payload(r) for r in project.requirements],
-            [s.model_dump() for s in project.suppliers],
-            [d.model_dump() for d in project.documents if d.active],
+            inputs,
+            [
+                prompt_version(kind)
+                for kind in (
+                    "offer_element_subdivision",
+                    "offer_part_plan",
+                    "comparison_part",
+                    "comparison_part_correction",
+                    "comparison_part_resolution",
+                )
+            ],
+            [current_human_review(project, r) for r in project.results if human_review(r)],
         ],
-        lambda: compare_catalogue(project, runner),
+        lambda: compare_catalogue(project, runner, inputs),
         lambda: [
             [r.model_dump() for r in project.results],
+            {k: v.model_dump() for k, v in project.analysis.offer_partitions.items()},
             {k: r.model_dump() for k, r in project.analysis.comparison_receipts.items()},
         ],
-        dependencies("comparison_planning", "criterion_mapping", "reference_extraction"),
+        {
+            "comparison_planning": fingerprint(
+                project.analysis.stages["comparison_planning"].issue_ids
+            )
+        },
+        completion_flag="offers_complete",
     )

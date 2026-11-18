@@ -12,7 +12,8 @@ from openpyxl.utils import range_boundaries
 
 from .models import Document, Requirement, Section
 
-MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_TEXT_CHARS = 5_000_000
 MAX_REQUIREMENTS = 250
 MAX_NAME_LENGTH = 180
 
@@ -100,7 +101,7 @@ def text_decode(content: bytes) -> str:
 
 def make_doc(name: str, data: bytes, kind: str, sections: list[Section], warnings=None):
     if not data or len(data) > MAX_FILE_BYTES:
-        raise ValueError("Jede Datei muss Inhalt haben und darf höchstens 10 MB groß sein.")
+        raise ValueError("Jede Datei muss Inhalt haben und darf höchstens 50 MB groß sein.")
     return Document(
         id=hashlib.sha256((kind + name).encode() + data).hexdigest()[:20],
         name=clean_name(name),
@@ -151,7 +152,7 @@ def find_header(rows):
 
 def read_catalog(name: str, data: bytes) -> tuple[Document, list[Requirement]]:
     if len(data) > MAX_FILE_BYTES:
-        raise ValueError("Der Anforderungskatalog darf höchstens 10 MB groß sein.")
+        raise ValueError("Der Anforderungskatalog darf höchstens 50 MB groß sein.")
     suffix = Path(name).suffix.lower()
     sheets = []
     warnings = []
@@ -276,7 +277,7 @@ def read_document(
     name: str, data: bytes, kind: str, reader="copilot_vision", root=None
 ) -> Document:
     if not data or len(data) > MAX_FILE_BYTES:
-        raise ValueError("Jede Datei muss Inhalt haben und darf höchstens 10 MB groß sein.")
+        raise ValueError("Jede Datei muss Inhalt haben und darf höchstens 50 MB groß sein.")
     suffix = Path(name).suffix.lower()
     sections = []
     warnings = []
@@ -298,8 +299,8 @@ def read_document(
         sections, images, unprocessed = read_word(data)
         if not any(s.text.strip() for s in sections) and not images and not unprocessed:
             raise ValueError("Das Dokument enthält keinen auswertbaren Text.")
-        if sum(len(s.text) for s in sections) > 1_000_000:
-            raise ValueError("Das Dokument enthält zu viel Text für diesen Prototyp.")
+        if sum(len(s.text) for s in sections) > MAX_TEXT_CHARS:
+            raise ValueError("Das Dokument enthält zu viel Text (höchstens 5 Millionen Zeichen).")
         document = make_doc(name, data, kind, sections)
         document.importer_version = WORD_IMPORT_VERSION
         # Formatting definitions are a document dictionary, not repeated hundreds
@@ -333,6 +334,6 @@ def read_document(
         )
     if not sections or not any(s.text.strip() for s in sections):
         raise ValueError("Das Dokument enthält keinen auswertbaren Text.")
-    if sum(len(s.text) for s in sections) > 1_000_000:
-        raise ValueError("Das Dokument enthält zu viel Text für diesen Prototyp.")
+    if sum(len(s.text) for s in sections) > MAX_TEXT_CHARS:
+        raise ValueError("Das Dokument enthält zu viel Text (höchstens 5 Millionen Zeichen).")
     return make_doc(name, data, kind, sections, warnings)

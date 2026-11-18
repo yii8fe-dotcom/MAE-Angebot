@@ -49,9 +49,9 @@ export function DocumentUpload({
   );
   async function submit() {
     if (!file) return;
-    if (!file.size || file.size > 10 * 1024 * 1024) {
+    if (!file.size || file.size > 50 * 1024 * 1024) {
       setError(
-        "Die Datei muss Inhalt haben und darf höchstens 10 MB groß sein.",
+        "Die Datei muss Inhalt haben und darf höchstens 50 MB groß sein.",
       );
       return;
     }
@@ -179,7 +179,7 @@ export function DocumentUpload({
           Wähle bei Teiländerungen „Nachtrag“. Ersetzte Dateien bleiben in der Historie.
         </p>
         <label className="compact-field">
-          <span>Datei (PDF, MD, TXT, Word (.docx) · max. 10 MB)</span>
+          <span>Datei (PDF, MD, TXT, Word (.docx) · max. 50 MB)</span>
           <input
             type="file"
             accept=".pdf,.md,.txt,.docx"

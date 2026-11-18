@@ -14,7 +14,7 @@ from ..matrix_import import create_configuration, import_matrix
 from ..matrix_models import GROUPS, Criterion, MatrixConfiguration, WeightScenario
 from ..matrix_standard import standard_configuration, validate_standard_basis
 from ..matrix_validation import validate_manual_requirements
-from ..project_changes import criteria_signature, editable, invalidate, record_change
+from ..project_changes import editable, record_change, update_matrix_dependencies
 from ..scoring_defaults import (
     DEFAULT_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC,
@@ -268,35 +268,23 @@ def update_matrix(project_id: str, body: MatrixConfiguration, request: Request):
     normalize_rubric_provenance(body.criteria)
     validate_configuration(body, previous)
     updated = previous.model_copy(deep=True)
-    semantic_change = criteria_signature(body) != criteria_signature(previous.matrix)
-    # Zuordnungen stammen ausschließlich aus dem belegten Referenzkatalog.
-    for criterion in body.criteria:
-        criterion.requirement_ids = (
-            []
-            if semantic_change
-            else [r.id for r in previous.requirements if criterion.id in r.criterion_ids]
-        )
     changed_rubrics = {
         c.id
         for c in body.criteria
         if any(old.id == c.id and old.rubric != c.rubric for old in previous.matrix.criteria)
     }
     updated.matrix = body.model_copy(deep=True)
+    semantic_change = update_matrix_dependencies(updated, previous.matrix)
     updated.matrix.revision += 1
     reason = (
-        "Profil oder Kriterien geändert"
+        "Profil, Kriterien oder Anforderungen geändert"
         if semantic_change
         else "Gewichtung oder Entscheidungsdaten geändert"
     )
     updated.matrix.history = previous.matrix.history + [
         {"revision": updated.matrix.revision, "reason": reason}
     ]
-    if semantic_change:
-        invalidate(updated)
-        updated.matrix.scores = []
-        for requirement in updated.requirements:
-            requirement.criterion_ids = []
-    elif changed_rubrics:
+    if changed_rubrics:
         for score in updated.matrix.scores:
             if score.criterion_id in changed_rubrics:
                 score.confirmed = score.manual = False

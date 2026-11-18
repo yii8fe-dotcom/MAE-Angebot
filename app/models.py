@@ -81,6 +81,15 @@ class Document(BaseModel):
     unprocessed_objects: list[dict] = Field(default_factory=list)
     structure_metadata: dict = Field(default_factory=dict)
 
+    @field_validator("warnings")
+    @classmethod
+    def discard_legacy_vision_notice(cls, warnings):
+        obsolete = (
+            "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei "
+            "qualifiziert; unsichere Angaben am Original prüfen."
+        )
+        return [w for w in warnings if w != obsolete]
+
 
 class Requirement(BaseModel):
     id: str
@@ -176,18 +185,18 @@ class Run(BaseModel):
     reader_reasoning_effort: str | None = Field(default=None, max_length=40)
     reader_context_tier: Literal["default", "long_context"] = "default"
     reader_uses_evaluation_settings: bool = False
-    requested_input_tokens: int = 250_000
+    requested_input_tokens: int | None = None
     requested_output_tokens: int | None = None
     context_reserve_tokens: int = 8192
     provider_input_tokens: int | None = None
     provider_output_tokens: int | None = None
-    job_input_tokens: int = 4096
+    job_input_tokens: int | None = None
     output_tokens: int | None = None
     limits_source: str = "pending-model-discovery"
     analysis_mode: Literal["targeted", "exhaustive", "catalogue_batched"] = "targeted"
     comparison_policy: Literal["ten-by-hundred-v1"] = "ten-by-hundred-v1"
     comparison_batch_size: int = Field(default=10, ge=1, le=10)
-    comparison_session_limit: int = Field(default=100, ge=10, le=100)
+    comparison_session_limit: int = Field(default=1000, ge=10, le=1000)
     mapping_model: str | None = None
     mapping_reasoning_effort: str | None = None
     mapping_context_tier: Literal["default", "long_context"] = "default"
@@ -195,7 +204,8 @@ class Run(BaseModel):
     mapping_input_tokens: int = 4096
     mapping_output_tokens: int | None = None
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1"] = "calibrated-v1"
+    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
+    input_token_factor: float = Field(default=1.0, ge=1, allow_inf_nan=False)
 
 
 class Project(BaseModel):
@@ -225,19 +235,19 @@ class StartRequest(BaseModel):
     context_tier: Literal["default", "long_context"] = "default"
     reader_reasoning_effort: str | None = Field(default=None, max_length=40)
     reader_context_tier: Literal["default", "long_context"] = "default"
-    job_input_tokens: int = Field(default=250_000, ge=4096, le=250_000)
+    job_input_tokens: int | None = Field(default=None, ge=4096)
     # Omission/null requests the selected provider's maximum. Explicit smaller
     # ceilings remain readable/usable for existing API clients and projects.
     output_tokens: int | None = Field(default=None, ge=1024)
     analysis_mode: Literal["targeted", "exhaustive", "catalogue_batched"] = "catalogue_batched"
     comparison_policy: Literal["ten-by-hundred-v1"] = "ten-by-hundred-v1"
     comparison_batch_size: int = Field(default=10, ge=1, le=10)
-    comparison_session_limit: int = Field(default=100, ge=10, le=100)
+    comparison_session_limit: int = Field(default=1000, ge=10, le=1000)
     mapping_model: str | None = Field(default=None, max_length=120)
     mapping_reasoning_effort: str | None = Field(default=None, max_length=40)
     mapping_context_tier: Literal["default", "long_context"] = "default"
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1"] = "calibrated-v1"
+    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
 
 
 class ActionRequest(BaseModel):

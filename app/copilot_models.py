@@ -107,7 +107,7 @@ def output_budget(limits, requested=None):
     return maximum if requested is None else requested
 
 
-def resolve_budgets(limits, requested_input=250_000, requested_output=None, reserve=8192):
+def resolve_budgets(limits, requested_input=None, requested_output=None, reserve=8192):
     """Resolve requested ceilings without changing the chosen model/effort/tier."""
     output = output_budget(limits, requested_output)
     context = positive(limits.get("context_tokens"))
@@ -117,11 +117,11 @@ def resolve_budgets(limits, requested_input=250_000, requested_output=None, rese
             "Bitte die Modellinformationen aktualisieren; es wird keine Ersatzgrenze verwendet."
         )
     maximum = min(
-        requested_input,
-        250_000,
         context - reserve - 1,
         positive(limits.get("max_prompt_tokens")) or context,
     )
+    if requested_input is not None:
+        maximum = min(maximum, requested_input)
     if maximum <= 0:
         raise ValueError("Die Modellgrenzen bieten nicht genügend Platz für Ausgabe und Reserve.")
     return {
