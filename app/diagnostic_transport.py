@@ -30,6 +30,7 @@ def empty_transport(mode=None):
             "closed_abnormally": 0,
             "responses_completed": 0,
             "connections_with_pong_and_completion": 0,
+            "bridged_requests": 0,
         },
         "http": {
             "requests": 0,
