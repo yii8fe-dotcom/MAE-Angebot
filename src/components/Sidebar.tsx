@@ -9,7 +9,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import type { ComparisonController } from "../hooks/useComparison";
-import { DesktopControls } from "./DesktopControls";
+import { AppVersion, DesktopControls } from "./DesktopControls";
 
 export function Sidebar({ state }: { state: ComparisonController }) {
   const { project, history, view, setView, connection, loadProject, busy } = state;
@@ -79,6 +79,7 @@ export function Sidebar({ state }: { state: ComparisonController }) {
           {connection.connected ? "Copilot verbunden" : "Copilot verbinden"}
           <ArrowUpRight size={15} />
         </button>
+        <AppVersion />
       </div>
     </aside>
   );

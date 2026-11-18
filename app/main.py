@@ -97,7 +97,15 @@ async def missing(_request, _exc):
 
 @app.get("/api/health")
 def health(request: Request):
-    result = {"ok": True, "app": "MAE Agent", "server": "FastAPI / Uvicorn", "version": "0.1.0"}
+    from .release import release_version
+
+    result = {
+        "ok": True,
+        "app": "MAE Agent",
+        "server": "FastAPI / Uvicorn",
+        "version": "0.1.0",
+        "release": release_version(),
+    }
     desktop = getattr(request.app.state, "desktop", None)
     if desktop:
         result["desktop_instance"] = desktop.instance_id

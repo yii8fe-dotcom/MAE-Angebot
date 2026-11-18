@@ -22,3 +22,4 @@ __pycache__/
 # Published exports and the separate oracle of this recorded comparison.
 !saved-runs/adler-2026-09-22/exports/*.xlsx
 !saved-runs/adler-2026-09-22/oracle/*.xlsx
+app/_release.py

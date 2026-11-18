@@ -31,6 +31,7 @@ from . import live_activity
 from .diagnostic_runtime import application_build_identity
 from .diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
 from .diagnostic_transport import empty_transport, summarize_transports
+from .release import release_version
 
 SCHEMA_VERSION = 3
 MAX_RUNS = 20
@@ -560,6 +561,7 @@ class RunDiagnostics:
                         "platform": platform.system(),
                         "sdk_version": "see_runtime_identity",
                         "app_version": "0.1.0",
+                        "release_version": release_version(),
                         "application_build": application_build_identity(),
                         "application_process_id": os.getpid(),
                     },

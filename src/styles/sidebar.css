@@ -65,3 +65,4 @@
 .desktop-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0 var(--space-3) var(--space-2); }
 .desktop-actions .text-button { color: inherit; font-size: var(--font-meta); }
 .desktop-notice { margin: 0 var(--space-3) var(--space-2); font-size: var(--font-meta); overflow-wrap: anywhere; }
+.app-version { margin: var(--space-2) var(--space-3) 0; color: var(--nav-text); font-size: var(--font-meta); opacity: .8; font-variant-numeric: tabular-nums; }
