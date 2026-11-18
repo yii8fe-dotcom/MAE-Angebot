@@ -9,7 +9,7 @@ from .comparison_sessions import SupplierConversation, encoded
 from .document_structure import document_bundles, structure_and_record, structure_identity
 from .evidence_models import OfferPartPlan, OfferSubdivision
 from .prompt_registry import PLAN_OFFER, SUBDIVIDE_OFFER, prompt_version
-from .retrieval import assert_complete_coverage, fingerprint
+from .retrieval import assert_complete_coverage, fingerprint, table_rows_for
 from .validation_feedback import invalid_field
 from .word_reader import format_fields, word_blocks, word_blocks_for_span
 
@@ -112,8 +112,16 @@ class OfferBlocks:
             return f
         return f.model_copy(update={"provenance": {**f.provenance, "table_context": kept}})
 
-    def section(self, f, *, include_formats=False):
+    def section(self, f, *, include_formats=False, present=None):
+        """`present`: section IDs sent in the same part; scopes Word table rows."""
         data = self.sections[f.document_id, f.section_id]
+        if data.get("blocks"):
+            data = {
+                **data,
+                "blocks": table_rows_for(
+                    data["blocks"], {f.section_id} if present is None else present
+                ),
+            }
         if (f.start or f.end != len(data["text"])) and word_blocks(f):
             data = {
                 **data,
@@ -209,8 +217,9 @@ class OfferBlocks:
                 (f.document_id, f.section_id, f.start, f.end): self.visible_fragment(f)
                 for f in [*(f for f in primary if f.id not in context_ids), *context]
             }
+            present = {f.section_id for f in visible.values()}
             for f in visible.values():
-                section = self.section(f)
+                section = self.section(f, present=present)
                 if f.id in package_ids:
                     section["scope"] = "Applies to the entire offer package."
                 by_doc.setdefault(f.document_id, []).append(section)
