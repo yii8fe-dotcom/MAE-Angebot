@@ -533,9 +533,13 @@ class SupplierConversation:
                         {"role": "assistant", "content": job.response_text},
                     ]
                 )
-                self.observed_history_tokens = (
-                    last_input + (job.output_tokens or 0) if last_input else 0
-                )
+                # The history carries the visible answer, not hidden reasoning tokens,
+                # which the provider reports inside output_tokens but does not resend.
+                visible = job.output_tokens_bound
+                if job.output_tokens is not None:
+                    reasoning = job.reasoning_tokens or 0
+                    visible = min(visible, max(0, job.output_tokens - reasoning))
+                self.observed_history_tokens = last_input + visible if last_input else 0
                 if job.output_tokens and requirements:
                     self.output_observations.append((job.output_tokens, len(requirements)))
                 if configuration_mismatch:
