@@ -84,9 +84,9 @@ export function UploadDialog({
       setError("Wähle Dateien im Format PDF, DOCX, MD oder TXT.");
       return false;
     }
-    if (files.some((f) => f.size > 10 * 1024 * 1024 || f.size === 0)) {
+    if (files.some((f) => f.size > 50 * 1024 * 1024 || f.size === 0)) {
       setError(
-        "Bitte Dateien mit Inhalt und höchstens 10 MB je Datei auswählen.",
+        "Bitte Dateien mit Inhalt und höchstens 50 MB je Datei auswählen.",
       );
       return false;
     }
@@ -278,7 +278,7 @@ export function UploadDialog({
             </>
           )}
         </section>
-        <p className="field-hint" id="import-formats">PDF, DOCX, MD oder TXT · max. 10 MB je Datei</p>
+        <p className="field-hint" id="import-formats">PDF, DOCX, MD oder TXT · max. 50 MB je Datei</p>
         <div className="upload-grid">
           <label className={"upload-box " + (reference ? "has-file" : "")}>
             <span className="upload-icon">

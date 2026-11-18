@@ -3,11 +3,11 @@
     "esbuild": "0.28.2"
   },
   "files": {
-    "assets/app-35LQYTDT.js": "ef85a1f15cb275f4f71839ad4dbc7d6bf487e149aa53f19463021ede8f336018",
-    "assets/app-35LQYTDT.js.LEGAL.txt": "48cc2548e10aeb6f9ce2742bea35f55fa5e9c5db1b9159f038219eecc11392eb",
     "assets/app-BNYSJ2ZR.css": "d26193eaca0863a975f6e49af0a551ed018c90552c576bacb368a8d8da7eeb12",
+    "assets/app-FUKEJ3WR.js": "95f641e5fd3dd45c0e3ecdca34f8bafeb4d92ba81838152f51b38d60b7986ee9",
+    "assets/app-FUKEJ3WR.js.LEGAL.txt": "48cc2548e10aeb6f9ce2742bea35f55fa5e9c5db1b9159f038219eecc11392eb",
     "favicon.svg": "50caea31dd6dbe20fba4f830fe3220637abd5c959c229bcafa339232daaa4d5f",
-    "index.html": "d826ab14a4fe24274696e06f2e182b8d8b17dd038bc785a39f9b81e8a02cb59a",
+    "index.html": "848c8b271648a29d9cbdedc8e62a38cafa2d49fac0108f37a3197c6494ce391b",
     "licenses/lucide-react.txt": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
     "licenses/react-dom.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
     "licenses/react.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
@@ -15,5 +15,5 @@
     "mae-agent.ico": "8502cb402de5962f2d64fec136a08dab2f482c082c8803b7ab3d40b0fbc42a63"
   },
   "schema_version": 1,
-  "source_sha256": "69eed874d1559db412b5254d9fbfe6ed4997b83698e1f732c0d2e83ab5fac36e"
+  "source_sha256": "172f4efaa04a3a7ead56ea249f775ad956c633619b365ea431b51b8642d5390f"
 }
