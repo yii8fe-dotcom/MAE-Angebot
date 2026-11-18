@@ -556,7 +556,9 @@ def test_scoring_contains_no_reference_blocks_but_retains_relative_rule():
 
 def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
     project = project_fixture(20)
-    reported_input = project.run.job_input_tokens - 10_000
+    # Comparison sessions use the model's full input limit, not the packet cap.
+    full = StructuredTaskRunner(project, None, ProjectStore(tmp_path)).full_budget
+    reported_input = full.input_tokens - 10_000
 
     async def behavior(session, request, response):
         session.options["on_event"](
@@ -581,7 +583,7 @@ def test_budget_rotation_uses_reported_history_not_only_followup(tmp_path):
     assert len(project.results) == 20
     runner = StructuredTaskRunner(project, client, store)
     probe = "user:\n" + next(iter(project.analysis.jobs.values())).prompt
-    assert runner.budget.check_input(probe) >= reported_input
+    assert runner.full_budget.check_input(probe) >= reported_input
     assert (
         next(iter(project.analysis.comparison_sessions.values())).close_reason == "context_budget"
     )

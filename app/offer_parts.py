@@ -49,7 +49,7 @@ class PartBudget:
     def __init__(self, runner, supplier):
         self.empty = SupplierConversation(runner, supplier.id, [], "", part="Teil 1 von 1")
         self.probes = {}
-        self.capacity = runner.budget.input_tokens
+        self.capacity = runner.full_budget.input_tokens
 
     def add(self, probe):
         prompt, *_ = probe(self.empty)
@@ -297,7 +297,7 @@ async def plan_offer(runner, supplier, documents, projection, budget, *, preferr
     blocks = OfferBlocks(docs, projection, plans)
     payload = {
         "source_token_budget": max(0, int(budget.capacity / runner.project.run.input_token_factor)),
-        "blocks": blocks.descriptions(runner.budget),
+        "blocks": blocks.descriptions(runner.full_budget),
         **({"document_uncertainties": blocks.uncertainties} if blocks.uncertainties else {}),
     }
     parts = []
