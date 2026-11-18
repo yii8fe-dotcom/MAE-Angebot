@@ -311,6 +311,7 @@ class LiveFeed:
         self.job_targets = OrderedDict()
         self.client = None
         self.websocket_announced = False
+        self.ping_interval = None
 
     def add(self, level, title, detail=None, *, call=None, label=None, target=None, text=None):
         with self.lock:
@@ -480,13 +481,18 @@ class LiveFeed:
             metadata.get("reason") or metadata.get("failure_reason") or metadata.get("category")
         )
         reason = _clip(str(reason), MESSAGE_LIMIT) if reason else None
-        if name == "transport.websocket_opened":
-            # Each bridged model call opens its own connection; announce the first only.
+        if name in ("transport.websocket_opened", "transport.websocket_response_completed"):
+            interval = metadata.get("ping_interval_seconds")
+            if isinstance(interval, (int, float)):
+                self.ping_interval = interval
+            if name == "transport.websocket_opened" and metadata.get("bridged"):
+                # MAE opens one connection per call; announce once an answer arrived.
+                return
             with self.lock:
                 if self.websocket_announced:
                     return
                 self.websocket_announced = True
-            interval = metadata.get("ping_interval_seconds")
+            interval = self.ping_interval
             self.add(
                 "info",
                 "Modellaufrufe laufen über WebSocket",

@@ -241,7 +241,7 @@ def test_http_mode_large_and_non_streaming_requests_stay_on_http(monkeypatch):
 
     async def scenario():
         monkeypatch.setattr(httpx, "AsyncHTTPTransport", Pool)
-        monkeypatch.setattr(model_transport, "connect", bridge_attempt)
+        monkeypatch.setattr(model_transport, "_NoRedirectConnect", bridge_attempt)
         url = "http://127.0.0.1:9/responses"
         forced = ModelTransport("http")
         await send(forced, responses_request(url))

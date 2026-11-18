@@ -57,6 +57,9 @@ WS_REASONS = {
     "connection_refused": "Verbindung verweigert",
     "connection_error": "Verbindungsfehler",
     "timeout": "Zeitüberschreitung",
+    "error_event": "Fehlerantwort statt Antwortbeginn",
+    "closed_before_first_frame": "vor der ersten Antwort geschlossen",
+    "invalid_first_event": "ungültige erste Antwort",
 }
 
 
@@ -257,6 +260,10 @@ def _report_label(value):
             "fallback_attribution_unknown",
             "env",
             "system",
+            "non_streaming_request",
+            "continuation_request",
+            "request_too_large_for_websocket",
+            "request_not_json",
             "bypass",
             "none",
             "unavailable",
@@ -325,6 +332,7 @@ def _public_report(report):
             "closed_abnormally",
             "responses_completed",
             "connections_with_pong_and_completion",
+            "bridged_requests",
         ),
         ("failure_reasons", "proxy_sources"),
     )

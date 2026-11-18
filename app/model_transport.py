@@ -73,6 +73,8 @@ _BRIDGE_DROP_FIELDS = {"stream", "stream_options"}
 _TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete", "error"}
 # Larger requests (several scanned images) stay on HTTP; CAPI limits WebSocket messages.
 WS_BRIDGE_MAX_BYTES = 8_000_000
+# Completion events carry the whole answer (up to the output limit), never this much.
+WS_BRIDGE_MAX_EVENT_BYTES = 32_000_000
 
 
 def _count(counts, key):
@@ -241,6 +243,7 @@ class ModelTransport(CopilotRequestHandler):
         self.catalogue = {}
         self.selected_models = set()
         self.session_models = {}
+        self.native_websocket_attempts = 0
         self.model_fallback_reasons = {}
         self.http_pools = {}
         self.http_activity = {}
@@ -287,7 +290,7 @@ class ModelTransport(CopilotRequestHandler):
             return values.pop(), "catalogue_metadata"
         if len(values) > 1:
             return None, "mixed_or_unknown_models"
-        if self.ws["attempts"] and len(self.selected_models) <= 1:
+        if self.native_websocket_attempts and len(self.selected_models) <= 1:
             return True, "runtime_selected_websocket"
         return None, "endpoint_metadata_unavailable"
 
@@ -452,7 +455,10 @@ class ModelTransport(CopilotRequestHandler):
             if reason == "websocket_failed":
                 self.http["model_requests_after_fallback"] += 1
                 if self.http["model_requests_after_fallback"] == 1:
-                    self.emit("fallback_http", reason=self.model_fallback_reasons[model])
+                    self.emit(
+                        "fallback_http",
+                        reason=self.model_fallback_reasons.get(model, self.fallback_reason),
+                    )
         catalogue = request.method == "GET" and path.endswith("/models")
         try:
             proxy, source = await asyncio.to_thread(_proxy, str(request.url))
@@ -497,17 +503,24 @@ class ModelTransport(CopilotRequestHandler):
         back as the server-sent event stream the runtime expects. Returns
         ``(response, None)`` or ``(None, reason)`` when this request stays on HTTP.
         """
+        model = self.session_models.get(ctx.session_id)
+        if self.mode == "auto" and model is not None and self.catalogue.get(model) is False:
+            return None, "not_offered"
         if self.mode == "auto" and self.fallback_reason:
+            # Attribution (this model failed, another one did, unknown) stays with
+            # http_selection_reason.
             return None, None
         body = await request.aread()
-        if len(body) > WS_BRIDGE_MAX_BYTES:
-            return None, "request_too_large_for_websocket"
         try:
             payload = json.loads(body)
         except ValueError:
             return None, "request_not_json"
-        if not isinstance(payload, dict) or payload.get("stream") is False:
+        if not isinstance(payload, dict) or payload.get("stream") is not True:
+            # A non-streaming caller expects one JSON body, not an event stream.
             return None, "non_streaming_request"
+        if payload.get("previous_response_id"):
+            # A fresh socket cannot be assumed to continue a stored response chain.
+            return None, "continuation_request"
         message = json.dumps(
             {
                 "type": "response.create",
@@ -517,6 +530,8 @@ class ModelTransport(CopilotRequestHandler):
             separators=(",", ":"),
         )
         del payload, body
+        if len(message.encode("utf-8")) > WS_BRIDGE_MAX_BYTES:
+            return None, "request_too_large_for_websocket"
         parts = urlsplit(str(request.url))
         url = urlunsplit(("wss" if parts.scheme == "https" else "ws", *parts[1:]))
         headers = [
@@ -528,9 +543,12 @@ class ModelTransport(CopilotRequestHandler):
         try:
             first = await bridge.start(url, headers, message)
         except _BridgeUnavailable as unavailable:
-            if self.mode == "websocket":
+            if self.mode == "websocket" or not unavailable.replayable:
+                # Once response.create may have been accepted, resending it over HTTP
+                # could run the same inference twice. The runtime retries the request
+                # as a dropped stream; in auto mode that retry already goes over HTTP.
                 raise _transport_error(unavailable.reason) from None
-            return None, None
+            return None, "websocket_failed"
         return (
             httpx.Response(
                 200,
@@ -696,9 +714,17 @@ class _Keepalive:
 
 
 class _BridgeUnavailable(Exception):
-    def __init__(self, reason):
+    def __init__(self, reason, *, replayable):
         super().__init__(reason)
         self.reason = reason
+        self.replayable = replayable
+
+
+class _NoRedirectConnect(connect):
+    """Never follow an upgrade redirect: the request may only reach the runtime's URL."""
+
+    def process_redirect(self, exc):
+        return exc
 
 
 def _sse(message):
@@ -706,10 +732,19 @@ def _sse(message):
     text = message.decode("utf-8") if isinstance(message, bytes) else message
     event = json.loads(text)
     kind = event.get("type") if isinstance(event, dict) else None
+    if not isinstance(kind, str) or not kind or "\n" in kind or "\r" in kind:
+        raise ValueError("Responses event without a valid type")
     if "\n" in text or "\r" in text:
         text = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
-    head = f"event: {kind}\n" if isinstance(kind, str) else ""
-    return kind, (head + "data: " + text + "\n\n").encode("utf-8")
+    return kind, event, (f"event: {kind}\ndata: " + text + "\n\n").encode("utf-8")
+
+
+def _rate_limited(event):
+    """Throttling is a provider answer for this request, not a transport problem."""
+    error = event.get("error") if isinstance(event.get("error"), dict) else {}
+    status = event.get("status", error.get("status"))
+    code = str(error.get("code") or error.get("type") or "").casefold()
+    return status == 429 or "rate_limit" in code or "too_many_requests" in code
 
 
 class _Bridge(_Keepalive):
@@ -719,7 +754,7 @@ class _Bridge(_Keepalive):
         self.owner, self.ctx = owner, ctx
         self.started = self.last_frame = time.monotonic()
         self.pings = self.pongs = self.completed = 0
-        self.proved = self.closing = False
+        self.proved = self.closing = self.interrupted = False
         self.socket = None
 
     async def start(self, url, headers, message):
@@ -729,7 +764,7 @@ class _Bridge(_Keepalive):
             proxy, source = await asyncio.to_thread(_proxy, url)
             _count(owner.ws["proxy_sources"], source)
             owner.emit("websocket_attempt", proxy_source=source, bridged=True)
-            self.socket = await connect(
+            self.socket = await _NoRedirectConnect(
                 url,
                 additional_headers=headers,
                 proxy=proxy,
@@ -739,13 +774,14 @@ class _Bridge(_Keepalive):
                 close_timeout=2,
                 logger=_WS_LOG,
                 create_connection=partial(_PingConnection, observer=self),
-                max_size=None,
+                max_size=WS_BRIDGE_MAX_EVENT_BYTES,
             )
         except Exception as exc:
             reason = _failure_reason(exc)
             status = getattr(getattr(exc, "response", None), "status_code", None)
             self.fail(reason, status if type(status) is int and 100 <= status <= 599 else None)
-            raise _BridgeUnavailable(reason) from None
+            # Nothing was sent: the request can go over HTTP unchanged.
+            raise _BridgeUnavailable(reason, replayable=True) from None
         self.started = self.last_frame = time.monotonic()
         owner.ws["opened"] += 1
         owner.ws["bridged_requests"] += 1
@@ -760,22 +796,27 @@ class _Bridge(_Keepalive):
         try:
             await self.socket.send(message)
             first = await self.socket.recv()
-            kind, chunk = _sse(first)
-        except Exception as exc:
-            # Nothing reached the runtime yet: this request may still go over HTTP.
+            kind, event, chunk = _sse(first)
+        except BaseException as exc:
+            # Until the response stream owns the socket, this method closes it,
+            # also when the runtime cancels the request.
+            if not isinstance(exc, Exception):
+                await self.close()
+                raise
             reason = (
                 "closed_before_first_frame"
                 if isinstance(exc, ConnectionClosed)
                 else "invalid_first_event"
             )
-            await self.close()
+            await self.close(interrupted=True)
             self.fail(reason)
-            raise _BridgeUnavailable(reason) from None
-        if kind == "error":
-            # A protocol mismatch shows as an error event before any response.
+            raise _BridgeUnavailable(reason, replayable=False) from None
+        if kind == "error" and not _rate_limited(event):
+            # The server refused the request before working on it, so resending it
+            # over HTTP cannot duplicate model work; a WebSocket mismatch looks the same.
             await self.close()
             self.fail("error_event")
-            raise _BridgeUnavailable("error_event")
+            raise _BridgeUnavailable("error_event", replayable=True)
         return kind, chunk
 
     def fail(self, reason, status_code=None):
@@ -791,7 +832,12 @@ class _Bridge(_Keepalive):
             return
         try:
             async for message in self.socket:
-                kind, chunk = _sse(message)
+                try:
+                    kind, _event, chunk = _sse(message)
+                except (ValueError, UnicodeError):
+                    # Never forward a parser message; report a content-free protocol error.
+                    self.interrupted = True
+                    raise _transport_error("invalid_event") from None
                 yield chunk
                 if kind in _TERMINAL_EVENTS:
                     self.terminal(kind)
@@ -800,7 +846,7 @@ class _Bridge(_Keepalive):
             pass
         if not self.closing:
             # Closed mid-answer: the runtime retries the request as a dropped stream.
-            self.owner.ws["closed_abnormally"] += 1
+            self.interrupted = True
             raise _transport_error("stream_interrupted")
 
     def terminal(self, kind):
@@ -810,10 +856,11 @@ class _Bridge(_Keepalive):
             self.prove()
             self.owner.emit("websocket_response_completed", bridged=True)
 
-    async def close(self):
+    async def close(self, *, interrupted=False):
         if self.closing:
             return
         self.closing = True
+        self.interrupted |= interrupted
         try:
             if self.socket is not None:
                 await self.socket.close()
@@ -822,10 +869,18 @@ class _Bridge(_Keepalive):
             self.owner.sockets.discard(self)
             self.owner.publish_status()
             if self.socket is not None:
+                # The response outcome decides, not only the close code.
+                abnormal = self.interrupted or self.socket.close_code not in (
+                    1000,
+                    1001,
+                    1005,
+                    None,
+                )
+                self.owner.ws["closed_abnormally"] += int(abnormal)
                 self.owner.emit(
                     "websocket_closed",
                     code=self.socket.close_code,
-                    abnormal=self.socket.close_code not in (1000, 1001, 1005, None),
+                    abnormal=abnormal,
                     seconds_open=round(time.monotonic() - self.started, 3),
                     pings_sent=self.pings,
                     pongs_received=self.pongs,
@@ -863,6 +918,7 @@ class _WebSocket(CopilotWebSocketHandler, _Keepalive):
     async def connect(self):
         owner = self.owner
         owner.ws["attempts"] += 1
+        owner.native_websocket_attempts += 1
         try:
             proxy, source = await asyncio.to_thread(_proxy, self.context.url)
             _count(owner.ws["proxy_sources"], source)
@@ -873,7 +929,7 @@ class _WebSocket(CopilotWebSocketHandler, _Keepalive):
                 if k.lower() not in _HANDSHAKE_HEADERS
                 for v in values
             ]
-            self.socket = await connect(
+            self.socket = await _NoRedirectConnect(
                 self.context.url,
                 additional_headers=headers,
                 # websockets uses ssl.create_default_context() for wss:// like the
