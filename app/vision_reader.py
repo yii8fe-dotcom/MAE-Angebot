@@ -10,7 +10,7 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .budgeting import BudgetExceededError
+from .budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 from .copilot_models import task_timeout
 from .diagnostic_errors import attach_validation_details
 from .diagnostics import link_failure, operation, preserve_failure, record, record_failure
@@ -145,6 +145,12 @@ async def validated_visual(client, image, model, system, prompt, schema, validat
         prompt + "\nOutput schema: " + json.dumps(schema.model_json_schema(), ensure_ascii=False)
     )
     for attempt in range(2):
+        if len((system + current).encode("utf-8")) > MAX_CALL_INPUT_BYTES:
+            overflow = BudgetExceededError(
+                "Der vollständige Textauftrag für das Bild überschreitet das Eingabebudget."
+            )
+            overflow.reading_attempts = attempts
+            raise overflow
         try:
             content = await read_visual(client, image, model, system, current, **options)
         except ProviderTaskError as error:
@@ -183,19 +189,17 @@ async def validated_visual(client, image, model, system, prompt, schema, validat
                 rejected.response_attempts = len(attempts)
                 rejected.reading_attempts = attempts
                 raise rejected from None
-            current = (
+            instruction = (
                 prompt
                 + "\nCorrect the complete JSON response using the same original image. "
                 + "Address each reported field and validation reason. "
-                + json.dumps(
-                    {
-                        "output_schema": schema.model_json_schema(),
-                        "errors": feedback,
-                        "rejected_answer": content,
-                    },
-                    ensure_ascii=False,
-                )
             )
+            repair = {"output_schema": schema.model_json_schema(), "errors": feedback}
+            current = instruction + json.dumps(
+                {**repair, "rejected_answer": content}, ensure_ascii=False
+            )
+            if len((system + current).encode("utf-8")) > MAX_CALL_INPUT_BYTES:
+                current = instruction + json.dumps(repair, ensure_ascii=False)
         else:
             attempts.append({"attempt": attempt + 1, "prompt": current, "feedback": []})
             return reading, {"attempts": attempts}

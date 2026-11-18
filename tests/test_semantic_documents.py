@@ -228,7 +228,7 @@ def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_
 
 @pytest.mark.parametrize(
     "context,prompt,expected",
-    [(328000, 200000, 200000), (1050000, 922000, 922000), (240000, 230000, 230000)],
+    [(328000, 50000, 50000), (1050000, 922000, 80000), (60000, 55000, 51807)],
 )
 def test_budgets_use_prompt_limit_and_answer_reserve(context, prompt, expected):
     requested = StartRequest(mode="copilot")
@@ -744,14 +744,14 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
         original_run = runner.run
         attempted_boundaries = []
 
-        async def run(kind, instruction, payload, *args):
+        async def run(kind, instruction, payload, *args, **kwargs):
             if kind == "document_structure_boundary":
                 attempted_boundaries.append(payload["primary_ids"])
                 if repair_overflow and len(attempted_boundaries) == 1:
                     from app.budgeting import BudgetExceededError
 
                     raise BudgetExceededError("Correction prompt exceeds actual input limit")
-            return await original_run(kind, instruction, payload, *args)
+            return await original_run(kind, instruction, payload, *args, **kwargs)
 
         runner.run = run
         plan = await structure_document(document, runner)

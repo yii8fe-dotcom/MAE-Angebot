@@ -402,7 +402,10 @@ class Engine:
                     )
                 limits = model_limits(allowed[project.run.model], project.run.context_tier)
                 for key, value in resolve_budgets(
-                    limits, project.run.requested_input_tokens, project.run.requested_output_tokens
+                    limits,
+                    project.run.requested_input_tokens,
+                    project.run.requested_output_tokens,
+                    strategy=project.run.budget_strategy,
                 ).items():
                     setattr(project.run, key, value)
                 record(
@@ -437,6 +440,7 @@ class Engine:
                         mapping_limits,
                         project.run.requested_input_tokens,
                         project.run.requested_output_tokens,
+                        strategy=project.run.budget_strategy,
                     )
                     project.run.mapping_context_tokens = mapping_budget["context_tokens"]
                     project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]

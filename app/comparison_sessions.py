@@ -148,7 +148,8 @@ class SupplierConversation:
                 f"{m['role']}:\n{m['content']}"
                 for m in [*history, {"role": "user", "content": prompt}]
             )
-            estimate = budget.input_estimate(whole)
+            input_bytes = token_upper_bound(SYSTEM + whole)
+            estimate = budget.input_estimate_for_bytes(input_bytes)
             tokens = budget.adjusted_input(estimate)
             if not first and self.observed_history_tokens:
                 tokens = max(
@@ -173,7 +174,14 @@ class SupplierConversation:
                     )
                     - tokens
                 )
-                return prompt, tokens, available, fingerprint([SYSTEM, history]), estimate
+                return (
+                    prompt,
+                    tokens,
+                    available,
+                    fingerprint([SYSTEM, history]),
+                    estimate,
+                    input_bytes,
+                )
             body["max_output_tokens"] = available
 
     async def close(self, reason="complete", interrupted=False):
@@ -308,9 +316,14 @@ class SupplierConversation:
             await self.runner.wait_provider()
             async with self.runner._provider_slots:
                 await self.runner.wait_provider()
-                prompt, tokens, available, history_hash, estimate = await self._prepare(
-                    requirements, build_prompt
-                )
+                (
+                    prompt,
+                    tokens,
+                    available,
+                    history_hash,
+                    estimate,
+                    input_bytes,
+                ) = await self._prepare(requirements, build_prompt)
                 try:
                     if not self.session:
                         await self._open()
@@ -321,6 +334,7 @@ class SupplierConversation:
                         available,
                         history_hash,
                         estimate,
+                        input_bytes,
                         kind,
                         response_model,
                         on_response,
@@ -365,6 +379,7 @@ class SupplierConversation:
         available,
         history_hash,
         estimate,
+        input_bytes,
         kind,
         response_model,
         on_response,
@@ -390,7 +405,7 @@ class SupplierConversation:
             requirement_ids=[r["id"] for r in requirements],
             is_correction=kind.endswith("_correction"),
             input_tokens_bound=tokens,
-            input_utf8_bytes=token_upper_bound(SYSTEM + encoded(self.history) + prompt),
+            input_utf8_bytes=input_bytes,
             effective_input_limit=self.runner.budget.input_tokens,
             effective_output_limit=available,
             budget_strategy=self.runner.budget.strategy,

@@ -252,6 +252,7 @@ async def structure_document(document, runner, rejections=None):
                 structure_payload(document, window),
                 DocumentStructureResponse,
                 lambda value: validate_structure(value, model_ids, model_ids),
+                split_incomplete=len(window) > 1,
             )
         except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
             from .structured_tasks import can_split
@@ -260,7 +261,11 @@ async def structure_document(document, runner, rejections=None):
             if not (can_split(error) or rejected):
                 raise
             items = list(window.items())
-            if rejected and len(items) <= FALLBACK_WINDOW:
+            if (
+                rejected
+                and len(items) <= FALLBACK_WINDOW
+                and (len(items) == 1 or error.response_failure_reason != "model_incomplete")
+            ):
                 # A rejected answer must not discard the whole document. Small
                 # windows keep each element as its own block (always a valid
                 # partition), the missing model judgment stays visible and the
@@ -312,7 +317,9 @@ async def structure_document(document, runner, rejections=None):
         while True:
             ids = left_ids + right_ids
             boundary_units = {i: units[i] for i in ids}
-            hints = [g.model_dump() for g in groups if set(g.primary_ids) & set(ids)]
+            hints = [
+                g.model_dump() for g in groups if any(i in boundary_units for i in g.primary_ids)
+            ]
             # Only IDs which have actual original text in this packet may be cited.
             hints = [
                 {
@@ -325,13 +332,6 @@ async def structure_document(document, runner, rejections=None):
             payload = structure_payload(document, boundary_units, neighbor_plans=hints)
             model_ids = structure_id_map(boundary_units)
             try:
-                make_prompt(
-                    "document_structure_boundary",
-                    STRUCTURE_BOUNDARY,
-                    payload,
-                    DocumentStructureResponse,
-                    runner.budget,
-                )
                 response, job = await runner.run(
                     "document_structure_boundary",
                     STRUCTURE_BOUNDARY,
@@ -423,7 +423,7 @@ async def structure_document(document, runner, rejections=None):
         fingerprint=structure_identity(document, runner),
         groups=groups,
         global_context_ids=sorted(global_ids),
-        uncertainties=uncertainties,
+        uncertainties=list(dict.fromkeys(uncertainties)),
         jobs=jobs,
         element_fingerprint=fingerprint([s.model_dump() for s in document.sections]),
         spans=spans,

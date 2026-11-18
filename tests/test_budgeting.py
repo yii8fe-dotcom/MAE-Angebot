@@ -56,7 +56,7 @@ def test_unresolved_provider_budgets_cannot_start_a_task():
 
 
 @pytest.mark.parametrize(
-    "requested, expected", [(None, 922000), (350000, 350000), (950000, 922000)]
+    "requested, expected", [(None, 80_000), (35_000, 35_000), (950_000, 80_000)]
 )
 def test_input_budget_respects_provider_and_explicit_ceiling(requested, expected):
     request = StartRequest(mode="copilot", job_input_tokens=requested)
