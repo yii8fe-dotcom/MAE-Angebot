@@ -86,9 +86,11 @@ export function ConnectionTestSection({ projectId, configured, analysisRunning, 
   const drops = Object.values(status?.results ?? {}).reduce((sum, r) => sum + r.drops, 0);
   return <section className="setup-steps" aria-label="Verbindungstest für lange Anfragen">
     <h3>Verbindungstest für lange Anfragen</h3>
-    <p>Der Test sendet ausschließlich synthetische Zahlen an Copilot. Er nutzt dein Kontingent
-      für je eine Anfrage über HTTP und WebSocket mit geschätzt 6.000–8.000 Eingabetokens pro Anfrage.
-      Denkaufwand und automatische Wiederholungen können den Verbrauch erhöhen.</p>
+    <p>Der Test läuft nur auf Knopfdruck und sendet ausschließlich synthetische Zahlen an Copilot.
+      Je eine Anfrage über HTTP und über WebSocket lässt das Modell mit hohem Denkaufwand eine lange
+      Rechenkette lösen, damit es lange still nachdenkt. Das dauert pro Weg etwa 1–3 Minuten und kostet
+      geschätzt 6.000–8.000 Eingabetoken und 10.000–40.000 Denktoken pro Anfrage; automatische
+      Wiederholungen können den Verbrauch erhöhen.</p>
     <p>Für ein positives Ergebnis muss die Verbindung mindestens 40 Sekunden ohne Modellereignis halten.</p>
     <button className="button secondary" onClick={() => void start()}
       disabled={starting || !status || running || !configured || analysisRunning}>
