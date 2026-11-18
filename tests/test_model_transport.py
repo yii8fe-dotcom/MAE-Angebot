@@ -5,7 +5,11 @@ import base64
 import contextvars
 import json
 import logging
+import os
 import ssl
+import threading
+import time
+import urllib.request
 from http import HTTPStatus
 from types import SimpleNamespace
 from uuid import uuid4
@@ -21,13 +25,18 @@ from copilot.generated.rpc import (
 from websockets.asyncio.server import serve
 
 from app import copilot_adapter, diagnostics, model_transport
+from app.diagnostic_transport import empty_transport, summarize_transports
 from app.model_transport import ModelTransport, current_transport_status, transport_report
+from app.structured_tasks import provider_failure_reason
 
 TOKEN = "PRIVATE_FIXTURE_TOKEN"
 
 
 @pytest.fixture(autouse=True)
 def local_only(monkeypatch):
+    for name in list(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("MAE_DIAGNOSTICS_RESOURCES", "0")
 
@@ -66,13 +75,13 @@ class RuntimeBridge:
     async def http_response_chunk(self, frame):
         await self.frames.put(frame)
 
-    async def start(self, url, *, transport="websocket", method="GET"):
+    async def start(self, url, *, transport="websocket", method="GET", session="session"):
         await self.adapter.http_request_start(
             LlmInferenceHTTPRequestStartRequest(
                 method=method,
                 url=url,
                 request_id=self.request_id,
-                session_id="session",
+                session_id=session,
                 headers={"Authorization": ["Bearer " + TOKEN]},
                 transport=LlmInferenceHTTPRequestStartTransport(transport),
             )
@@ -121,6 +130,7 @@ def test_silent_websocket_keepalive_frames_and_private_export(tmp_path):
                         while transport_report(client)["websocket"]["pongs_received"] < 2:
                             await asyncio.sleep(0.01)
                     assert transport_report(client)["verdict"] == "unknown"
+                    assert not transport_report(client)["keepalive_confirmed"]
                     status = current_transport_status(client)
                     assert status["in_use"] == "websocket" and status["open_websockets"] == 1
                     assert status["last_pong_age_seconds"] is not None
@@ -142,6 +152,7 @@ def test_silent_websocket_keepalive_frames_and_private_export(tmp_path):
     report = asyncio.run(scenario())
     ws = report["websocket"]
     assert report["verdict"] == "websocket_used"
+    assert report["keepalive_confirmed"]
     assert ws["opened"] == 1 and ws["pings_sent"] >= ws["pongs_received"] >= 2
     assert ws["responses_completed"] == 1 and ws["closed_abnormally"] == 0
     assert ws["max_seconds_without_frames"] > 0
@@ -151,6 +162,7 @@ def test_silent_websocket_keepalive_frames_and_private_export(tmp_path):
     run = export["runs"][0]
     assert run["transport"] == report
     assert export["transport"]["websocket"] == ws
+    assert export["transport"]["keepalive_confirmed"]
     assert export["transport"]["execution_id"] == run["execution_id"]
     events = {e["event"]: e for e in run["events"]}
     assert events["transport.websocket_closed"]["pongs_received"] >= 2
@@ -177,6 +189,7 @@ def test_rejected_upgrade_and_followup_http(mode):
     async def scenario():
         handler = ModelTransport(mode)
         client = client_for(handler)
+        session = handler.session_options("test")["session_id"]
         bridge = RuntimeBridge(handler)
         send_tail = asyncio.Event()
 
@@ -192,12 +205,15 @@ def test_rejected_upgrade_and_followup_http(mode):
                 lambda r, w: http_reply(r, w, send_tail), "127.0.0.1", 0
             ) as http_server,
         ):
-            assert await bridge.start(f"ws://127.0.0.1:{port(ws_server)}/responses") == 502
+            assert (
+                await bridge.start(f"ws://127.0.0.1:{port(ws_server)}/responses", session=session)
+                == 502
+            )
             failed = await bridge.read()
             assert failed.end and failed.error and TOKEN not in failed.error.message
             report = transport_report(client)
             assert report["websocket"]["attempts"] == int(mode != "http")
-            assert report["fallback_to_http"] == (mode == "auto")
+            assert not report["fallback_to_http"]
             assert report["fallback_reason"] == ("upgrade_rejected" if mode == "auto" else None)
             assert report["verdict"] == ("http_forced" if mode == "http" else "unknown")
             options = copilot_adapter.session_transport_options(client, "test")
@@ -218,7 +234,7 @@ def test_rejected_upgrade_and_followup_http(mode):
                     await handler.send_request(request, request_context(url))
                 assert transport_report(client)["http"]["requests"] == 0
             else:
-                response = await handler.send_request(request, request_context(url))
+                response = await handler.send_request(request, request_context(url, session))
                 assert current_transport_status(client)["in_use"] == "http"
                 assert request.extensions["timeout"]["read"] is None
                 chunks = response.aiter_raw()
@@ -228,6 +244,7 @@ def test_rejected_upgrade_and_followup_http(mode):
                 assert current_transport_status(client)["in_use"] is None
                 report = transport_report(client)
                 assert report["http"]["requests"] == 1 and report["http"]["failures"] == 0
+                assert report["fallback_to_http"] == (mode == "auto")
                 assert report["http"]["max_seconds_without_frames"] > 0
                 assert report["verdict"] == (
                     "websocket_failed_fell_back_to_http" if mode == "auto" else "http_forced"
@@ -258,7 +275,8 @@ def test_peer_closes_before_or_after_first_model_frame(early):
             assert (await bridge.read()).end
             await handler.aclose()
         report = handler.report()
-        assert report["fallback_to_http"] == early
+        assert not report["fallback_to_http"]
+        assert report["fallback_reason"] == ("closed_before_first_frame" if early else None)
         assert report["websocket"]["closed_abnormally"] == 1
         assert report["websocket"]["failure_reasons"] == {
             ("closed_before_first_frame" if early else "abnormal_close"): 1
@@ -439,6 +457,291 @@ def test_read_failure_remains_abrupt_tls_close_without_library_exception_text(mo
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    ("error", "cause", "phrase", "category"),
+    [
+        (
+            httpx.ReadError,
+            ConnectionResetError,
+            "connection reset by peer",
+            "transport_interrupted",
+        ),
+        (
+            httpx.RemoteProtocolError,
+            None,
+            "error reading a body from connection: stream disconnected",
+            "transport_interrupted",
+        ),
+        (
+            httpx.ReadError,
+            None,
+            "error reading a body from connection: stream disconnected",
+            "transport_interrupted",
+        ),
+        (
+            httpx.ConnectError,
+            ssl.SSLCertVerificationError,
+            "certificate verify failed",
+            "tls_validation",
+        ),
+        (
+            httpx.ReadError,
+            ssl.SSLEOFError,
+            "peer closed connection without sending TLS close_notify",
+            "transport_interrupted",
+        ),
+        (httpx.ReadTimeout, None, "request timed out", "request_timeout"),
+        (httpx.ConnectError, None, "stream disconnected", "transport_interrupted"),
+    ],
+)
+def test_failure_category_survives_sdk_text_bridge(error, cause, phrase, category):
+    def fail():
+        raise error(TOKEN) from (cause(TOKEN) if cause else None)
+
+    class BrokenStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"partial"
+            fail()
+
+    during_connect = error is httpx.ConnectError
+
+    async def upstream(request):
+        if during_connect:
+            fail()
+        return httpx.Response(200, stream=BrokenStream())
+
+    async def scenario():
+        handler = ModelTransport("http")
+        handler.http_pools[None] = httpx.MockTransport(upstream)
+        bridge = RuntimeBridge(handler)
+        try:
+            await bridge.send("{}", end=True)
+            status = await bridge.start(
+                "http://127.0.0.1/responses", transport="http", method="POST"
+            )
+            assert status == (502 if during_connect else 200)
+            if not during_connect:
+                assert not (await bridge.read()).end
+            last = await bridge.read()
+            assert last.end and last.error.message == "error sending request: " + phrase
+            runtime = Exception(
+                "Failed to get response from the AI model; retried 5 times "
+                "(total retry wait time: 5 seconds) Last error: Failed model HTTP request: "
+                + last.error.message
+            )
+            assert provider_failure_reason(runtime) == category
+        finally:
+            await handler.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_failed_parallel_upgrade_preserves_open_exchange_and_attributes_fallback(tmp_path):
+    completed = '{"type":"response.completed"}'
+
+    def upgrade(ws, request):
+        if request.path == "/reject":
+            return ws.respond(HTTPStatus.FORBIDDEN, "")
+
+    async def model(ws):
+        assert await ws.recv() == "first"
+        await ws.send('{"type":"response.created"}')
+        assert await ws.recv() == "second"
+        await ws.send(completed)
+        await ws.wait_closed()
+
+    async def scenario():
+        handler = ModelTransport("auto")
+        open_session = handler.session_options("open-model")["session_id"]
+        failing_session = handler.session_options("failed-model")["session_id"]
+        handler.remember_endpoints("http-model", ["/responses"])
+        url = "http://127.0.0.1/responses"
+        handler.http_pools[None] = httpx.MockTransport(
+            lambda _: httpx.Response(200, stream=httpx.ByteStream(b"{}"))
+        )
+
+        async def post(session):
+            ctx = request_context(url, session)
+            response = await handler.send_request(httpx.Request("POST", url), ctx)
+            await response.aread()
+            await response.aclose()
+            return handler.report()
+
+        async with serve(model, "127.0.0.1", 0, process_request=upgrade) as server:
+            base = f"ws://127.0.0.1:{port(server)}"
+            first, second = RuntimeBridge(handler), RuntimeBridge(handler)
+            try:
+                assert await first.start(base + "/responses", session=open_session) == 101
+                await first.send("first")
+                assert (await first.read()).data == '{"type":"response.created"}'
+                assert await second.start(base + "/reject", session=failing_session) == 502
+                assert (await second.read()).end
+                await first.send("second")
+                assert (await first.read()).data == completed
+                await first.send(end=True)
+                assert (await first.read()).end
+                report = await post(handler.session_options("http-model")["session_id"])
+                assert report["http"]["selection_reasons"] == {"not_offered": 1}
+                assert report["http"]["model_requests_after_fallback"] == 0
+                assert not report["fallback_to_http"]
+                assert report["verdict"] == "websocket_used"
+                assert report["websocket"]["pongs_received"] == 0
+                assert not report["keepalive_confirmed"]
+                assert summarize_transports([report]) == report
+                report = await post(None)
+                assert report["http"]["selection_reasons"]["fallback_attribution_unknown"] == 1
+                assert report["http"]["model_requests_after_fallback"] == 0
+                assert report["verdict"] == "unknown"
+                report = await post(handler.session_options("failed-model")["session_id"])
+                assert report["http"]["model_requests_after_fallback"] == 1
+                assert report["fallback_to_http"]
+                assert report["verdict"] == "websocket_failed_fell_back_to_http"
+            finally:
+                await handler.aclose()
+
+    project = str(uuid4())
+    with diagnostics.diagnostic_run(tmp_path, project, "parallel"):
+        asyncio.run(scenario())
+    run = diagnostics.export_diagnostics(tmp_path, project)["runs"][0]
+    (fallback,) = [event for event in run["events"] if event["event"] == "transport.fallback_http"]
+    assert fallback["transport_report"]["http"]["model_requests"] == 3
+    assert fallback["transport_report"]["http"]["model_requests_after_fallback"] == 1
+
+
+def test_export_does_not_combine_a_pong_and_a_completion_from_separate_clients():
+    silent, quick = empty_transport("auto"), empty_transport("auto")
+    silent["websocket"].update(opened=1, pings_sent=1, pongs_received=1)
+    quick["websocket"].update(opened=1, responses_completed=1)
+    report = summarize_transports([silent, quick])
+    assert report["verdict"] == "websocket_used" and not report["keepalive_confirmed"]
+
+
+def test_threadpool_status_read_cannot_mix_closed_socket_and_later_fallback(monkeypatch):
+    async def scenario():
+        handler = ModelTransport("auto", ping_interval=0.02)
+        client = client_for(handler)
+        first, second = RuntimeBridge(handler), RuntimeBridge(handler)
+        reading, resume = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+
+        def clock():
+            if threading.get_ident() != loop_thread:
+                loop.call_soon_threadsafe(reading.set)
+                assert resume.wait(5)
+            return time.monotonic()
+
+        def upgrade(ws, request):
+            if request.path == "/reject":
+                return ws.respond(HTTPStatus.FORBIDDEN, "")
+
+        async with serve(
+            lambda ws: ws.wait_closed(), "127.0.0.1", 0, process_request=upgrade
+        ) as server:
+            base = f"ws://127.0.0.1:{port(server)}"
+            try:
+                assert await first.start(base + "/responses") == 101
+                async with asyncio.timeout(3):
+                    while current_transport_status(client)["last_pong_age_seconds"] is None:
+                        await asyncio.sleep(0.01)
+                monkeypatch.setattr(model_transport, "time", SimpleNamespace(monotonic=clock))
+                # Pause the reader inside its age calculation while the loop publishes
+                # two new states. No state ever has both a live socket and a fallback.
+                read = asyncio.create_task(asyncio.to_thread(current_transport_status, client))
+                await asyncio.wait_for(reading.wait(), 3)
+                await first.send(end=True)
+                assert (await first.read()).end
+                assert await second.start(base + "/reject") == 502
+                assert (await second.read()).end
+                resume.set()
+                before = await read
+                after = current_transport_status(client)
+                assert before["in_use"] == "websocket" and before["open_websockets"] == 1
+                assert before["fallback_reason"] is None
+                assert after["in_use"] is None and after["open_websockets"] == 0
+                assert after["fallback_reason"] == "upgrade_rejected"
+            finally:
+                resume.set()
+                await handler.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_completed_http_gap_tracks_only_the_last_fully_read_successful_model_request(monkeypatch):
+    now = 0
+
+    class Stream(httpx.AsyncByteStream):
+        def __init__(self, gaps, *, drop=False):
+            self.gaps, self.drop = gaps, drop
+
+        async def __aiter__(self):
+            nonlocal now
+            for gap in self.gaps:
+                now += gap
+                yield b"heartbeat"
+            if self.drop:
+                now += 44
+                raise httpx.ReadError(TOKEN)
+
+    class BrokenClose(Stream):
+        async def aclose(self):
+            raise ConnectionResetError(TOKEN)
+
+    async def scenario():
+        monkeypatch.setattr(model_transport, "time", SimpleNamespace(monotonic=lambda: now))
+        handler = ModelTransport("http")
+        attempts = iter(
+            [
+                (200, Stream([], drop=True)),
+                (200, Stream([5] * 11)),
+                (200, Stream([60])),
+                (401, Stream([71])),
+                (200, Stream([82])),
+                (200, BrokenClose([90])),
+                (200, Stream([2])),
+            ]
+        )
+
+        def upstream(request):
+            code, stream = next(attempts)
+            return httpx.Response(code, stream=stream)
+
+        handler.http_pools[None] = httpx.MockTransport(upstream)
+
+        async def request(path="responses", *, read=True):
+            model = path == "responses"
+            url = "http://127.0.0.1/" + path
+            response = await handler.send_request(
+                httpx.Request("POST" if model else "GET", url),
+                request_context(url, "s" if model else None),
+            )
+            try:
+                if read:
+                    await response.aread()
+                else:
+                    await anext(response.aiter_raw())
+            finally:
+                await response.aclose()
+            return handler.report()["http"]["completed_model_request_max_gap_seconds"]
+
+        with pytest.raises(ConnectionError):
+            await request()
+        assert handler.report()["http"]["completed_model_request_max_gap_seconds"] is None
+        assert await request() == 5
+        assert handler.report()["http"]["max_seconds_without_frames"] == 44
+        assert await request("models") == 5
+        assert await request() == 5  # HTTP 401
+        assert await request(read=False) == 5  # closed before EOF
+        with pytest.raises(ConnectionError) as error:
+            await request()
+        assert str(error.value) == "error sending request: connection reset by peer"
+        assert handler.report()["http"]["completed_model_request_max_gap_seconds"] == 5
+        assert await request() == 2
+        await handler.aclose()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("mode", ["auto", "http", "websocket"])
 def test_new_client_wiring_without_runtime(tmp_path, monkeypatch, mode):
     class SDK:
@@ -462,12 +765,28 @@ def test_new_client_wiring_without_runtime(tmp_path, monkeypatch, mode):
     )
 
 
-def test_proxy_resolution_matches_the_users_proxy_test(monkeypatch):
-    from app import model_transport
-
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "WS_PROXY", "WSS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.lower(), raising=False)
+@pytest.mark.parametrize("registry", [True, False], ids=["windows", "other-platform"])
+def test_proxy_resolution_matches_the_users_proxy_test(monkeypatch, registry):
+    # The fixture clears every *_proxy variable, including git and lowercase variants.
+    settings = {"https": "corp:3128"}
+    if registry:
+        monkeypatch.setattr(urllib.request, "getproxies_registry", lambda: settings, raising=False)
+        monkeypatch.setattr(
+            urllib.request, "proxy_bypass_registry", lambda h: h == "local.example", raising=False
+        )
+        monkeypatch.setattr(
+            urllib.request, "getproxies", lambda: pytest.fail("expected registry lookup")
+        )
+    else:
+        monkeypatch.delattr(urllib.request, "getproxies_registry", raising=False)
+        monkeypatch.delattr(urllib.request, "proxy_bypass_registry", raising=False)
+        monkeypatch.setattr(
+            urllib.request,
+            "getproxies",
+            lambda: {**settings, **urllib.request.getproxies_environment()},
+        )
+        monkeypatch.setattr(urllib.request, "proxy_bypass", lambda h: h == "local.example")
+    monkeypatch.delenv("NO_PROXY")
     monkeypatch.setenv("HTTPS_PROXY", "proxy.example:8080")
     assert model_transport._proxy("wss://api.example/responses") == (
         "http://proxy.example:8080",
@@ -477,11 +796,14 @@ def test_proxy_resolution_matches_the_users_proxy_test(monkeypatch):
     assert model_transport._proxy("wss://api.example/responses") == (None, "bypass")
     monkeypatch.delenv("HTTPS_PROXY")
     monkeypatch.delenv("NO_PROXY")
-    # Without environment variables the system settings (Windows registry) apply.
-    monkeypatch.setattr(model_transport, "getproxies", lambda: {"https": "corp:3128"})
-    monkeypatch.setattr(model_transport, "proxy_bypass", lambda host: False)
     assert model_transport._proxy("https://api.example/responses") == ("http://corp:3128", "system")
-    monkeypatch.setattr(model_transport, "getproxies", dict)
+    monkeypatch.setenv("GIT_HTTP_PROXY", "git.example:8000")
+    monkeypatch.setenv("NO_PROXY", "other.example")
+    monkeypatch.setenv("HTTP_PROXY", "http-only:8000")
+    assert model_transport._proxy("wss://api.example/responses") == ("http://corp:3128", "system")
+    assert model_transport._proxy("wss://local.example/responses") == (None, "bypass")
+    assert model_transport._proxy("wss://other.example/responses") == (None, "bypass")
+    settings.clear()
     assert model_transport._proxy("https://api.example/responses") == (None, "none")
 
 

@@ -8,16 +8,12 @@ import logging
 import socket
 import ssl
 import time
+import urllib.request
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 from urllib.parse import urlsplit
-from urllib.request import (
-    getproxies,
-    getproxies_environment,
-    proxy_bypass,
-    proxy_bypass_environment,
-)
 from uuid import uuid4
 
 import httpx
@@ -79,22 +75,14 @@ def _count(counts, key):
 def _proxy(url):
     """The proxy for one URL and its source, resolved like the user's proxy test.
 
-    Environment variables win; without them Python reads the system settings (on
-    Windows the registry). PAC scripts are not evaluated. Returns (proxy, source).
+    Per-destination environment settings win over system settings (on Windows
+    the registry). PAC scripts are not evaluated. Returns (proxy, source).
     The system lookup may resolve the host name, so callers run this in a thread.
     """
     parsed = urlsplit(url)
     host = parsed.netloc.rsplit("@", 1)[-1]
-    proxies, source = getproxies_environment(), "env"
-    if not proxies:
-        proxies, source = getproxies(), "system"
-    if not proxies:
-        return None, "none"
-    try:
-        bypass = proxy_bypass_environment(host, proxies) if source == "env" else proxy_bypass(host)
-    except Exception:
-        bypass = False
-    if bypass:
+    env = urllib.request.getproxies_environment()
+    if urllib.request.proxy_bypass_environment(host, env):
         return None, "bypass"
     schemes = {
         "ws": ("ws", "https", "http", "all"),
@@ -102,9 +90,24 @@ def _proxy(url):
         "http": ("http", "all"),
         "https": ("https", "all"),
     }
-    value = next((proxies[s] for s in schemes[parsed.scheme] if proxies.get(s)), None)
+
+    def for_destination(proxies):
+        return next((proxies[s] for s in schemes[parsed.scheme] if proxies.get(s)), None)
+
+    value, source = for_destination(env), "env"
     if not value:
-        return None, "none"
+        registry = getattr(urllib.request, "getproxies_registry", None)
+        system = (
+            registry()
+            if registry
+            else {k: v for k, v in urllib.request.getproxies().items() if k not in env}
+        )
+        value, source = for_destination(system), "system"
+        if not value:
+            return None, "none"
+        bypass = getattr(urllib.request, "proxy_bypass_registry", urllib.request.proxy_bypass)
+        if bypass(host):
+            return None, "bypass"
     return ("http://" + value if "://" not in value else value), source
 
 
@@ -124,42 +127,57 @@ def _tls_context():
 
 
 def _failure_reason(exc):
-    if isinstance(exc, (ProxyError, InvalidProxy, httpx.ProxyError)):
-        return "proxy_error"
-    if isinstance(exc, InvalidStatus):
-        return "upgrade_rejected"
-    if isinstance(exc, InvalidHandshake):
-        return "handshake_error"
     # httpx wraps httpcore, which in turn wraps the platform TLS/socket error.
+    reason = "connection_error"
     for _ in range(8):
-        if (
-            isinstance(exc, ssl.SSLEOFError)
-            or "without sending tls close_notify" in str(exc).lower()
+        message = str(exc).lower()
+        if isinstance(exc, ssl.SSLCertVerificationError) or any(
+            phrase in message
+            for phrase in ("certificate_verify_failed", "certificate verify failed")
         ):
+            return "certificate_verification"
+        if isinstance(exc, ssl.SSLEOFError) or "without sending tls close_notify" in message:
             return "abrupt_tls_close"
-        if isinstance(exc, ssl.SSLError):
-            return "tls_error"
+        if isinstance(exc, ConnectionResetError) or "connection reset" in message:
+            return "connection_reset"
         if isinstance(exc, socket.gaierror):
             return "dns_error"
         if isinstance(exc, ConnectionRefusedError):
             return "connection_refused"
         if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
             return "timeout"
+        if isinstance(exc, (ProxyError, InvalidProxy, httpx.ProxyError)):
+            reason = "proxy_error"
+        elif isinstance(exc, InvalidStatus):
+            reason = "upgrade_rejected"
+        elif isinstance(exc, InvalidHandshake):
+            reason = "handshake_error"
+        elif isinstance(exc, ssl.SSLError):
+            reason = "tls_error"
+        elif isinstance(exc, (httpx.RemoteProtocolError, httpx.ReadError)):
+            reason = "stream_interrupted"
         exc = exc.__cause__ or exc.__context__
         if exc is None:
             break
-    return "connection_error"
+    return reason
 
 
 def _transport_error(reason):
     # The SDK forwards exception messages over stdio. Never forward library exception text.
     technical = {
+        "certificate_verification": "certificate verify failed",
+        "connection_reset": "connection reset by peer",
+        "stream_interrupted": "error reading a body from connection: stream disconnected",
         "abrupt_tls_close": "peer closed connection without sending TLS close_notify",
         "connection_refused": "connection refused",
         "dns_error": "getaddrinfo failed",
         "timeout": "request timed out",
+        "tls_error": "TLS error",
+        "upgrade_rejected": "upgrade rejected",
+        "proxy_error": "proxy error",
+        "handshake_error": "handshake error",
     }
-    return ConnectionError("error sending request: " + technical.get(reason, reason))
+    return ConnectionError("error sending request: " + technical.get(reason, "stream disconnected"))
 
 
 def _handler(client):
@@ -173,19 +191,12 @@ def transport_report(client) -> dict:
 
 def current_transport_status(client) -> dict:
     handler = _handler(client)
+    in_use, count, pong, fallback = handler.status if handler else (None, 0, None, None)
     return {
-        "in_use": (
-            "http"
-            if handler and handler.active_model_http
-            else "websocket"
-            if handler and handler.sockets
-            else None
-        ),
-        "open_websockets": len(handler.sockets) if handler else 0,
-        "last_pong_age_seconds": round(time.monotonic() - handler.last_pong, 3)
-        if handler and handler.last_pong is not None
-        else None,
-        "fallback_reason": handler.fallback_reason if handler else None,
+        "in_use": in_use,
+        "open_websockets": count,
+        "last_pong_age_seconds": round(time.monotonic() - pong, 3) if pong is not None else None,
+        "fallback_reason": fallback,
     }
 
 
@@ -196,6 +207,12 @@ def remember_model_catalogue(client, models):
             metadata = getattr(model, "metadata", None)
             if isinstance(metadata, dict):
                 handler.remember_endpoints(model.id, metadata.get("supported_endpoints"))
+
+
+@dataclass
+class _HTTPActivity:
+    last_frame: float
+    max_gap: float = 0
 
 
 class ModelTransport(CopilotRequestHandler):
@@ -216,11 +233,19 @@ class ModelTransport(CopilotRequestHandler):
         self.active_model_http = set()
         self.catalogue = {}
         self.selected_models = set()
+        self.session_models = {}
+        self.model_fallback_reasons = {}
         self.http_pools = {}
         self.http_activity = {}
         self.exchanges = {}
         self.closed = False
+        self.publish_status()
         self.emit("configured")
+
+    def publish_status(self):
+        # FastAPI's threadpool reads only this atomically replaced tuple.
+        in_use = "http" if self.active_model_http else "websocket" if self.sockets else None
+        self.status = (in_use, len(self.sockets), self.last_pong, self.fallback_reason)
 
     def remember_endpoints(self, model, endpoints):
         if (
@@ -242,7 +267,12 @@ class ModelTransport(CopilotRequestHandler):
                 model_advertises_websocket=offered,
                 enable_web_socket_responses=enabled,
             )
-        return {"capi": {"enable_web_socket_responses": enabled}}
+        session_id = str(uuid4())
+        # The SDK echoes this ID in transport callbacks. With automatic model
+        # selection it doesn't expose which model actually handled the request.
+        if model and model != "auto":
+            self.session_models[session_id] = model
+        return {"session_id": session_id, "capi": {"enable_web_socket_responses": enabled}}
 
     def offer(self):
         values = {self.catalogue.get(model) for model in self.selected_models}
@@ -269,7 +299,7 @@ class ModelTransport(CopilotRequestHandler):
         }
         for section, clocks in (
             (ws, [s.last_frame for s in self.sockets.copy()]),
-            (http, self.http_activity.copy().values()),
+            (http, [activity.last_frame for activity in self.http_activity.values()]),
         ):
             section["max_seconds_without_frames"] = round(
                 max([section["max_seconds_without_frames"], *(now - clock for clock in clocks)]), 3
@@ -279,8 +309,9 @@ class ModelTransport(CopilotRequestHandler):
             "model_advertises_websocket": offered,
             "model_offer_basis": basis,
             "websocket": ws,
+            "keepalive_confirmed": bool(ws["connections_with_pong_and_completion"]),
             "http": http,
-            "fallback_to_http": self.fallback_reason is not None,
+            "fallback_to_http": bool(http["model_requests_after_fallback"]),
             "fallback_reason": self.fallback_reason,
         }
         result["verdict"] = transport_verdict(result)
@@ -293,15 +324,16 @@ class ModelTransport(CopilotRequestHandler):
             {"transport_client_id": self.client_id, "transport_report": self.report(), **fields},
         )
 
-    def failed(self, reason, *, early, status_code=None):
+    def failed(self, reason, *, early, session_id, status_code=None):
         self.ws["failed"] += 1
         _count(self.ws["failure_reasons"], reason)
+        if self.mode == "auto" and early:
+            self.model_fallback_reasons.setdefault(self.session_models.get(session_id), reason)
+            if self.fallback_reason is None:
+                # Reject future upgrades. The native dispatcher owns the retry over HTTP.
+                self.fallback_reason = reason
+                self.publish_status()
         self.emit("websocket_failed", reason=reason, status_code=status_code)
-        if self.mode == "auto" and early and not self.fallback_reason:
-            # The native dispatcher reissues its own (possibly multi-turn) request over HTTP.
-            # Already-created sessions may ask again. Reject those before any network I/O.
-            self.fallback_reason = reason
-            self.emit("fallback_http", reason=reason)
 
     async def open_websocket(self, ctx):
         if self.closed or self.mode == "http" or self.fallback_reason:
@@ -367,6 +399,23 @@ class ModelTransport(CopilotRequestHandler):
             task.cancel()
             await asyncio.gather(cancel, task, return_exceptions=True)
 
+    def http_selection_reason(self, model):
+        if self.mode == "http":
+            return "http_forced"
+        offered = self.catalogue.get(model)
+        if self.fallback_reason:
+            if model is not None and model in self.model_fallback_reasons:
+                return "websocket_failed"
+            if model is None or None in self.model_fallback_reasons:
+                return "fallback_attribution_unknown"
+            if offered is not False:
+                return "other_model_websocket_failed"
+        return {
+            False: "not_offered",
+            True: "runtime_selected_http_despite_offer",
+            None: "runtime_selected_http_without_endpoint_metadata",
+        }[offered]
+
     async def send_request(self, request, ctx):
         path = request.url.path.rstrip("/")
         inference = request.method == "POST" and (
@@ -383,25 +432,15 @@ class ModelTransport(CopilotRequestHandler):
         self.http["requests"] += 1
         if inference:
             self.active_model_http.add(ctx.request_id)
+            self.publish_status()
             self.http["model_requests"] += 1
-            if self.fallback_reason:
-                self.http["model_requests_after_fallback"] += 1
-                reason = "websocket_failed"
-            elif self.mode == "http":
-                reason = "http_forced"
-            else:
-                offered, basis = self.offer()
-                reason = (
-                    "mixed_or_unknown_models"
-                    if basis == "mixed_or_unknown_models"
-                    else {
-                        False: "not_offered",
-                        True: "runtime_selected_http_despite_offer",
-                        None: "runtime_selected_http_without_endpoint_metadata",
-                    }[offered]
-                )
+            model = self.session_models.get(ctx.session_id)
+            reason = self.http_selection_reason(model)
             _count(self.http["selection_reasons"], reason)
-        self.http_activity[ctx.request_id] = time.monotonic()
+            if reason == "websocket_failed":
+                self.http["model_requests_after_fallback"] += 1
+                if self.http["model_requests_after_fallback"] == 1:
+                    self.emit("fallback_http", reason=self.model_fallback_reasons[model])
         catalogue = request.method == "GET" and path.endswith("/models")
         try:
             proxy, source = await asyncio.to_thread(_proxy, str(request.url))
@@ -416,6 +455,7 @@ class ModelTransport(CopilotRequestHandler):
                 )
             # The outer task deadline covers model processing. No shorter read deadline.
             request.extensions["timeout"] = httpx.Timeout(None, connect=15).as_dict()
+            self.http_activity[ctx.request_id] = _HTTPActivity(time.monotonic())
             response = await pool.handle_async_request(request)
             self.http_tick(ctx.request_id)
             response.stream = _HTTPStream(
@@ -423,6 +463,7 @@ class ModelTransport(CopilotRequestHandler):
                 response.stream,
                 ctx.request_id,
                 failed=response.is_error,
+                successful_model=inference and response.is_success,
                 catalogue=catalogue
                 and response.is_success
                 and response.headers.get("content-encoding", "identity") == "identity",
@@ -437,18 +478,23 @@ class ModelTransport(CopilotRequestHandler):
 
     def http_tick(self, request_id):
         now = time.monotonic()
-        previous = self.http_activity.get(request_id)
-        if previous is not None:
+        activity = self.http_activity.get(request_id)
+        if activity is not None:
+            activity.max_gap = max(activity.max_gap, now - activity.last_frame)
+            activity.last_frame = now
             self.http["max_seconds_without_frames"] = max(
-                self.http["max_seconds_without_frames"], now - previous
+                self.http["max_seconds_without_frames"], activity.max_gap
             )
-            self.http_activity[request_id] = now
+            return activity.max_gap
 
-    def http_end(self, request_id, *, failed):
+    def http_end(self, request_id, *, failed, completed_model_gap=None):
         self.http_tick(request_id)
         self.http_activity.pop(request_id, None)
         self.active_model_http.discard(request_id)
+        self.publish_status()
         self.http["failures"] += int(failed)
+        if not failed and completed_model_gap is not None:
+            self.http["completed_model_request_max_gap_seconds"] = round(completed_model_gap, 3)
         self.emit("http_finished", failed=failed)
 
     async def aclose(self):
@@ -472,14 +518,17 @@ class ModelTransport(CopilotRequestHandler):
             )
         finally:
             self.http_pools.clear()
+            self.session_models.clear()
             self.emit("client_closed")
             self.diagnostic_context = contextvars.Context()
 
 
 class _HTTPStream(httpx.AsyncByteStream):
-    def __init__(self, owner, stream, request_id, *, failed, catalogue):
+    def __init__(self, owner, stream, request_id, *, failed, successful_model, catalogue):
         self.owner, self.stream, self.request_id = owner, stream, request_id
         self.failed, self.catalogue, self.closed = failed, catalogue, False
+        self.successful_model = successful_model
+        self.completed_model_gap = None
 
     async def __aiter__(self):
         # The typed SDK can discard CAPI's top-level supported_endpoints. Extract only
@@ -497,6 +546,9 @@ class _HTTPStream(httpx.AsyncByteStream):
         except Exception as exc:
             self.failed = True
             raise _transport_error(_failure_reason(exc)) from None
+        # Only normal EOF of a 2xx model response can confirm a surviving wire gap.
+        if self.successful_model:
+            self.completed_model_gap = self.owner.http_tick(self.request_id)
         if catalog:
             with suppress(ValueError, RecursionError, UnicodeError):
                 payload = json.loads(catalog)
@@ -511,10 +563,17 @@ class _HTTPStream(httpx.AsyncByteStream):
     async def aclose(self):
         if not self.closed:
             self.closed = True
+            completed_gap = None
             try:
                 await self.stream.aclose()
+                completed_gap = self.completed_model_gap
+            except Exception as exc:
+                self.failed = True
+                raise _transport_error(_failure_reason(exc)) from None
             finally:
-                self.owner.http_end(self.request_id, failed=self.failed)
+                self.owner.http_end(
+                    self.request_id, failed=self.failed, completed_model_gap=completed_gap
+                )
 
 
 class _PingConnection(ClientConnection):
@@ -585,12 +644,14 @@ class _WebSocket(CopilotWebSocketHandler):
             owner.failed(
                 reason,
                 early=True,
+                session_id=self.context.session_id,
                 status_code=status if type(status) is int and 100 <= status <= 599 else None,
             )
             raise _transport_error(reason) from None
         self.started = self.last_frame = time.monotonic()
         owner.ws["opened"] += 1
         owner.sockets.add(self)
+        owner.publish_status()
         owner.emit(
             "websocket_opened", proxy_source=source, ping_interval_seconds=owner.ping_interval
         )
@@ -613,15 +674,13 @@ class _WebSocket(CopilotWebSocketHandler):
             self.pongs += 1
             self.owner.ws["pongs_received"] += 1
             self.owner.last_pong = time.monotonic()
+            self.owner.publish_status()
             self.prove()
             # Retain a periodic checkpoint for exports taken during long silent calls.
             if self.pongs == 1 or self.pongs % 6 == 0:
                 self.owner.emit("websocket_pong")
 
     async def send_request_message(self, data):
-        if self.owner.fallback_reason:
-            await self.close(CopilotWebSocketCloseStatus(error=ConnectionError("HTTP fallback")))
-            return
         try:
             await self.socket.send(data)
         except ConnectionClosed:
@@ -649,7 +708,7 @@ class _WebSocket(CopilotWebSocketHandler):
         if not self.received:
             reason = "closed_before_first_frame"
         if reason:
-            self.owner.failed(reason, early=not self.received)
+            self.owner.failed(reason, early=not self.received, session_id=self.context.session_id)
         await self.close(
             CopilotWebSocketCloseStatus(error=_transport_error(reason)) if reason else None
         )
@@ -665,6 +724,7 @@ class _WebSocket(CopilotWebSocketHandler):
         finally:
             self.frame()
             self.owner.sockets.discard(self)
+            self.owner.publish_status()
             code = self.socket.close_code
             abnormal = code not in (1000, 1001, 1005)
             self.owner.ws["closed_abnormally"] += int(abnormal)

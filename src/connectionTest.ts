@@ -10,7 +10,7 @@ type TransportReport = {
     pings_sent: number; pongs_received: number; max_seconds_without_frames: number | null;
     closed_abnormally: number | boolean;
   };
-  http?: { requests: number; failures: number; max_seconds_without_frames?: number | null };
+  http?: { requests: number; failures: number; completed_model_request_max_gap_seconds?: number | null };
   fallback_to_http?: boolean;
   fallback_reason?: string | null;
   verdict?: string;
