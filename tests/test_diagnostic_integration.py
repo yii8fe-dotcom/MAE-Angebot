@@ -9,7 +9,7 @@ from app.copilot_models import resolve_budgets
 from app.demo import create_demo
 from app.diagnostics import diagnostic_run, export_diagnostics
 from app.engine import Engine
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.models import StartRequest
 from app.store import ProjectStore
 from app.structured_tasks import (
@@ -157,7 +157,7 @@ def test_structured_attempts_preserve_timeout_before_friendly_error(tmp_path, mo
     async def scenario():
         with diagnostic_run(tmp_path, project.id, project.run.id):
             await StructuredTaskRunner(project, client, store).run(
-                "mapping", "Test", {"text": PRIVATE}, MappingResponse
+                "mapping", "Test", {"text": PRIVATE}, CriteriaMappingResponse
             )
 
     with pytest.raises(ProviderTaskError) as failure:
@@ -201,7 +201,7 @@ def test_sdk_diagnostics_preserve_existing_usage_handler(tmp_path):
 def test_schema_error_is_classified_without_retaining_rejected_output(tmp_path):
     class InvalidClient:
         async def run_structured_task(self, *_):
-            return {"complete": PRIVATE, "criterion_ids": [], "rationale": PRIVATE}
+            return {"complete": PRIVATE, "rows": []}
 
     project = create_demo()
     for key, value in resolve_budgets(
@@ -215,7 +215,7 @@ def test_schema_error_is_classified_without_retaining_rejected_output(tmp_path):
     async def scenario():
         with diagnostic_run(tmp_path, project.id, project.run.id):
             await StructuredTaskRunner(project, InvalidClient(), store).run(
-                "mapping", "Test", {}, MappingResponse
+                "mapping", "Test", {}, CriteriaMappingResponse
             )
 
     with pytest.raises(TaskValidationError):

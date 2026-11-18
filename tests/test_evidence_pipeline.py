@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.evidence_models import MappingResponse, PacketAssessment
-from app.evidence_pipeline import _routing_batches, aggregate_packets, run_evidence_pipeline
+from app.evidence_models import CriteriaMappingResponse
+from app.evidence_pipeline import _routing_batches, run_evidence_pipeline
 from app.matrix_models import (
     Criterion,
     MandatoryCriterion,
@@ -136,8 +136,6 @@ class FakeModel:
                 ],
                 "global_context_ids": [],
             }
-        if kind == "requirement_conditions":
-            return {"complete": True, "segments": [payload["requirement"]["text"]]}
         if kind == "positive_safety":
             return {
                 "complete": True,
@@ -472,17 +470,17 @@ def test_budget_failure_and_stale_reply_never_publish_results(tmp_path):
         model = FakeModel()
         runner = StructuredTaskRunner(project, model, store)
         with pytest.raises(ValueError, match="Eingabebudget"):
-            await runner.run("mapping", "Prüfung", {"huge": "x" * 20000}, MappingResponse)
+            await runner.run("mapping", "Prüfung", {"huge": "x" * 20000}, CriteriaMappingResponse)
         assert not model.calls
 
         class StaleModel:
             async def run_structured_task(self, *_):
                 project.revision += 1
-                return {"complete": True, "criterion_ids": [], "rationale": "Keine Zuordnung."}
+                return {"complete": True, "rows": []}
 
         runner = StructuredTaskRunner(project, StaleModel(), store)
         with pytest.raises(ValueError, match="überholter"):
-            await runner.run("mapping", "Prüfung", {}, MappingResponse)
+            await runner.run("mapping", "Prüfung", {}, CriteriaMappingResponse)
         assert not any(j.status == "completed" for j in project.analysis.jobs.values())
 
     asyncio.run(scenario())
@@ -494,11 +492,14 @@ def test_output_overflow_is_not_truncated_and_sessions_are_isolated(tmp_path):
 
         class LargeModel:
             async def run_structured_task(self, *_):
-                return {"complete": True, "criterion_ids": [], "rationale": "x" * 5000}
+                return {
+                    "complete": True,
+                    "rows": [{"id": "r", "matches": [], "unmapped_reason": "x" * 5000}],
+                }
 
         with pytest.raises(IncompleteTaskError, match="Ausgabebudget"):
             await StructuredTaskRunner(project, LargeModel(), store).run(
-                "mapping", "Test", {}, MappingResponse
+                "mapping", "Test", {}, CriteriaMappingResponse
             )
         assert all(j.result is None for j in project.analysis.jobs.values())
 
@@ -527,20 +528,6 @@ def test_output_overflow_is_not_truncated_and_sessions_are_isolated(tmp_path):
         assert sdk.config["enable_config_discovery"] is False and sdk.session.disconnected
 
     asyncio.run(scenario())
-
-
-def test_unknown_packets_do_not_turn_missing_evidence_into_failure():
-    result = aggregate_packets(
-        [
-            PacketAssessment(
-                complete=True,
-                status="not_evidenced",
-                rationale="In diesem Fragment steht keine Aussage zur Anforderung.",
-                evidence=[],
-            )
-        ]
-    )
-    assert result["status"] == "not_evidenced" and result["evidence"] == []
 
 
 class RoutingModel(FakeModel):
@@ -680,12 +667,12 @@ def test_replaced_project_is_never_overwritten_by_late_job_or_error_checkpoint(t
                     raise ValueError("synthetischer Modellfehler")
                 if outcome == "transient":
                     raise ConnectionError("synthetischer Verbindungsfehler")
-                return {"complete": True, "criterion_ids": [], "rationale": "Keine Zuordnung."}
+                return {"complete": True, "rows": []}
 
         model = ReplacedModel()
         with pytest.raises(ValueError):
             await StructuredTaskRunner(project, model, store).run(
-                "mapping", "Prüfung", {}, MappingResponse
+                "mapping", "Prüfung", {}, CriteriaMappingResponse
             )
         assert model.calls == 1
         assert store.get(project.id).name == "Neuere fachliche Prüfung"

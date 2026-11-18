@@ -528,11 +528,7 @@ async def propose_scores(project, client, store) -> bool:
     from .models import now
     from .pipeline_stages import run_stage
     from .prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-    from .scoring_defaults import (
-        BEST_TEN_SCORING_RUBRIC,
-        fill_missing_rubrics,
-        upgrade_default_rubrics,
-    )
+    from .scoring_defaults import fill_missing_rubrics
     from .work_pool import PauseRequested
 
     matrix = project.matrix
@@ -542,9 +538,7 @@ async def propose_scores(project, client, store) -> bool:
     if _pause(project, store):
         return False
     criteria = [criterion.model_copy(deep=True) for criterion in matrix.criteria]
-    # Moving the existing best-ten rules into the instruction is an editorial change.
-    keep_reviews = {c.id for c in criteria if c.rubric == BEST_TEN_SCORING_RUBRIC}
-    changed = set(upgrade_default_rubrics(criteria)) | set(fill_missing_rubrics(criteria))
+    changed = set(fill_missing_rubrics(criteria))
     if changed:
         reason = "Standardregeln für die Punktevergabe aktualisiert"
         if hasattr(store, "archive"):
@@ -552,9 +546,8 @@ async def propose_scores(project, client, store) -> bool:
         matrix.criteria = criteria
         matrix.revision += 1
         matrix.history.append({"revision": matrix.revision, "reason": reason})
-        invalidated = changed - keep_reviews
         for score in matrix.scores:
-            if score.criterion_id in invalidated:
+            if score.criterion_id in changed:
                 score.confirmed = score.manual = False
         project.revision += 1
         project.history.append(

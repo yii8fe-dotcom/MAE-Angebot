@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 import pytest
 
@@ -60,6 +61,9 @@ def test_unchanged_jobs_are_not_reserialized_per_checkpoint(tmp_path, monkeypatc
     job.status = "completed"
     job.result = {"complete": True}
     store.save(project)
+    store = ProjectStore(tmp_path)
+    project = store.get(project.id)
+    job = project.analysis.jobs["job-1"]
     original = EvidenceJob.model_dump_json
     calls = []
 
@@ -103,14 +107,84 @@ def test_commit_failure_rolls_back_archive_current_and_journal(tmp_path, monkeyp
     assert restored_store.revisions(previous.id) == []
 
 
-def test_old_embedded_sqlite_journal_migrates_without_loss(tmp_path):
-    store = ProjectStore(tmp_path)
+def test_project_json_files_are_ignored_and_preserved(tmp_path):
     project = journal_project()
+    path = tmp_path / f"{project.id}.json"
+    original = project.model_dump_json().encode()
+    path.write_bytes(original)
+    store = ProjectStore(tmp_path)
+    assert not store.projects
+    store.save(journal_project())
+    assert project.id not in ProjectStore(tmp_path).projects
+    assert path.read_bytes() == original
+
+
+def stored_rows(store, identifier):
     with store._connect() as db:
-        db.execute("INSERT INTO projects VALUES (?,?)", (project.id, project.model_dump_json()))
-    restored = ProjectStore(tmp_path)
-    assert restored.get(project.id).analysis == project.analysis
-    assert ProjectStore(tmp_path).get(project.id).analysis == project.analysis
+        return [
+            db.execute(
+                f"SELECT {columns}, CAST(payload AS BLOB) FROM {table} WHERE {key}=? ORDER BY 1",
+                (identifier,),
+            ).fetchall()
+            for table, key, columns in (
+                ("projects", "id", "id"),
+                ("evidence_jobs", "project_id", "id"),
+                ("evidence_coverage", "project_id", "id"),
+                ("revisions", "project_id", "revision,reason,created_at"),
+            )
+        ]
+
+
+@pytest.mark.parametrize(
+    "table,field,value",
+    [
+        ("projects", "$.run.budget_strategy", "calibrated-v1"),
+        ("projects", "$.private_field", "private project content"),
+        ("projects", "$.run.private_field", "private run content"),
+        (
+            "projects",
+            "$.analysis.jobs",
+            {"job-1": {"id": "job-1", "kind": "comparison", "fingerprint": "old"}},
+        ),
+        ("projects", "$.analysis.coverage", {}),
+        ("projects", "$.id", "mismatched-key"),
+        ("evidence_jobs", "$.budget_strategy", "calibrated-v1"),
+        ("evidence_jobs", "$.status", "private job content"),
+        ("evidence_jobs", "$.id", "mismatched-job"),
+        ("evidence_coverage", "$.end", "private coverage content"),
+    ],
+)
+def test_incompatible_project_is_skipped_as_a_unit(tmp_path, caplog, table, field, value):
+    store = ProjectStore(tmp_path)
+    skipped, current = journal_project(), journal_project()
+    skipped.run.status = "running"
+    for project in (skipped, current):
+        store.save(project)
+    store.archive(skipped, "Revision before restart")
+    key = "id" if table == "projects" else "project_id"
+    with store._connect() as db:
+        db.execute(
+            f"UPDATE {table} SET payload=json_set(payload, ?, json(?)) WHERE {key}=?",
+            (field, json.dumps(value), skipped.id),
+        )
+    before = stored_rows(store, skipped.id)
+    current_before = stored_rows(store, current.id)
+    restarted = ProjectStore(tmp_path)
+    assert set(restarted.projects) == {current.id}
+    assert stored_rows(restarted, skipped.id) == before
+    assert stored_rows(restarted, current.id) == current_before
+    assert len(caplog.messages) == 1
+    assert skipped.id in caplog.messages[0] and "Error" in caplog.messages[0]
+    assert "private" not in caplog.messages[0]
+    current = restarted.get(current.id)
+    current.name = "Edited after restart"
+    current.analysis.jobs.clear()
+    current.analysis.coverage.clear()
+    restarted.save(current)
+    assert stored_rows(restarted, skipped.id) == before
+    with pytest.raises(sqlite3.IntegrityError):
+        restarted.save(skipped)
+    assert stored_rows(restarted, skipped.id) == before
 
 
 def test_summary_retains_results_counts_and_full_audit_source():

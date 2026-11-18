@@ -163,7 +163,6 @@ async def generate_answer(client, context, message, history, limits):
                 tokens=output_limit,
                 byte_limit=None,
                 policy=PROVIDER_OUTPUT_POLICY,
-                strategy="calibrated-v1",
                 observed=response_tokens,
                 incomplete=incomplete,
             ):

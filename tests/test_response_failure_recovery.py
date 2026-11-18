@@ -9,7 +9,7 @@ import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app import diagnostics
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.evidence_pipeline import run_evidence_pipeline
 from app.store import ProjectStore
 from app.structured_tasks import (
@@ -20,7 +20,7 @@ from app.structured_tasks import (
 )
 from app.work_pool import IncompletePoolError, PauseRequested, bounded_map
 
-GOOD = {"complete": True, "criterion_ids": [], "rationale": "Validated fixture."}
+GOOD = {"complete": True, "rows": []}
 
 
 @pytest.mark.parametrize(
@@ -44,11 +44,11 @@ def test_rejected_item_runs_existing_fallbacks_then_drains_independent_work(
             if payload["index"] != 1:
                 return GOOD
             if rejection == "schema":
-                return {"complete": True, "criterion_ids": []}
+                return {"complete": True}
             if rejection == "semantic":
-                return {**GOOD, "criterion_ids": ["foreign"]}
+                return {**GOOD, "rows": [{"id": "foreign", "matches": []}]}
             if rejection == "json":
-                return '{"complete":true,"criterion_ids":['
+                return '{"complete":true,"rows":['
             return {**GOOD, "complete": False}
 
     async def capture(_directory, _project, job, _text, *, failure_stage):
@@ -59,7 +59,7 @@ def test_rejected_item_runs_existing_fallbacks_then_drains_independent_work(
     monkeypatch.setattr("app.diagnostic_capture.capture_invalid_response", capture)
 
     def validate(result):
-        if result.criterion_ids:
+        if result.rows:
             raise ValueError("Foreign criterion ID.")
 
     async def scenario():
@@ -71,7 +71,7 @@ def test_rejected_item_runs_existing_fallbacks_then_drains_independent_work(
                 await runner.map(
                     range(4),
                     lambda i: runner.run(
-                        "test", "Validate", {"index": i}, MappingResponse, validate
+                        "test", "Validate", {"index": i}, CriteriaMappingResponse, validate
                     ),
                 )
             assert (
@@ -118,13 +118,13 @@ def test_invalid_responses_do_not_trigger_the_provider_outage_guard(tmp_path):
         project.run.text_concurrency = 1
         runner = StructuredTaskRunner(project, model, store)
         for index in (10, 11, 12):
-            await runner.run("test", "Validate", {"index": index}, MappingResponse)
+            await runner.run("test", "Validate", {"index": index}, CriteriaMappingResponse)
         model.invalid = True
         calls.clear()
         with pytest.raises(IncompletePoolError) as caught:
             await runner.map(
                 [0, 10, 1, 11, 2, 12, 3],
-                lambda i: runner.run("test", "Validate", {"index": i}, MappingResponse),
+                lambda i: runner.run("test", "Validate", {"index": i}, CriteriaMappingResponse),
             )
         assert calls == [0, 0, 1, 1, 2, 2, 3, 3]
         assert caught.value.stop_reason == "item_failures"
@@ -260,7 +260,7 @@ def test_legacy_cached_incomplete_is_isolated_without_new_calls(tmp_path):
     async def scenario():
         project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
         runner = StructuredTaskRunner(project, model, store)
-        await runner.run("test", "Validate", {}, MappingResponse)
+        await runner.run("test", "Validate", {}, CriteriaMappingResponse)
         key, job = next(iter(project.analysis.jobs.items()))
         project.analysis.jobs[key] = job.model_copy(
             update={
@@ -273,7 +273,9 @@ def test_legacy_cached_incomplete_is_isolated_without_new_calls(tmp_path):
         store.save(project)
         with diagnostics.diagnostic_run(tmp_path, project.id, str(uuid4())):
             with pytest.raises(IncompletePoolError) as caught:
-                await runner.map([0], lambda _: runner.run("test", "Validate", {}, MappingResponse))
+                await runner.map(
+                    [0], lambda _: runner.run("test", "Validate", {}, CriteriaMappingResponse)
+                )
             assert caught.value.original_errors[0].response_failure_reason == "cached_incomplete"
         assert model.calls == 1
         assert project.analysis.jobs[key].response_retry_on_resume
@@ -286,7 +288,7 @@ def test_legacy_cached_incomplete_is_isolated_without_new_calls(tmp_path):
         resumed.run.status = "running"
         model.complete = True
         runner = StructuredTaskRunner(resumed, model, store)
-        await runner.map([0], lambda _: runner.run("test", "Validate", {}, MappingResponse))
+        await runner.map([0], lambda _: runner.run("test", "Validate", {}, CriteriaMappingResponse))
         assert model.calls == 2 and resumed.analysis.jobs[key].status == "completed"
 
     asyncio.run(scenario())
@@ -313,7 +315,7 @@ def test_completed_cache_corruption_stays_fatal_without_new_calls_or_capture(
     async def scenario():
         project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
         runner = StructuredTaskRunner(project, model, store)
-        _, key = await runner.run("test", "Validate", {}, MappingResponse)
+        _, key = await runner.run("test", "Validate", {}, CriteriaMappingResponse)
         if corruption != "validator":
             result = {"complete": True} if corruption == "schema" else {**GOOD, "complete": False}
             runner.publish_job(project.analysis.jobs[key].model_copy(update={"result": result}))
@@ -323,7 +325,8 @@ def test_completed_cache_corruption_stays_fatal_without_new_calls_or_capture(
             pytest.raises(ValueError) as caught,
         ):
             await runner.map(
-                [0], lambda _: runner.run("test", "Validate", {}, MappingResponse, validator)
+                [0],
+                lambda _: runner.run("test", "Validate", {}, CriteriaMappingResponse, validator),
             )
         assert not isinstance(caught.value, IncompletePoolError)
         assert model.calls == 1
@@ -369,7 +372,7 @@ def test_fatal_failure_during_response_recovery_still_cancels_peers(tmp_path, fa
                     ready.set()
                 await ready.wait()
                 raise fatal
-            return await runner.run("test", "Validate", {"index": index}, MappingResponse)
+            return await runner.run("test", "Validate", {"index": index}, CriteriaMappingResponse)
 
         with pytest.raises(type(fatal)) as caught:
             await runner.map(range(5), work)
@@ -422,7 +425,7 @@ def test_pause_and_cancellation_keep_precedence_after_rejected_response(tmp_path
             task = asyncio.create_task(
                 runner.map(
                     range(10),
-                    lambda i: runner.run("test", "Validate", {"index": i}, MappingResponse),
+                    lambda i: runner.run("test", "Validate", {"index": i}, CriteriaMappingResponse),
                 )
             )
             await ready.wait()

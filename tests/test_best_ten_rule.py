@@ -8,14 +8,14 @@ from test_scoring import Client, Store, project_fixture
 
 from app.matrix_models import ScoreReview
 from app.scoring import propose_scores
-from app.scoring_defaults import BEST_TEN_SCORING_RUBRIC
+from app.scoring_defaults import DEFAULT_SCORING_RUBRIC
 
 
 @pytest.mark.parametrize("best", [8, 10])
 def test_fully_fixed_scores_preserved_and_missing_ten_warned_once(best):
     project, client = project_fixture(), Client()
     criterion = project.matrix.criteria[0]
-    criterion.rubric = BEST_TEN_SCORING_RUBRIC
+    criterion.rubric = DEFAULT_SCORING_RUBRIC
     project.matrix.scores = [
         ScoreReview(supplier_id="a", criterion_id=criterion.id, points=best, confirmed=True),
         ScoreReview(supplier_id="b", criterion_id=criterion.id, points=7, manual=True),

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.budgeting import BudgetExceededError
-from app.evidence_models import MappingResponse, ReferenceResponse
+from app.evidence_models import CriteriaMappingResponse, ReferenceResponse
 from app.models import Project, Run
 from app.prompt_registry import PROMPTS
 from app.store import ProjectStore
@@ -15,7 +15,9 @@ from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, make
 class UsageClient:
     def __init__(self, output=1000, reasoning=900, events=1, size=11000, finish="stop"):
         self.output, self.reasoning, self.events = output, reasoning, events
-        self.text = json.dumps({"complete": True, "criterion_ids": [], "rationale": "x" * size})
+        self.text = json.dumps(
+            {"complete": True, "rows": [{"id": "r", "matches": [], "unmapped_reason": "x" * size}]}
+        )
         self.finish, self.calls, self.fail_first = finish, 0, False
         self.input_tokens = 100
 
@@ -78,7 +80,7 @@ def test_observed_response_budget_retains_byte_limit_and_safe_fallback(tmp_path,
     async def scenario():
         p, client = project(), UsageClient(**options)
         runner = StructuredTaskRunner(p, client, ProjectStore(tmp_path))
-        operation = runner.run("test", "Budget test", {}, MappingResponse)
+        operation = runner.run("test", "Budget test", {}, CriteriaMappingResponse)
         if accepted:
             _, key = await operation
             job = p.analysis.jobs[key]
@@ -101,7 +103,7 @@ def test_retry_usage_totals_do_not_replace_final_response_size(tmp_path, monkeyp
         p, client = project(), UsageClient(output=13000, reasoning=12000)
         client.fail_first = True
         runner = StructuredTaskRunner(p, client, ProjectStore(tmp_path))
-        _, key = await runner.run("test", "Budget test", {}, MappingResponse)
+        _, key = await runner.run("test", "Budget test", {}, CriteriaMappingResponse)
         job = p.analysis.jobs[key]
         assert client.calls == job.attempts == 2
         assert job.output_tokens == 26000 and job.reasoning_tokens == 24000
@@ -115,7 +117,7 @@ def test_input_feedback_uses_individual_calls_and_survives_runner_recreation(tmp
         p, store, client = project(), ProjectStore(tmp_path), UsageClient(events=2, size=50)
         runner = StructuredTaskRunner(p, client, store)
         client.input_tokens = 6500
-        _, key = await runner.run("test", "Estimate input", {}, MappingResponse)
+        _, key = await runner.run("test", "Estimate input", {}, CriteriaMappingResponse)
         job = p.analysis.jobs[key]
         assert job.input_tokens_bound < client.input_tokens
         assert job.input_tokens == client.input_tokens * 2
@@ -124,7 +126,9 @@ def test_input_feedback_uses_individual_calls_and_survives_runner_recreation(tmp
         before = restored.budget.check_input(job.prompt)
         assert client.input_tokens <= before <= client.input_tokens + 1
         client.input_tokens = 100
-        _, next_key = await restored.run("test", "Estimate input", {"n": 1}, MappingResponse)
+        _, next_key = await restored.run(
+            "test", "Estimate input", {"n": 1}, CriteriaMappingResponse
+        )
         assert restored.project.analysis.jobs[next_key].input_tokens_bound >= before
         assert restored.budget.check_input(job.prompt) == before
         assert (
@@ -146,8 +150,8 @@ def test_queued_job_uses_feedback_before_sending(tmp_path):
         client.input_tokens = 10000
         runner = StructuredTaskRunner(project(), client, ProjectStore(tmp_path))
         first, second = await asyncio.gather(
-            runner.run("test", "Estimate input", {}, MappingResponse),
-            runner.run("test", "Estimate input", {"text": "a" * 30000}, MappingResponse),
+            runner.run("test", "Estimate input", {}, CriteriaMappingResponse),
+            runner.run("test", "Estimate input", {"text": "a" * 30000}, CriteriaMappingResponse),
             return_exceptions=True,
         )
         assert first[0].complete and isinstance(second, BudgetExceededError)
@@ -161,12 +165,12 @@ def test_version_change_creates_new_job_for_identical_prompt(tmp_path, monkeypat
     async def scenario():
         p, client = project(), UsageClient()
         runner = StructuredTaskRunner(p, client, ProjectStore(tmp_path))
-        _, first = await runner.run("mapping", "Map", {}, MappingResponse)
+        _, first = await runner.run("mapping", "Map", {}, CriteriaMappingResponse)
         if version == "prompt":
             monkeypatch.setitem(PROMPTS, "mapping", ("new", PROMPTS["mapping"][1]))
         else:
             monkeypatch.setattr("app.structured_tasks.SYSTEM_POLICY_VERSION", "new")
-        _, second = await runner.run("mapping", "Map", {}, MappingResponse)
+        _, second = await runner.run("mapping", "Map", {}, CriteriaMappingResponse)
         assert first != second and client.calls == 2
         assert p.analysis.jobs[first].prompt == p.analysis.jobs[second].prompt
 

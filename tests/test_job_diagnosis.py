@@ -13,18 +13,18 @@ import pytest
 from app import desktop
 from app import diagnostic_capture as captures
 from app import job_diagnosis as diagnosis
-from app.evidence_models import CriteriaMappingResponse, EvidenceJob, MappingResponse
+from app.evidence_models import CriteriaMappingResponse, EvidenceJob
 from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
 from app.retrieval import fingerprint
-from app.structured_tasks import TaskBudget, job_key, make_prompt, prompt_schema
+from app.structured_tasks import TASK_VERSION, TaskBudget, job_key, make_prompt, prompt_schema
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_TOKEN_NEVER_EXPORT"
 
 
-def fixture_job(kind="mapping", model=CriteriaMappingResponse):
+def fixture_job(kind="mapping"):
     data = {"requirements": [{"id": "r", "text": PRIVATE}], "criteria": [{"id": "allowed"}]}
     budget = TaskBudget(32000, 16000, 4096)
-    prompt = make_prompt(kind, "Check original packet.", data, model, budget)
+    prompt = make_prompt(kind, "Check original packet.", data, CriteriaMappingResponse, budget)
     options = {"reasoning_effort": "max", "context_tier": "default"}
     key = job_key(kind, "test-model", options, prompt, budget.strategy, budget.output_policy)
     return EvidenceJob(
@@ -40,13 +40,13 @@ def fixture_job(kind="mapping", model=CriteriaMappingResponse):
         system_policy_version=SYSTEM_POLICY_VERSION,
         budget_strategy=budget.strategy,
         output_budget_policy=budget.output_policy,
-        output_schema_hash=fingerprint(prompt_schema(model)),
+        output_schema_hash=fingerprint(prompt_schema(CriteriaMappingResponse)),
         source_fingerprint=fingerprint(data),
         prompt_sha256=fingerprint([SYSTEM, prompt]),
     )
 
 
-def database(tmp_path, job=None, *, legacy=False):
+def database(tmp_path, job=None, *, embedded=False):
     profile = tmp_path / "profile"
     directory = profile / "data"
     directory.mkdir(parents=True)
@@ -54,8 +54,8 @@ def database(tmp_path, job=None, *, legacy=False):
     path = directory / "projects.sqlite3"
     with sqlite3.connect(path) as connection:
         connection.execute("CREATE TABLE projects(id TEXT PRIMARY KEY, payload TEXT)")
-        if not legacy:
-            connection.execute("CREATE TABLE evidence_jobs(project_id TEXT,id TEXT,payload TEXT)")
+        connection.execute("CREATE TABLE evidence_jobs(project_id TEXT,id TEXT,payload TEXT)")
+        if not embedded:
             connection.execute(
                 "INSERT INTO evidence_jobs VALUES(?,?,?)",
                 (project_id, job.id, job.model_dump_json()),
@@ -63,7 +63,7 @@ def database(tmp_path, job=None, *, legacy=False):
         payload = {
             "id": project_id,
             "run": {"status": "running"},
-            "analysis": {"jobs": {job.id: job.model_dump()} if legacy else {}},
+            "analysis": {"jobs": {job.id: job.model_dump()} if embedded else {}},
         }
         connection.execute("INSERT INTO projects VALUES(?,?)", (project_id, json.dumps(payload)))
     return profile, project_id, job, path
@@ -81,11 +81,8 @@ def fake_crypto(monkeypatch):
     )
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_inspect_reads_only_one_original_checkpoint_without_migration(
-    tmp_path, monkeypatch, legacy
-):
-    profile, project_id, job, path = database(tmp_path, legacy=legacy)
+def test_inspect_reads_only_one_original_checkpoint(tmp_path, monkeypatch):
+    profile, project_id, job, path = database(tmp_path)
     before = path.read_bytes()
     monkeypatch.setattr(
         desktop, "prepare", lambda *_: pytest.fail("offline action loaded credentials")
@@ -96,6 +93,57 @@ def test_inspect_reads_only_one_original_checkpoint_without_migration(
     assert report["checkpoint_writes"] is False
     assert report["job"]["original_attempts"] == 2
     assert PRIVATE not in output.read_text()
+    assert path.read_bytes() == before
+
+
+def test_windows_package_fixture_supports_offline_inspection_and_validation(tmp_path, fake_crypto):
+    from scripts.test_windows_package import package_diagnosis_job
+
+    profile, project_id, job, _ = database(tmp_path, package_diagnosis_job())
+    result = tmp_path / "package.json"
+    assert diagnosis.run_job_diagnosis(profile, result, "inspect", project_id, job.id) == 0
+    assert json.loads(result.read_text())["contract"]["schema"] == "ReferenceResponse"
+    capture = asyncio.run(
+        captures.capture_invalid_response(
+            profile / "data", project_id, job, '{"complete":', failure_stage="json"
+        )
+    )
+    assert (
+        diagnosis.run_job_diagnosis(
+            profile, result, "validate", project_id, job.id, capture["capture_id"]
+        )
+        == 2
+    )
+    validation = json.loads(result.read_text())["validation"]
+    assert validation["validation"]["details"][0]["rule"] == "json_invalid"
+
+
+def test_inspect_ignores_jobs_embedded_in_project(tmp_path):
+    profile, project_id, job, path = database(tmp_path, embedded=True)
+    before = path.read_bytes()
+    output = tmp_path / "inspect.json"
+    assert diagnosis.run_job_diagnosis(profile, output, "inspect", project_id, job.id) == 2
+    assert json.loads(output.read_text())["issue"] == "job_missing_or_oversized"
+    assert path.read_bytes() == before
+
+
+def test_inspect_rejects_previous_prompt_format(tmp_path):
+    job = fixture_job()
+    body = json.loads(job.prompt)
+    body.update(
+        task_version=job.task_version, output_schema=CriteriaMappingResponse.model_json_schema()
+    )
+    job.prompt = json.dumps(body)
+    options = {"reasoning_effort": job.reasoning_effort, "context_tier": job.context_tier}
+    job.fingerprint = fingerprint([TASK_VERSION, job.model, options, SYSTEM, job.prompt])
+    job.id = f"{job.kind}:{job.fingerprint}"
+    job.prompt_sha256 = fingerprint([SYSTEM, job.prompt])
+    job.output_schema_hash = fingerprint(body["output_schema"])
+    profile, project_id, job, path = database(tmp_path, job)
+    before = path.read_bytes()
+    output = tmp_path / "inspect.json"
+    assert diagnosis.run_job_diagnosis(profile, output, "inspect", project_id, job.id) == 2
+    assert json.loads(output.read_text())["issue"] == "unsupported_prompt_format"
     assert path.read_bytes() == before
 
 
@@ -448,11 +496,9 @@ def test_one_live_call_uses_exact_original_prompt_and_never_writes_checkpoint(
 
 
 def test_unknown_semantic_validator_is_never_reported_valid():
-    job = fixture_job("test", MappingResponse)
+    job = fixture_job("test")
     body, model = diagnosis.job_contract(job)
-    result = diagnosis.validate_response(
-        '{"complete":true,"criterion_ids":[],"rationale":"ok"}', job, body, model
-    )
+    result = diagnosis.validate_response('{"complete":true,"rows":[]}', job, body, model)
     assert (
         result["schema_validation"] == "passed" and result["semantic_validation"] == "unavailable"
     )

@@ -2,16 +2,6 @@
 
 from .evidence_models import ConditionResult, ConditionSpec
 from .retrieval import unique_citations
-from .validation_feedback import invalid_field
-
-
-def validate_plan(response, text):
-    if any(not s.strip() for s in response.segments) or "".join(response.segments) != text:
-        raise invalid_field(
-            "Teilbedingungen müssen den vollständigen Anforderungstext lückenlos bewahren.",
-            "segments",
-            rule="lossless_text_partition",
-        )
 
 
 async def plan_conditions(project, runner):
@@ -21,8 +11,7 @@ async def plan_conditions(project, runner):
     for requirement in project.requirements:
         if _check_pause(project, runner.store):
             return False
-        # Extraction already decides the semantic unit. Retain the complete unit
-        # in the legacy condition representation without another decomposition call.
+        # Extraction already determines the semantic unit.
         plans[requirement.id] = [
             ConditionSpec(
                 id=f"{requirement.id}:c1", text=requirement.text, start=0, end=len(requirement.text)

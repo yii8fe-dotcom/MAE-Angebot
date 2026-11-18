@@ -13,8 +13,11 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from .budgeting import (
+    DEFAULT_BUDGET_STRATEGY,
+    OUTPUT_BUDGET_POLICY,
     PROVIDER_OUTPUT_POLICY,
     BudgetExceededError,
+    BudgetStrategy,
     estimate_tokens,
     output_exceeds_budget,
 )
@@ -39,7 +42,6 @@ from .retrieval import fingerprint, token_upper_bound
 from .work_pool import PauseRequested, bounded_map
 
 TASK_VERSION = "mea-structured-v2"
-OUTPUT_BUDGET_POLICY = "observed-response-v1"
 VALIDATION_RETRY = """\nThe previous response failed schema, ID or source validation. Address
 each reported field and validation reason in _validation_retry.errors. Regenerate the complete
 response using only the unchanged original data. Copy allowed requirement, condition and source
@@ -63,7 +65,7 @@ class TaskBudget:
     input_tokens: int
     output_tokens: int
     overhead: int = 1024
-    strategy: str = "calibrated-v2"
+    strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
     reserve: int = 8192
     output_policy: str = OUTPUT_BUDGET_POLICY
     # Carries the live usage feedback of the run; never part of a signature or comparison.

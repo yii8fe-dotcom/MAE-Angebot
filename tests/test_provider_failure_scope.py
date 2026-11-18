@@ -6,7 +6,7 @@ import json
 import pytest
 from test_evidence_pipeline import fixture_project
 
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.store import ProjectStore
 from app.structured_tasks import (
     ProviderTaskError,
@@ -169,7 +169,7 @@ def test_provider_boundary_limits_retry_and_declares_item_scope(
         project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
         with pytest.raises(ProviderTaskError) as captured:
             await StructuredTaskRunner(project, model, store).run(
-                "test", "Test", {}, MappingResponse
+                "test", "Test", {}, CriteriaMappingResponse
             )
         failure = captured.value
         assert model.calls == calls

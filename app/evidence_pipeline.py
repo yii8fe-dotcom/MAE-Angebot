@@ -22,7 +22,6 @@ from .evidence_models import (
     ComparisonResolution,
     ConditionPacket,
     CoverageRecord,
-    PacketAssessment,
     ReferenceContextResponse,
     ReferenceResponse,
     RequirementDeduplicationResponse,
@@ -631,41 +630,6 @@ async def _offer_pass(project, runner, offer_fragments):
     )
 
 
-def aggregate_packets(packets: list[PacketAssessment]):
-    """Conservative cross-packet reduction retains every rationale and original citation."""
-    if not packets or any(not p.complete for p in packets):
-        raise ValueError("Eine Gesamtbewertung benötigt alle vollständigen Angebotsprüfungen.")
-    if isinstance(packets[0], ConditionPacket):
-        return aggregate_conditions(packets)
-    informative = [p for p in packets if p.status != "not_evidenced"]
-    statuses = {p.status for p in informative}
-    if "contradictory" in statuses or {"fulfilled", "not_fulfilled"} <= statuses:
-        status = "contradictory"
-    elif "not_fulfilled" in statuses:
-        status = "not_fulfilled"
-    elif "partial" in statuses:
-        status = "partial"
-    elif "fulfilled" in statuses:
-        status = "fulfilled"
-    else:
-        status = "not_evidenced"
-    reasons = list(dict.fromkeys(p.rationale for p in informative or packets))
-    questions = list(dict.fromkeys(p.clarification for p in packets if p.clarification))
-    if status == "contradictory":
-        questions.append(
-            "Geltung der gegensätzlichen Aussagen anhand des gesamten Lieferantenpakets fachlich klären."
-        )
-    return {
-        "status": status,
-        "rationale": "Alle ausgewählten Quellenpakete vollständig bearbeitet. "
-        + "\n\n".join(reasons),
-        "evidence": [
-            e.model_dump() for e in unique_citations([e for p in packets for e in p.evidence])
-        ],
-        "clarification": "\n".join(questions),
-    }
-
-
 def reference_context_bundles(runner, requirement, bundles):
     """Read the original reference scope together; split only the actual full prompt."""
     if not bundles:
@@ -1046,7 +1010,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
 
         await process(selected)
         runner.check_pause()
-        preliminary = aggregate_packets(packets)
+        preliminary = aggregate_conditions(packets)
         remaining = [f for f in fragments if f.id not in processed]
         safety = None
         if preliminary["status"] == "fulfilled" and remaining:
@@ -1125,32 +1089,6 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
 async def _run_evidence_pipeline(project, client, store) -> bool:
     """After document preparation and model discovery. No document or live access here."""
     runner = StructuredTaskRunner(project, client, store)
-    if project.analysis.warnings:
-        # Old checkpoints copied these already retained source notes into the run summary.
-        obsolete = {
-            note for plan in project.analysis.document_plans.values() for note in plan.uncertainties
-        }
-        obsolete.update(
-            job.result.get("uncertainty")
-            for job in project.analysis.jobs.values()
-            if job.kind
-            in {
-                "reference",
-                "claim_extraction",
-                "document_structuring",
-                "document_structure_boundary",
-            }
-            and job.result
-            and isinstance(job.result.get("uncertainty"), str)
-        )
-        project.analysis.warnings = [
-            note
-            for note in project.analysis.warnings
-            if note not in obsolete
-            and not note.startswith(
-                ("Gezielter Quellenmodus:", "Vollständiger Quellenmodus:", "Referenzkontext ")
-            )
-        ]
     project.analysis.execution_mode = getattr(project.run, "analysis_mode", "targeted")
     batched = project.run.analysis_mode == "catalogue_batched"
     reference = [d for d in project.documents if d.kind == "reference" and _active(d)]

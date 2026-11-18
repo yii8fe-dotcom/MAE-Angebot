@@ -18,42 +18,6 @@ from app.project_changes import record_change
 from app.project_view import comparison_diagnostics, comparison_progress, project_view
 from app.store import ProjectStore
 
-# --- Legacy JSON import -------------------------------------------------------------
-
-
-def test_legacy_import_never_overwrites_sqlite_state_or_blocks_startup(tmp_path):
-    store = ProjectStore(tmp_path)
-    project = create_demo()
-    project.name = "Original"
-    store.save(project)
-    stale = project.model_dump_json()
-    # Downloads saved into the data folder: project export, revision and diagnostics.
-    (tmp_path / "MAE-Projekt.json").write_text(stale, encoding="utf-8")
-    (tmp_path / "MAE-Version-1.json").write_text(stale, encoding="utf-8")
-    (tmp_path / "MAE-Diagnose.json").write_text('{"schema_version": 3}', encoding="utf-8")
-    (tmp_path / "broken.json").write_bytes(b"\xff\xfe not json")
-    current = store.get(project.id).model_copy(deep=True)
-    current.name = "Edited later"
-    current.revision = 7
-    store.save(current)
-
-    for _ in range(2):
-        restarted = ProjectStore(tmp_path)
-        assert restarted.get(project.id).name == "Edited later"
-        assert restarted.get(project.id).revision == 7
-        assert list(restarted.projects) == [project.id]
-
-
-def test_legacy_import_requires_matching_file_name_and_new_project(tmp_path):
-    legacy = create_demo()
-    other = create_demo()
-    (tmp_path / f"{legacy.id}.json").write_text(legacy.model_dump_json(), encoding="utf-8")
-    # A file named after one id must not import (or replace) a different project.
-    (tmp_path / f"{create_demo().id}.json").write_text(other.model_dump_json(), encoding="utf-8")
-    store = ProjectStore(tmp_path)
-    assert set(store.projects) == {legacy.id}
-
-
 # --- Start checkpoint failure -------------------------------------------------------
 
 

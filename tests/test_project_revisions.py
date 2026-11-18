@@ -204,24 +204,6 @@ def test_revision_lookup_and_sqlite_restart_keep_history_immutable(client):
     assert client.get(f"/api/projects/{stored.id}/revisions/999999").status_code == 404
 
 
-def test_legacy_json_migration_retains_file_and_uses_sqlite_afterward(tmp_path, client):
-    source = import_project(client)
-    migration_dir = tmp_path / "legacy"
-    migration_dir.mkdir()
-    project = Project.model_validate(source)
-    legacy = migration_dir / f"{project.id}.json"
-    legacy.write_text(project.model_dump_json(), encoding="utf-8")
-    original_bytes = legacy.read_bytes()
-    store = ProjectStore(migration_dir)
-    assert store.get(project.id).matrix.template.sha256 == source["matrix"]["template"]["sha256"]
-    assert legacy.read_bytes() == original_bytes
-    updated = store.get(project.id).model_copy(deep=True)
-    updated.name = "SQLite takes precedence over retained legacy JSON"
-    store.save(updated)
-    assert ProjectStore(migration_dir).get(project.id).name == updated.name
-    assert legacy.read_bytes() == original_bytes
-
-
 def test_client_cannot_manipulate_server_owned_reference_mapping(client):
     stored = seed_evidence(client, import_project(client))
     body = deepcopy(stored.matrix.model_dump())

@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from test_output_budget import project
 
-from app.evidence_models import MappingResponse, PacketAssessment, SourceFragment
+from app.evidence_models import CriteriaMappingResponse, PacketAssessment, SourceFragment
 from app.retrieval import validate_citations
 from app.store import ProjectStore
 from app.structured_tasks import (
@@ -50,24 +50,24 @@ def test_one_strict_correction_is_auditable_coalesced_and_cached(tmp_path, failu
                         }
                     ],
                 }
-            result = {"complete": True, "criterion_ids": ["allowed"], "rationale": "Checked."}
+            result = {"complete": True, "rows": [{"id": "allowed", "matches": []}]}
             if not valid:
                 if failure == "schema":
-                    result.pop("rationale")
+                    result.pop("rows")
                 else:
-                    result["criterion_ids"] = ["foreign"]
+                    result["rows"][0]["id"] = "foreign"
             return result
 
     def validate(result):
         if failure == "citation":
             validate_citations(result.evidence, [fragment])
-        elif result.criterion_ids != ["allowed"]:
+        elif [row.id for row in result.rows] != ["allowed"]:
             raise ValueError("Foreign criterion ID.")
 
     async def scenario():
         p, model, store = project(), Model(), ProjectStore(tmp_path)
         runner = StructuredTaskRunner(p, model, store)
-        response_model = PacketAssessment if failure == "citation" else MappingResponse
+        response_model = PacketAssessment if failure == "citation" else CriteriaMappingResponse
         payload = {"source_fragments": [fragment.model_dump()]}
 
         async def run(target):
@@ -98,7 +98,7 @@ def test_second_invalid_answer_fails_closed_without_a_third_call(tmp_path):
 
         async def run_structured_task(self, *_):
             self.calls += 1
-            return {"complete": True, "criterion_ids": ["foreign"], "rationale": "Invalid."}
+            return {"complete": True, "rows": [{"id": "foreign", "matches": []}]}
 
     def reject(_):
         raise ValueError("Foreign criterion ID.")
@@ -107,7 +107,7 @@ def test_second_invalid_answer_fails_closed_without_a_third_call(tmp_path):
         p, model = project(), Model()
         runner = StructuredTaskRunner(p, model, ProjectStore(tmp_path))
         with pytest.raises(TaskValidationError, match="Foreign"):
-            await runner.run("test", "Check IDs.", {}, MappingResponse, reject)
+            await runner.run("test", "Check IDs.", {}, CriteriaMappingResponse, reject)
         assert model.calls == 2
         assert len(p.analysis.jobs) == 2
         assert all(j.status == "failed" and j.result is None for j in p.analysis.jobs.values())
@@ -124,7 +124,7 @@ def test_non_validation_failures_do_not_enter_correction_path(tmp_path, error_ty
 
         async def run_structured_task(self, *_):
             self.calls += 1
-            return {"complete": True, "criterion_ids": [], "rationale": "Checked."}
+            return {"complete": True, "rows": []}
 
     def fail(_):
         raise error_type("Stopped.")
@@ -133,7 +133,7 @@ def test_non_validation_failures_do_not_enter_correction_path(tmp_path, error_ty
         p, model = project(), Model()
         with pytest.raises(error_type):
             await StructuredTaskRunner(p, model, ProjectStore(tmp_path)).run(
-                "test", "Check input.", {}, MappingResponse, fail
+                "test", "Check input.", {}, CriteriaMappingResponse, fail
             )
         assert model.calls == 1
         assert len(p.analysis.jobs) == 1

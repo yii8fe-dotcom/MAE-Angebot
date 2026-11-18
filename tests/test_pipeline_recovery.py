@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
@@ -15,7 +15,7 @@ def test_process_crash_reuses_completed_job_and_retries_uncommitted_job(tmp_path
         """
 import asyncio, os, sys
 from pathlib import Path
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.copilot_models import resolve_budgets
 from app.models import Project, Run
 from app.store import ProjectStore
@@ -24,14 +24,14 @@ class Model:
     async def run_structured_task(self, kind, payload, *args):
         if payload["index"] == 2:
             os._exit(19)
-        return {"complete": True, "criterion_ids": [], "rationale": "Validated empty mapping."}
+        return {"complete": True, "rows": []}
 async def main():
     store = ProjectStore(Path(sys.argv[1]))
     budgets = resolve_budgets({"context_tokens": 200000, "max_output_tokens": 64000})
     project = Project(id="crash", name="Crash test", is_demo=False, documents=[], requirements=[], suppliers=[], run=Run(status="running", model="fixture", **budgets))
     runner = StructuredTaskRunner(project, Model(), store)
     for index in (1, 2):
-        await runner.run("test", "Crash checkpoint", {"index": index}, MappingResponse)
+        await runner.run("test", "Crash checkpoint", {"index": index}, CriteriaMappingResponse)
 asyncio.run(main())
 """,
         encoding="utf-8",
@@ -58,7 +58,7 @@ asyncio.run(main())
         async def run_structured_task(self, kind, payload, *_):
             self.calls += 1
             assert payload["index"] == 2
-            return {"complete": True, "criterion_ids": [], "rationale": "Validated empty mapping."}
+            return {"complete": True, "rows": []}
 
     async def resume():
         project.run.status = "running"
@@ -67,7 +67,7 @@ asyncio.run(main())
         runner = StructuredTaskRunner(project, model, store)
         await runner.map(
             [1, 2, 2],
-            lambda i: runner.run("test", "Crash checkpoint", {"index": i}, MappingResponse),
+            lambda i: runner.run("test", "Crash checkpoint", {"index": i}, CriteriaMappingResponse),
         )
         assert model.calls == 1
         recovered = ProjectStore(tmp_path / "data").get(project.id)

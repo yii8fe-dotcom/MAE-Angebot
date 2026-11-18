@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, OnErrorOmit, field_validator
 
+from .budgeting import DEFAULT_BUDGET_STRATEGY, OUTPUT_BUDGET_POLICY, BudgetStrategy
 from .response_validation import RequiredText
 
 
@@ -64,12 +65,6 @@ class RequirementDuplicateGroup(StrictEvidenceModel):
 class RequirementDeduplicationResponse(StrictEvidenceModel):
     complete: bool
     groups: list[RequirementDuplicateGroup]
-
-
-class MappingResponse(StrictEvidenceModel):
-    complete: bool
-    criterion_ids: list[str]
-    rationale: str
 
 
 class CriterionMatch(StrictEvidenceModel):
@@ -177,12 +172,6 @@ class ClaimRouteRecord(ClaimRoute):
     job_id: str
 
 
-class OfferResponse(StrictEvidenceModel):
-    complete: bool
-    claims: list[OfferClaim]
-    uncertainty: str = ""
-
-
 class PacketAssessment(StrictEvidenceModel):
     complete: bool
     status: Literal["fulfilled", "partial", "not_fulfilled", "not_evidenced", "contradictory"]
@@ -196,11 +185,6 @@ class ConditionSpec(StrictEvidenceModel):
     text: str
     start: int
     end: int
-
-
-class ConditionPlanResponse(StrictEvidenceModel):
-    complete: bool
-    segments: list[str] = Field(min_length=1)
 
 
 class ConditionResult(PacketAssessment):
@@ -264,7 +248,7 @@ class EvidenceJob(StrictEvidenceModel):
     output_schema_hash: str = ""
     source_fingerprint: str = ""
     prompt_sha256: str = ""
-    budget_strategy: str = "utf8-bound"
+    budget_strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
     input_utf8_bytes: int = 0
     output_utf8_bytes: int = 0
     runtime_seconds: float = 0
@@ -273,7 +257,9 @@ class EvidenceJob(StrictEvidenceModel):
     cache_read_tokens: int | None = None
     reasoning_tokens: int | None = None
     response_tokens: int | None = None
-    output_budget_policy: str = "estimated-v1"
+    output_budget_policy: Literal["observed-response-v1", "provider-maximum-v1"] = (
+        OUTPUT_BUDGET_POLICY
+    )
     provider_output_incomplete: bool = False
     provider_error_category: str | None = None
     response_failure_reason: (
@@ -421,7 +407,6 @@ class ComparisonPacket(StrictEvidenceModel):
 class ComparisonPlan(StrictEvidenceModel):
     fingerprint: str
     packets: list[ComparisonPacket]
-    job_id: str | None = None
 
 
 class ComparisonRow(StrictEvidenceModel):

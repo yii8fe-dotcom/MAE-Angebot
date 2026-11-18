@@ -67,7 +67,7 @@ def provider_project():
     return current
 
 
-@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v1", "calibrated-v2"])
+@pytest.mark.parametrize("strategy", ["utf8-bound", "calibrated-v2"])
 def test_full_prompt_reports_provider_maximum_without_hidden_byte_ceiling(strategy):
     current = provider_project()
     current.run.budget_strategy = strategy

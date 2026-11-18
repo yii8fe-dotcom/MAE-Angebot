@@ -4,9 +4,9 @@ from collections import Counter
 import pytest
 from test_evidence_pipeline import FakeModel, RoutingModel, fixture_project
 
-from app.conditions import aggregate_conditions, validate_plan
-from app.evidence_models import ConditionPacket, ConditionPlanResponse, PacketAssessment
-from app.evidence_pipeline import aggregate_packets, run_evidence_pipeline
+from app.conditions import aggregate_conditions
+from app.evidence_models import ConditionPacket
+from app.evidence_pipeline import run_evidence_pipeline
 from app.store import ProjectStore
 
 
@@ -44,6 +44,7 @@ def packet(statuses, section="p1"):
         ([["not_evidenced", "not_evidenced"]], "not_evidenced"),
         ([["fulfilled"], ["not_fulfilled"]], "contradictory"),
         ([["partial", "not_fulfilled"]], "not_fulfilled"),
+        ([["partial"], ["not_fulfilled"]], "not_fulfilled"),
         ([["fulfilled"], ["partial"]], "partial"),
     ],
 )
@@ -51,26 +52,6 @@ def test_condition_reduction(parts, expected):
     result = aggregate_conditions([packet(statuses, f"p{i}") for i, statuses in enumerate(parts)])
     assert result["status"] == expected
     assert len(result["condition_results"]) == len(parts[0])
-
-
-def test_legacy_partial_cannot_mask_explicit_failure():
-    parts = [
-        PacketAssessment(
-            complete=True, status=s, rationale="Original packet evidence.", evidence=[]
-        )
-        for s in ("partial", "not_fulfilled")
-    ]
-    assert aggregate_packets(parts)["status"] == "not_fulfilled"
-
-
-def test_condition_plan_cannot_drop_or_reword_source_and_or_is_preserved():
-    text = "A oder B; zusätzlich C."
-    validate_plan(
-        ConditionPlanResponse(complete=True, segments=["A oder B; ", "zusätzlich C."]), text
-    )
-    for segments in (["A", "C"], ["A und B; zusätzlich C."], ["", text]):
-        with pytest.raises(ValueError):
-            validate_plan(ConditionPlanResponse(complete=True, segments=segments), text)
 
 
 def test_missing_condition_is_not_silently_accepted():

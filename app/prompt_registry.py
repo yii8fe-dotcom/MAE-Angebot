@@ -196,16 +196,6 @@ unit or table cell could not be read reliably; then identify that exact location
 is_blank may be true only for a genuinely content-free page. Requirement assessment comes later.
 """
 
-# Legacy contract, retained for inspection of earlier jobs; the active pipeline
-# carries the complete model-selected requirement without a second decomposition.
-PLAN = """Partition the full requirement text into independently necessary AND conditions.
-segments must be exact, ordered substrings whose concatenation equals the entire text,
-including whitespace and punctuation. Do not rewrite, add or omit anything. Do not split OR
-alternatives, conditional statements or exceptions into independent mandatory conditions.
-When uncertain, keep the whole text as one segment. The full text and conditions remain shared
-context for each assessment. Partitioning changes neither priority nor the requirement or
-assessment rules."""
-
 GUARD = """A targeted assessment provisionally found fulfilled. Independently of prior claim
 routing, scan ALL originals in source_fragments for counterevidence, limitations, exceptions,
 options, exclusions, cross-references and unclear scope that could qualify this finding.
@@ -400,7 +390,6 @@ PROMPTS = {
     "criterion_scoring": ("6", SCORE_INSTRUCTION),
     "criterion_part_evidence": ("1", PART_EVIDENCE),
     "criterion_evidence": ("1", CRITERION_EVIDENCE),
-    "requirement_conditions": ("2", PLAN),
     "positive_safety": ("4", GUARD),
     "vision": ("4", VISION_SYSTEM),
 }

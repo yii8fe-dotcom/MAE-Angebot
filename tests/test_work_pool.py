@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.evidence_pipeline import run_evidence_pipeline
 from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
@@ -36,7 +36,7 @@ def test_duplicate_job_publishes_once_and_detaches_payload(tmp_path):
             self.calls += 1
             payload["value"] = "provider mutation"
             await asyncio.sleep(0.005)
-            return {"complete": True, "criterion_ids": [], "rationale": "No mapping."}
+            return {"complete": True, "rows": []}
 
     async def scenario():
         project, model = fixture_project(), Model()
@@ -44,7 +44,7 @@ def test_duplicate_job_publishes_once_and_detaches_payload(tmp_path):
         runner = StructuredTaskRunner(project, model, ProjectStore(tmp_path))
         payload = {"value": "original"}
         results = await runner.map(
-            range(8), lambda _: runner.run("test", "Instruction", payload, MappingResponse)
+            range(8), lambda _: runner.run("test", "Instruction", payload, CriteriaMappingResponse)
         )
         assert model.calls == 1 and len({r[1] for r in results}) == 1
         assert payload == {"value": "original"}
@@ -65,12 +65,12 @@ def test_provider_retry_and_sanitized_attempts(tmp_path, status):
             self.calls += 1
             if self.calls == 1:
                 raise Error(f"{status} secret_token_should_not_be_saved")
-            return {"complete": True, "criterion_ids": [], "rationale": "No mapping."}
+            return {"complete": True, "rows": []}
 
     async def scenario():
         project, store, model = fixture_project(), ProjectStore(tmp_path), Model()
         result, job_id = await StructuredTaskRunner(project, model, store).run(
-            "test", "Test", {}, MappingResponse
+            "test", "Test", {}, CriteriaMappingResponse
         )
         assert result.complete and model.calls == 2
         job = store.get(project.id).analysis.jobs[job_id]
@@ -92,7 +92,7 @@ def test_provider_value_error_and_quota_fail_closed_without_leaking_secret(tmp_p
         project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
         with pytest.raises(ProviderTaskError) as error:
             await StructuredTaskRunner(project, model, store).run(
-                "test", "Test", {}, MappingResponse
+                "test", "Test", {}, CriteriaMappingResponse
             )
         assert model.calls == 1
         assert "secret_token" not in str(error.value)
@@ -177,7 +177,9 @@ def test_cancel_aborts_every_running_worker_and_keeps_no_partial_result(tmp_path
         project.run.text_concurrency = 2
         runner = StructuredTaskRunner(project, model, store)
         task = asyncio.create_task(
-            runner.map(range(100), lambda i: runner.run("test", "Test", {"i": i}, MappingResponse))
+            runner.map(
+                range(100), lambda i: runner.run("test", "Test", {"i": i}, CriteriaMappingResponse)
+            )
         )
         await model.ready.wait()
         if shutdown:
@@ -220,7 +222,7 @@ def test_pause_interrupts_provider_cooldown_without_retrying(tmp_path):
         with pytest.raises(PauseRequested):
             await asyncio.wait_for(
                 StructuredTaskRunner(project, model, store).run(
-                    "test", "Test", {}, MappingResponse
+                    "test", "Test", {}, CriteriaMappingResponse
                 ),
                 1,
             )

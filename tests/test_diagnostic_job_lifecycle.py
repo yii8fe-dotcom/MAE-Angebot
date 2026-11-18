@@ -9,12 +9,12 @@ from app.copilot_models import resolve_budgets
 from app.demo import create_demo
 from app.diagnostics import diagnostic_run, export_diagnostics
 from app.engine import Engine
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 PRIVATE = "private_provider_payload_marker"
-REPLY = {"complete": True, "criterion_ids": [], "rationale": "Fixture"}
+REPLY = {"complete": True, "rows": []}
 
 
 def fixture(tmp_path):
@@ -54,12 +54,12 @@ def test_job_resume_and_cache_are_distinct_from_in_call_retries(tmp_path):
     async def scenario():
         with diagnostic_run(tmp_path, project.id, str(uuid4())), pytest.raises(ProviderTaskError):
             await StructuredTaskRunner(project, model, store).run(
-                "mapping", "Test", {}, MappingResponse
+                "mapping", "Test", {}, CriteriaMappingResponse
             )
         with diagnostic_run(tmp_path, project.id, str(uuid4())):
             runner = StructuredTaskRunner(project, model, store)
-            first = await runner.run("mapping", "Test", {}, MappingResponse)
-            cached = await runner.run("mapping", "Test", {}, MappingResponse)
+            first = await runner.run("mapping", "Test", {}, CriteriaMappingResponse)
+            cached = await runner.run("mapping", "Test", {}, CriteriaMappingResponse)
             assert first == cached
 
     asyncio.run(scenario())
@@ -111,7 +111,7 @@ def test_each_in_call_retry_retains_job_and_execution_correlation(tmp_path, monk
     async def scenario():
         with diagnostic_run(tmp_path, project.id, project.run.id):
             await StructuredTaskRunner(project, Client(), store).run(
-                "mapping", "Test", {}, MappingResponse
+                "mapping", "Test", {}, CriteriaMappingResponse
             )
 
     asyncio.run(scenario())
@@ -164,7 +164,7 @@ def test_independent_provider_failures_survive_peer_cleanup_cancellation(tmp_pat
             with pytest.raises(ProviderTaskError):
                 await runner.map(
                     range(2),
-                    lambda i: runner.run("mapping", "Test", {"index": i}, MappingResponse),
+                    lambda i: runner.run("mapping", "Test", {"index": i}, CriteriaMappingResponse),
                 )
 
     asyncio.run(scenario())
@@ -228,7 +228,8 @@ def test_cancellation_source_follows_explicit_engine_request_to_pool_children(tm
             runner = StructuredTaskRunner(project, model, store)
             task = asyncio.create_task(
                 runner.map(
-                    range(3), lambda i: runner.run("mapping", "Test", {"index": i}, MappingResponse)
+                    range(3),
+                    lambda i: runner.run("mapping", "Test", {"index": i}, CriteriaMappingResponse),
                 )
             )
             engine.tasks[project.id] = task

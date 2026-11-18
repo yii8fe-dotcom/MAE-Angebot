@@ -1,4 +1,4 @@
-"""Transactional local checkpoints and immutable revisions; legacy JSON is retained."""
+"""Transactional local checkpoints and immutable revisions."""
 
 import json
 import logging
@@ -14,6 +14,10 @@ from .paths import data_directory, resource_root
 ROOT = resource_root()
 DATA_DIR = data_directory()
 logger = logging.getLogger(__name__)
+JOURNALS = (
+    ("evidence_jobs", "jobs", EvidenceJob),
+    ("evidence_coverage", "coverage", CoverageRecord),
+)
 
 
 class ProjectStore:
@@ -37,48 +41,38 @@ class ProjectStore:
                 "reason TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, "
                 "PRIMARY KEY(project_id, revision))"
             )
-            for table in ("evidence_jobs", "evidence_coverage"):
+            for table, _, _ in JOURNALS:
                 db.execute(
                     f"CREATE TABLE IF NOT EXISTS {table} (project_id TEXT NOT NULL, id TEXT NOT NULL, "
                     "payload TEXT NOT NULL, PRIMARY KEY(project_id,id))"
                 )
             for identifier, payload in db.execute("SELECT id, payload FROM projects"):
-                self.projects[identifier] = Project.model_validate_json(payload)
-            for table, field, model in (
-                ("evidence_jobs", "jobs", EvidenceJob),
-                ("evidence_coverage", "coverage", CoverageRecord),
-            ):
-                for identifier, key, payload in db.execute(
-                    f"SELECT project_id,id,payload FROM {table}"
-                ):
-                    if identifier in self.projects:
-                        getattr(self.projects[identifier].analysis, field)[key] = (
-                            model.model_validate_json(payload)
-                        )
-        # Also migrate embedded journals in older SQLite snapshots atomically.
-        for project in self.projects.values():
-            self.save(project)
-        for path in sorted(self.directory.glob("*.json")):
-            # Legacy checkpoints were named "<project id>.json". Exports, revision
-            # downloads or diagnostics saved here must never replace SQLite state
-            # and must never prevent the application from starting.
-            if path.stem in self.projects:
-                continue
-            try:
-                project = Project.model_validate_json(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as error:
-                logger.warning(
-                    "Legacy-Datei %s wurde nicht importiert: %s", path.name, type(error).__name__
-                )
-                continue
-            if project.id != path.stem or project.id in self.projects:
-                logger.warning(
-                    "Legacy-Datei %s wurde nicht importiert: Dateiname und Projektkennung "
-                    "stimmen nicht überein oder das Projekt existiert bereits.",
-                    path.name,
-                )
-                continue
-            self.save(project)
+                try:
+                    project = Project.model_validate_json(payload, extra="forbid")
+                    if (
+                        project.id != identifier
+                        or {"jobs", "coverage"} & project.analysis.model_fields_set
+                    ):
+                        raise ValueError("Ungültiger Projektkopf.")
+                    cache = {}
+                    for table, field, model in JOURNALS:
+                        entries = getattr(project.analysis, field)
+                        cache[field] = {}
+                        for key, raw in db.execute(
+                            f"SELECT id,payload FROM {table} WHERE project_id=?", (identifier,)
+                        ):
+                            item = model.model_validate_json(raw)
+                            if isinstance(item, EvidenceJob) and item.id != key:
+                                raise ValueError("Abweichende Auftragskennung.")
+                            entries[key] = item
+                            cache[field][key] = (item, self._state(field, item))
+                except ValueError as error:
+                    logger.warning(
+                        "Projekt %s übersprungen (%s).", identifier, type(error).__name__
+                    )
+                    continue
+                self.projects[identifier] = project
+                self._journal_cache[identifier] = cache
         for project in self.projects.values():
             if project.run.status == "running":
                 project.run.status = "paused"
@@ -124,7 +118,7 @@ class ProjectStore:
         project.run.updated_at = now()
         cached = self._journal_cache.get(project.id, {})
         next_cache = {}
-        for table, field in (("evidence_jobs", "jobs"), ("evidence_coverage", "coverage")):
+        for table, field, _ in JOURNALS:
             previous = cached.get(field, {})
             entries = getattr(project.analysis, field)
             current = {}
@@ -139,24 +133,18 @@ class ProjectStore:
                     )
                 current[key] = (item, state)
             # Fingerprint changes clear coverage; never resurrect removed records.
-            if previous:
-                removed = previous.keys() - entries.keys()
-            else:
-                removed = {
-                    row[0]
-                    for row in db.execute(
-                        f"SELECT id FROM {table} WHERE project_id=?", (project.id,)
-                    )
-                } - entries.keys()
+            removed = previous.keys() - entries.keys()
             db.executemany(
                 f"DELETE FROM {table} WHERE project_id=? AND id=?",
                 [(project.id, key) for key in removed],
             )
             next_cache[field] = current
-        db.execute(
-            "INSERT INTO projects(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-            (project.id, project.model_dump_json(exclude={"analysis": {"jobs", "coverage"}})),
-        )
+        payload = project.model_dump_json(exclude={"analysis": {"jobs", "coverage"}})
+        if project.id in self.projects:
+            db.execute("UPDATE projects SET payload=? WHERE id=?", (payload, project.id))
+        else:
+            # An existing ID may belong to a skipped project.
+            db.execute("INSERT INTO projects(id,payload) VALUES (?,?)", (project.id, payload))
         return next_cache
 
     def save(self, project: Project, *, archive: Project | None = None, reason: str = ""):

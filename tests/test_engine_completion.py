@@ -249,7 +249,7 @@ def test_interrupted_run_leaves_recovery_to_resume(tmp_path, monkeypatch, stop):
     assert any(i.retryable for i in open_issues(project))
 
 
-def test_resume_clears_retired_source_unit_and_duplicated_historical_notes(tmp_path, monkeypatch):
+def test_resume_clears_retired_source_unit_and_settled_review_entries(tmp_path, monkeypatch):
     project = project_fixture(count=1)
     for doc in project.documents:
         doc.name = doc.id + ".txt"
@@ -261,12 +261,7 @@ def test_resume_clears_retired_source_unit_and_duplicated_historical_notes(tmp_p
         project, "reference_extraction", "previous-source-group", reason="Alter Block."
     )
     human = "Fachliche Prüfung einer früheren Anforderung wurde ersetzt."
-    project.analysis.warnings = [
-        "Lokale Lesart.",
-        "Unklare Blockgrenze.",
-        "Referenzkontext R1: Test",
-        human,
-    ]
+    project.analysis.warnings = [human]
     project.analysis.review_required = ["alter-paarhinweis"]
     store.save(project)
     before = len(client.calls), len(client.extraction.calls)

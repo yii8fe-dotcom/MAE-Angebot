@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .budgeting import DEFAULT_BUDGET_STRATEGY, BudgetStrategy
 from .evidence_models import ConditionResult, EvidenceState
 from .matrix_models import MatrixConfiguration
 from .response_validation import RequiredText
@@ -80,15 +81,6 @@ class Document(BaseModel):
     images: list[DocumentImage] = Field(default_factory=list)
     unprocessed_objects: list[dict] = Field(default_factory=list)
     structure_metadata: dict = Field(default_factory=dict)
-
-    @field_validator("warnings")
-    @classmethod
-    def discard_legacy_vision_notice(cls, warnings):
-        obsolete = (
-            "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei "
-            "qualifiziert; unsichere Angaben am Original prüfen."
-        )
-        return [w for w in warnings if w != obsolete]
 
 
 class Requirement(BaseModel):
@@ -204,7 +196,7 @@ class Run(BaseModel):
     mapping_input_tokens: int = 4096
     mapping_output_tokens: int | None = None
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
+    budget_strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
     input_token_factor: float = Field(default=1.0, ge=1, allow_inf_nan=False)
 
 
@@ -247,7 +239,7 @@ class StartRequest(BaseModel):
     mapping_reasoning_effort: str | None = Field(default=None, max_length=40)
     mapping_context_tier: Literal["default", "long_context"] = "default"
     text_concurrency: int = Field(default=1, ge=1, le=4)
-    budget_strategy: Literal["utf8-bound", "calibrated-v1", "calibrated-v2"] = "calibrated-v2"
+    budget_strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
 
 
 class ActionRequest(BaseModel):

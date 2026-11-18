@@ -94,23 +94,18 @@ def wait_project(app, identifier, predicate, timeout=35):
     raise AssertionError("Project did not reach the expected state")
 
 
-def verify_job_diagnosis(executable, profile):
-    """Exercise frozen imports, real DPAPI and read-only validation without a model call."""
-    from app.diagnostic_capture import CAPTURE_ENV, capture_invalid_response
+def package_diagnosis_job():
     from app.evidence_models import EvidenceJob, ReferenceResponse
     from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
     from app.retrieval import fingerprint
     from app.structured_tasks import TaskBudget, job_key, make_prompt, prompt_schema
 
-    directory = profile / "data"
-    directory.mkdir(parents=True)
-    project_id = str(uuid4())
     data = {"source_fragments": []}
     budget = TaskBudget(32000, 16000, 4096)
     prompt = make_prompt("reference", "Offline package fixture", data, ReferenceResponse, budget)
     options = {"reasoning_effort": None, "context_tier": "default"}
     key = job_key("reference", "auto", options, prompt, budget.strategy, budget.output_policy)
-    job = EvidenceJob(
+    return EvidenceJob(
         id="reference:" + key,
         kind="reference",
         status="failed",
@@ -126,6 +121,16 @@ def verify_job_diagnosis(executable, profile):
         source_fingerprint=fingerprint(data),
         prompt_sha256=fingerprint([SYSTEM, prompt]),
     )
+
+
+def verify_job_diagnosis(executable, profile):
+    """Exercise frozen imports, real DPAPI and read-only validation without a model call."""
+    from app.diagnostic_capture import CAPTURE_ENV, capture_invalid_response
+
+    directory = profile / "data"
+    directory.mkdir(parents=True)
+    project_id = str(uuid4())
+    job = package_diagnosis_job()
     database = directory / "projects.sqlite3"
     connection = sqlite3.connect(database)
     try:

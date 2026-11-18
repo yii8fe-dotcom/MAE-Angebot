@@ -2,7 +2,6 @@ import pytest
 
 from app.matrix_import import create_configuration
 from app.matrix_models import (
-    Criterion,
     ManualRequirement,
     MatrixConfiguration,
     ProfileAdditions,
@@ -10,15 +9,10 @@ from app.matrix_models import (
 )
 from app.matrix_standard import MatrixStandardStore, bundled_template, standard_configuration
 from app.scoring_defaults import (
-    BEST_TEN_RUBRIC_VERSION,
-    BEST_TEN_SCORING_RUBRIC,
     DEFAULT_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC,
-    LEGACY_RUBRIC_VERSION,
-    LEGACY_SCORING_RUBRIC,
     fill_missing_rubrics,
     normalize_rubric_provenance,
-    upgrade_default_rubrics,
 )
 
 
@@ -117,16 +111,12 @@ def test_default_provenance_tracks_edits_and_restoration_without_overwriting_tex
     assert [c.rubric_default_version for c in criteria] == [None, None, DEFAULT_RUBRIC_VERSION]
 
 
-def test_reading_legacy_configuration_does_not_fill_or_change_saved_rules():
+def test_reading_configuration_preserves_blank_rules():
     data = create_configuration(bundled_template()).model_dump()
     for criterion in data["criteria"]:
-        criterion["rubric"] = ""
-        criterion.pop("rubric_default_version")
-
+        criterion.update(rubric="", rubric_default_version=None)
     restored = MatrixConfiguration.model_validate(data)
-
     assert all(c.rubric == "" and c.rubric_default_version is None for c in restored.criteria)
-    assert Criterion.model_validate(data["criteria"][0]).rubric_default_version is None
 
 
 def test_standard_promotion_allows_project_rubric_edits_and_provenance_changes(tmp_path):
@@ -144,57 +134,3 @@ def test_standard_promotion_allows_project_rubric_edits_and_provenance_changes(t
 
     assert [item.id for item in preview["requirements"]] == ["manual-support"]
     assert preview["criteria"] == []
-
-
-@pytest.mark.parametrize(
-    "rubric,version",
-    [
-        (LEGACY_SCORING_RUBRIC, None),
-        (LEGACY_SCORING_RUBRIC, LEGACY_RUBRIC_VERSION),
-        (BEST_TEN_SCORING_RUBRIC, None),
-        (BEST_TEN_SCORING_RUBRIC, BEST_TEN_RUBRIC_VERSION),
-    ],
-)
-def test_unchanged_known_legacy_rule_upgrades_without_mutating_other_criterion_fields(
-    rubric, version
-):
-    criterion = create_configuration(bundled_template()).criteria[0]
-    criterion.rubric = rubric
-    criterion.rubric_default_version = version
-    before = criterion.model_dump(exclude={"rubric", "rubric_default_version"})
-
-    assert upgrade_default_rubrics([criterion]) == [criterion.id]
-    assert criterion.rubric == DEFAULT_SCORING_RUBRIC
-    assert criterion.rubric_default_version == DEFAULT_RUBRIC_VERSION
-    assert criterion.model_dump(exclude={"rubric", "rubric_default_version"}) == before
-    assert upgrade_default_rubrics([criterion]) == []
-
-
-@pytest.mark.parametrize(
-    "rubric, version",
-    [
-        (LEGACY_SCORING_RUBRIC + " Use confirmed on-site response times.", LEGACY_RUBRIC_VERSION),
-        (LEGACY_SCORING_RUBRIC + " ", LEGACY_RUBRIC_VERSION),
-        ("Use a project-specific comparison rule.", LEGACY_RUBRIC_VERSION),
-        (LEGACY_SCORING_RUBRIC, "user-authored-rule"),
-        (DEFAULT_SCORING_RUBRIC, DEFAULT_RUBRIC_VERSION),
-        ("", None),
-    ],
-)
-def test_legacy_upgrade_preserves_custom_unknown_and_already_current_rules(rubric, version):
-    criterion = create_configuration(bundled_template()).criteria[0]
-    criterion.rubric = rubric
-    criterion.rubric_default_version = version
-    before = criterion.model_dump()
-
-    assert upgrade_default_rubrics([criterion]) == []
-    assert criterion.model_dump() == before
-
-
-def test_reading_legacy_application_rule_does_not_silently_upgrade_it():
-    data = create_configuration(bundled_template()).model_dump()
-    data["criteria"][0]["rubric"] = LEGACY_SCORING_RUBRIC
-    data["criteria"][0]["rubric_default_version"] = LEGACY_RUBRIC_VERSION
-    restored = MatrixConfiguration.model_validate(data)
-    assert restored.criteria[0].rubric == LEGACY_SCORING_RUBRIC
-    assert restored.criteria[0].rubric_default_version == LEGACY_RUBRIC_VERSION

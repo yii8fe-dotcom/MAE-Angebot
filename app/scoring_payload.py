@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from typing import Any
 
-from .budgeting import estimate_tokens
+from .budgeting import DEFAULT_BUDGET_STRATEGY, BudgetStrategy, estimate_tokens
 
 SCORING_PAYLOAD_VERSION = "lossless-shared-values-v1"
 SCORING_PAYLOAD_INSTRUCTION = """The source_data is a lossless shared-value representation.
@@ -30,7 +30,7 @@ def _shareable(value: Any, key: str) -> bool:
     )
 
 
-def pack_scoring_payload(payload: dict, strategy: str = "calibrated-v1") -> dict:
+def pack_scoring_payload(payload: dict, strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY) -> dict:
     """Represent exact repetitions by references; never edit the source payload."""
     counts: Counter[str] = Counter()
     keys: set[str] = set()

@@ -39,25 +39,19 @@ _KINDS = {
     "citation_correction",
     "claim_extraction",
     "claim_routing",
-    "offer",
-    "requirement_conditions",
     "comparison",
     "comparison_resolution",
     "criterion_scoring",
     "positive_safety",
-    "test",
 }
 _RESPONSES = (
     "DocumentStructureResponse",
     "ReferenceResponse",
     "ReferenceContextResponse",
-    "MappingResponse",
     "CriteriaMappingResponse",
     "CitationCorrectionResponse",
     "ClaimExtractionResponse",
     "ClaimRoutingResponse",
-    "OfferResponse",
-    "ConditionPlanResponse",
     "ConditionPacket",
     "ComparisonResolution",
     "SafetyResponse",
@@ -71,7 +65,7 @@ class DiagnosisFailure(ValueError):
 
 
 def read_job(directory, project_id, job_id):
-    """No ProjectStore constructor, migration, journal checkpoint or document read."""
+    """Read one bounded journal row without opening the project."""
     if str(UUID(project_id)) != project_id or not _JOB_ID.fullmatch(job_id):
         raise DiagnosisFailure("invalid_job_identity")
     database = (Path(directory) / "projects.sqlite3").resolve()
@@ -79,24 +73,11 @@ def read_job(directory, project_id, job_id):
         sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=2)
     ) as connection:
         connection.execute("PRAGMA query_only=ON")
-        tables = {
-            row[0]
-            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
-        row = None
-        if "evidence_jobs" in tables:
-            row = connection.execute(
-                "SELECT payload FROM evidence_jobs WHERE project_id=? AND id=? AND length(CAST(payload AS BLOB))<=?",
-                (project_id, job_id, MAX_JOB_BYTES),
-            ).fetchone()
-        if row is None:
-            legacy = connection.execute(
-                "SELECT payload FROM projects WHERE id=? AND length(CAST(payload AS BLOB))<=?",
-                (project_id, MAX_JOB_BYTES),
-            ).fetchone()
-            if legacy:
-                raw = json.loads(legacy[0]).get("analysis", {}).get("jobs", {}).get(job_id)
-                row = (json.dumps(raw),) if raw is not None else None
+        row = connection.execute(
+            "SELECT payload FROM evidence_jobs WHERE project_id=? AND id=? "
+            "AND length(CAST(payload AS BLOB))<=?",
+            (project_id, job_id, MAX_JOB_BYTES),
+        ).fetchone()
         if row is None:
             raise DiagnosisFailure("job_missing_or_oversized")
     job = evidence_models.EvidenceJob.model_validate_json(row[0])
@@ -108,7 +89,7 @@ def read_job(directory, project_id, job_id):
 
 
 def job_contract(job):
-    from .structured_tasks import TASK_VERSION, job_key, prompt_schema
+    from .structured_tasks import job_key, prompt_schema
 
     if job.reasoning_effort not in {
         None,
@@ -130,20 +111,15 @@ def job_contract(job):
         or not isinstance(body.get("source_data"), dict)
     ):
         raise DiagnosisFailure("original_prompt_invalid")
+    if "task_version" in body:
+        raise DiagnosisFailure("unsupported_prompt_format")
     schema_hash = fingerprint(body.get("output_schema"))
     models = [getattr(evidence_models, name) for name in _RESPONSES]
     from .scoring import PointResponse
 
     models.append(PointResponse)
-    legacy = "task_version" in body
     model = next(
-        (
-            item
-            for item in models
-            if (item.model_json_schema() if legacy else prompt_schema(item))
-            == body.get("output_schema")
-        ),
-        None,
+        (item for item in models if prompt_schema(item) == body.get("output_schema")), None
     )
     if model is None or job.output_schema_hash != schema_hash:
         raise DiagnosisFailure("schema_version_unavailable")
@@ -152,19 +128,13 @@ def job_contract(job):
         or job.system_policy_version != SYSTEM_POLICY_VERSION
     ):
         raise DiagnosisFailure("system_or_prompt_drift")
-    if (legacy and job.task_version != body["task_version"]) or job.task_version != prompt_version(
-        job.kind
-    ):
+    if job.task_version != prompt_version(job.kind):
         raise DiagnosisFailure("task_version_drift")
     if job.source_fingerprint != fingerprint(body["source_data"]):
         raise DiagnosisFailure("source_fingerprint_mismatch")
     options = {"reasoning_effort": job.reasoning_effort, "context_tier": job.context_tier}
-    identity = (
-        fingerprint([TASK_VERSION, job.model, options, SYSTEM, job.prompt])
-        if legacy
-        else job_key(
-            job.kind, job.model, options, job.prompt, job.budget_strategy, job.output_budget_policy
-        )
+    identity = job_key(
+        job.kind, job.model, options, job.prompt, job.budget_strategy, job.output_budget_policy
     )
     if job.fingerprint != identity or job.id != f"{job.kind}:{identity}":
         raise DiagnosisFailure("original_options_or_identity_drift")
@@ -174,7 +144,6 @@ def job_contract(job):
 def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
     from .claim_pipeline import validate_routes
-    from .conditions import validate_plan
     from .criterion_mapping import valid_mapping
     from .evidence_pipeline import (
         _source_evidence,
@@ -195,12 +164,10 @@ def _semantic(result, body, model):
         "reference",
         "reference_context",
         "claim_extraction",
-        "offer",
     } and model.__name__ in {
         "ReferenceResponse",
         "ReferenceContextResponse",
         "ClaimExtractionResponse",
-        "OfferResponse",
     }:
         fragments = sources()
         primary = (
@@ -237,8 +204,6 @@ def _semantic(result, body, model):
             result.retain(requested, lambda row: valid_mapping(row, allowed))
         if len(result.rows) != len(requested):
             raise ValueError("Gültige Antworten fehlen für angeforderte Zeilen.")
-    elif kind == "requirement_conditions" and model is evidence_models.ConditionPlanResponse:
-        validate_plan(result, data["requirement"]["text"])
     elif kind == "claim_routing" and model is evidence_models.ClaimRoutingResponse:
         validate_routes(result, data["claims"], data["requirements"])
     elif kind == "criterion_scoring":

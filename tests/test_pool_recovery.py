@@ -8,7 +8,7 @@ import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app import diagnostics
-from app.evidence_models import MappingResponse
+from app.evidence_models import CriteriaMappingResponse
 from app.evidence_pipeline import run_evidence_pipeline
 from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StaleTaskError, StructuredTaskRunner
@@ -307,13 +307,13 @@ def test_stage_remains_incomplete_and_resume_only_calls_missing_reference_job(
 def test_runner_progress_counts_only_fresh_validated_durable_results(tmp_path, monkeypatch):
     class Model:
         async def run_structured_task(self, *_):
-            return {"complete": True, "criterion_ids": [], "rationale": "Fixture"}
+            return {"complete": True, "rows": []}
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)
         runner = StructuredTaskRunner(project, Model(), store)
-        await runner.run("test", "Fixture", {"i": 1}, MappingResponse)
-        await runner.run("test", "Fixture", {"i": 1}, MappingResponse)
+        await runner.run("test", "Fixture", {"i": 1}, CriteriaMappingResponse)
+        await runner.run("test", "Fixture", {"i": 1}, CriteriaMappingResponse)
         assert runner.provider_successes == 1
         original_save = store.save
 
@@ -327,7 +327,7 @@ def test_runner_progress_counts_only_fresh_validated_durable_results(tmp_path, m
 
         monkeypatch.setattr(store, "save", fail_completed)
         with pytest.raises(OSError):
-            await runner.run("test", "Fixture", {"i": 2}, MappingResponse)
+            await runner.run("test", "Fixture", {"i": 2}, CriteriaMappingResponse)
         assert runner.provider_successes == 1
 
     asyncio.run(scenario())

@@ -24,7 +24,7 @@ def serialized(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-@pytest.mark.parametrize("strategy", ["calibrated-v1", "utf8-bound"])
+@pytest.mark.parametrize("strategy", ["calibrated-v2", "utf8-bound"])
 def test_sharing_reconstructs_all_values_and_order_without_changing_input(strategy):
     statement = 'Original offer: Größenangabe 42 µm; "quoted" value.\r\nNext line.'
     table = {
@@ -125,7 +125,7 @@ def test_original_offers_with_repeated_tables_fit_without_changing_budget_or_los
         context_tokens=40000,
         input_tokens=16000,
         output_tokens=8192,
-        strategy="calibrated-v1",
+        strategy="calibrated-v2",
     )
     before_budget = deepcopy(budget)
     with pytest.raises(BudgetExceededError):

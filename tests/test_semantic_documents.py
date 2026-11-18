@@ -431,8 +431,6 @@ class SemanticModel:
                     for r in payload["requirements"]
                 ],
             }
-        if kind == "requirement_conditions":
-            return {"complete": True, "segments": [payload["requirement"]["text"]]}
         if kind == "claim_routing":
             return {
                 "complete": True,

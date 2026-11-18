@@ -46,9 +46,6 @@ class PartBudget:
     def add(self, probe):
         prompt, *_ = probe(self.empty)
         self.capacity = min(self.capacity, self.empty.source_capacity)
-        if self.empty.runner.budget.strategy == "calibrated-v1":
-            self.probes[len(self.probes)] = probe
-            return
         size = len(prompt.encode()) - len(str(json.loads(prompt)["max_output_tokens"]))
         demand = self.empty.minimum_response
         if any(n >= size and m >= demand for n, m in self.probes):

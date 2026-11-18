@@ -496,7 +496,7 @@ def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path)
         {"context_tokens": 328000, "max_output_tokens": 128000}
     ).items():
         setattr(project.run, key, value)
-    project.run.budget_strategy = "calibrated-v1"
+    project.run.budget_strategy = "calibrated-v2"
     preparation = FakeModel()
 
     class PipelineClient(FakeClient):

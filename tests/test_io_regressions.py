@@ -282,10 +282,6 @@ def test_saved_vision_document_only_projects_page_and_import_notices():
     from app.models import Document
 
     warnings = ["Seite 2: Einheit in Zeile 3 unleserlich.", "Import mit Ersatzschrift."]
-    old_notice = (
-        "Mit GitHub Copilot visuell gelesen. Die Erfassung ist nicht als fehlerfrei "
-        "qualifiziert; unsichere Angaben am Original prüfen."
-    )
     document = Document.model_validate(
         {
             "id": "scan",
@@ -295,7 +291,7 @@ def test_saved_vision_document_only_projects_page_and_import_notices():
             "sha256": "test",
             "reader": "copilot_vision",
             "sections": [],
-            "warnings": [*warnings, old_notice],
+            "warnings": warnings,
         }
     )
     assert document.warnings == offer_projection([document])[0]["import_warnings"] == warnings
