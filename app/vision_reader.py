@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import sys
 from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -13,6 +14,7 @@ from .budgeting import BudgetExceededError
 from .copilot_models import task_timeout
 from .diagnostic_errors import attach_validation_details
 from .diagnostics import link_failure, operation, preserve_failure, record, record_failure
+from .live_activity import live_call
 from .models import Section
 from .pdf_assets import render_page
 from .prompt_registry import VISION_SYSTEM, WORD_IMAGE_SYSTEM, prompt_version
@@ -257,14 +259,16 @@ async def read_page(
 
 async def read_visual(client, image_bytes, model, system, prompt, **options):
     """Use the same bounded provider retry policy as structured text calls."""
+    # Validation retries call this from inside their own `except` blocks.
+    ambient = sys.exception()
     for attempt in range(3):
         try:
             return await _read_visual_once(client, image_bytes, model, system, prompt, **options)
         except Exception as error:  # noqa: BLE001 -- sanitize SDK failures at this boundary
-            if attempt == 2 or not transient_error(error):
+            if attempt == 2 or not transient_error(error, ambient=ambient):
                 from .copilot_adapter import friendly_error
 
-                reason = provider_failure_reason(error)
+                reason = provider_failure_reason(error, ambient=ambient)
                 exhaustion = (
                     "sdk_reported_exhausted"
                     if sdk_retry_budget_exhausted(error)
@@ -309,17 +313,29 @@ async def _read_visual_once(
     pending_error = None
     provider_pending = True
     timeout = task_timeout(reasoning_effort, vision=True, task="document_reading")
-    with operation(
-        "vision.call",
-        document_id=document_id,
-        page_number=page_number,
-        model=model,
-        reasoning_effort=reasoning_effort,
-        context_tier=context_tier,
-        timeout_seconds=timeout,
-        input_bytes=len((system + prompt).encode("utf-8")),
-        image_bytes=len(image_bytes),
-    ) as call:
+    with (
+        operation(
+            "vision.call",
+            document_id=document_id,
+            page_number=page_number,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            context_tier=context_tier,
+            timeout_seconds=timeout,
+            input_bytes=len((system + prompt).encode("utf-8")),
+            image_bytes=len(image_bytes),
+        ) as call,
+        live_call(
+            "vision" if system == VISION_SYSTEM else "word_image",
+            {"document_id": document_id, "page_number": page_number},
+            input_bytes=len(image_bytes) + len((system + prompt).encode("utf-8")),
+        ) as live,
+    ):
+
+        def on_event(event):
+            call.on_sdk_event(event)
+            live.on_sdk_event(event)
+
         try:
             with operation("session.create"):
                 session = await client.create_session(
@@ -341,7 +357,9 @@ async def _read_visual_once(
                     enable_skills=False,
                     enable_file_hooks=False,
                     enable_host_git_operations=False,
-                    on_event=call.on_sdk_event,
+                    # Deltas only feed the live view; the answer is the final message.
+                    streaming=True,
+                    on_event=on_event,
                 )
             with operation("send_and_wait", timeout_seconds=timeout):
                 answer = await session.send_and_wait(
@@ -358,7 +376,9 @@ async def _read_visual_once(
                 )
             provider_pending = False
             content = getattr(getattr(answer, "data", None), "content", None)
-            return content if isinstance(content, str) else ""
+            content = content if isinstance(content, str) else ""
+            live.answer(content)
+            return content
         except BaseException as error:
             pending_error = error
             if provider_pending and not isinstance(error, asyncio.CancelledError):

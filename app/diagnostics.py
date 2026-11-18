@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from . import diagnostic_storage as storage
+from . import live_activity
 from .diagnostic_runtime import application_build_identity
 from .diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
 
@@ -1578,7 +1579,14 @@ def operation(name, **metadata):
         _current_operation.reset(token)
 
 
+def context_metadata():
+    """The current job/stage context, e.g. for the live view."""
+    return dict(_current_metadata.get() or {})
+
+
 def record(event, **metadata):
+    if live_activity.active():
+        live_activity.observe(event, {**(_current_metadata.get() or {}), **metadata})
     run = _current_run.get()
     if run is not None:
         try:

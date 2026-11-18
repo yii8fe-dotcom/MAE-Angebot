@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import sys
 import time
 from contextlib import suppress
 from uuid import uuid4
@@ -11,6 +12,7 @@ from .budgeting import BudgetExceededError
 from .copilot_adapter import friendly_error
 from .diagnostics import job_scope, operation, record, record_failure
 from .evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
+from .live_activity import live_call
 from .prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
@@ -240,6 +242,8 @@ class SupplierConversation:
             enable_skills=False,
             enable_file_hooks=False,
             enable_host_git_operations=False,
+            # Deltas only feed the live view; the answer is the final message.
+            streaming=True,
             on_event=on_event,
         )
         try:
@@ -297,6 +301,8 @@ class SupplierConversation:
 
     async def _request(self, kind, response_model, requirements, build_prompt, on_response):
         """Transport retries are separate from the one content-correction request."""
+        # Splits call this from inside their own `except` blocks.
+        ambient = sys.exception()
         for attempt in range(3):
             self.runner.check_pause()
             await self.runner.wait_provider()
@@ -332,14 +338,14 @@ class SupplierConversation:
                         raise
                     record_failure(error, failure_origin="provider")
                     await self.close("provider_error", interrupted=True)
-                    if attempt < 2 and transient_error(error):
+                    if attempt < 2 and transient_error(error, ambient=ambient):
                         delay = retry_delay(error, attempt)
                         record("retry.scheduled", delay_seconds=delay, retry_attempt=attempt + 1)
                         self.runner._cooldown_until = max(
                             self.runner._cooldown_until, time.monotonic() + delay
                         )
                         continue
-                    reason = provider_failure_reason(error)
+                    reason = provider_failure_reason(error, ambient=ambient)
                     raise ProviderTaskError(
                         friendly_error(error),
                         recoverable_for_item=True,
@@ -411,11 +417,17 @@ class SupplierConversation:
                 input_bytes=job.input_utf8_bytes,
                 **self.runner.options,
             ) as call,
+            live_call(
+                kind,
+                {"supplier_id": self.supplier_id, "requirement_ids": job.requirement_ids},
+                input_bytes=job.input_utf8_bytes,
+            ) as live,
         ):
 
             def on_event(event):
                 nonlocal last_input, configuration_mismatch, usage_events
                 call.on_sdk_event(event)
+                live.on_sdk_event(event)
                 name = getattr(getattr(event, "type", None), "value", getattr(event, "type", None))
                 if name in {
                     "session.compaction_start",
@@ -495,6 +507,7 @@ class SupplierConversation:
                 self.runner.assert_current()
                 content = getattr(getattr(answer, "data", None), "content", None)
                 job.response_text = content if isinstance(content, str) else ""
+                live.answer(job.response_text)
                 job.output_utf8_bytes = token_upper_bound(job.response_text)
                 job.output_tokens_bound = self.runner.budget.count(job.response_text)
                 job.runtime_seconds = time.perf_counter() - started

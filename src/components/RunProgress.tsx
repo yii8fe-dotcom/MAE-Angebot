@@ -2,6 +2,7 @@ import { Check, LoaderCircle, Pause } from "lucide-react";
 import { useState } from "react";
 import { runLabels, type Project } from "../types";
 import { DiagnosticDownload } from "./DiagnosticDownload";
+import { LiveActivity } from "./LiveActivity";
 
 const issueLabels = {
   failed: ["Fehler", "Fehler"],
@@ -173,6 +174,7 @@ export function RunProgress({ project }: { project: Project }) {
               : `${results.length - attention} erfüllt · ${attention} mit Klärungsbedarf`}
         {run.mode === "demo" && <span>Simulierter Ablauf · keine KI</span>}
       </div>
+      {run.mode === "copilot" && <LiveActivity projectId={project.id} running={running} runId={run.id} />}
       {run.mode === "copilot" && (
         <details className="coverage-details">
           <summary>Kontext und Antwortbudget</summary>

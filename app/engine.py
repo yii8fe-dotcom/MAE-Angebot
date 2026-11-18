@@ -21,6 +21,7 @@ from .diagnostics import (
     record,
 )
 from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
+from .live_activity import live_run
 from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .processing_issues import completion_retry, open_issues
@@ -338,14 +339,17 @@ class Engine:
     async def _run(self, project):
         if project.run.mode != "copilot":
             return await self._run_impl(project)
-        with diagnostic_run(
-            self.store.directory,
-            project.id,
-            project.run.id,
-            model=project.run.model,
-            reasoning_effort=project.run.reasoning_effort,
-            context_tier=project.run.context_tier,
-            text_concurrency=project.run.text_concurrency,
+        with (
+            live_run(project),
+            diagnostic_run(
+                self.store.directory,
+                project.id,
+                project.run.id,
+                model=project.run.model,
+                reasoning_effort=project.run.reasoning_effort,
+                context_tier=project.run.context_tier,
+                text_concurrency=project.run.text_concurrency,
+            ),
         ):
             try:
                 await self._run_impl(project)

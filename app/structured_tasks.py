@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import re
+import sys
 import time
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field, fields
@@ -34,6 +35,7 @@ from .diagnostics import (
     record_failure,
 )
 from .evidence_models import CitationRepairPlan, EvidenceJob
+from .live_activity import live_call
 from .models import Run
 from .processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from .prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
@@ -229,7 +231,7 @@ def make_prompt(task: str, instruction: str, payload: dict, response_model, budg
             )
 
 
-def transient_error(error: Exception) -> bool:
+def transient_error(error: Exception, *, ambient=None) -> bool:
     text = str(error).casefold()
     if any(value in text for value in ("quota", "weekly", "monthly", "credits", "401", "403")):
         return False
@@ -239,7 +241,7 @@ def transient_error(error: Exception) -> bool:
         return False
     if isinstance(error, (TimeoutError, ConnectionError)):
         return True
-    reason = provider_failure_reason(error)
+    reason = provider_failure_reason(error, ambient=ambient)
     if reason in {"auth", "quota"}:
         return False
     if reason in _ITEM_RECOVERABLE_REASONS:
@@ -317,8 +319,13 @@ def sdk_retry_budget_exhausted(error):
     return bool(match and float(match.group(2)) <= 86400)
 
 
-def _provider_scope_has_only_cancellation_causes(error):
-    """Flat SDK failures and Python's timeout-from-cancellation are understood."""
+def _provider_scope_has_only_cancellation_causes(error, ambient=None):
+    """Flat SDK failures and Python's timeout-from-cancellation are understood.
+
+    `ambient` is the exception the caller was already handling when it started the
+    provider call (e.g. a split after an input-budget overflow). Python attaches it
+    implicitly as `__context__`, but it is not a cause of this provider failure.
+    """
     pending, seen = [(error, ())], set()
     while pending:
         current, ancestors = pending.pop()
@@ -333,10 +340,13 @@ def _provider_scope_has_only_cancellation_causes(error):
             return False
         seen.add(identity)
         try:
-            relations = (getattr(current, "__cause__", None), getattr(current, "__context__", None))
+            cause = getattr(current, "__cause__", None)
+            context = getattr(current, "__context__", None)
         except Exception:  # noqa: BLE001 — external exception fields may be unavailable
             return False
-        for relation in relations:
+        if ambient is not None and context is ambient:
+            context = None
+        for relation in (cause, context):
             if relation is not None:
                 if not isinstance(relation, BaseException):
                     return False
@@ -344,9 +354,9 @@ def _provider_scope_has_only_cancellation_causes(error):
     return True
 
 
-def provider_failure_reason(error):
+def provider_failure_reason(error, *, ambient=None):
     """Conservative request scope; never infer recovery from 'sending request' alone."""
-    if not _provider_scope_has_only_cancellation_causes(error):
+    if not _provider_scope_has_only_cancellation_causes(error, ambient):
         # Do not let a transient outer message hide an unclassified fatal cause.
         return "unknown_provider_failure"
     raw = str(error)
@@ -482,6 +492,7 @@ async def isolated_json_call(
     def on_event(event):
         nonlocal usage_events
         call.on_sdk_event(event)
+        live.on_sdk_event(event)
         if (
             usage is None
             or getattr(getattr(event, "type", None), "value", getattr(event, "type", None))
@@ -514,15 +525,19 @@ async def isolated_json_call(
             else None
         )
 
-    with operation(
-        "structured.call",
-        kind=task,
-        model=model,
-        reasoning_effort=reasoning_effort,
-        context_tier=context_tier,
-        timeout_seconds=task_timeout(reasoning_effort, task=task),
-        input_bytes=len((SYSTEM + prompt).encode("utf-8")),
-    ) as call:
+    input_bytes = len((SYSTEM + prompt).encode("utf-8"))
+    with (
+        operation(
+            "structured.call",
+            kind=task,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            context_tier=context_tier,
+            timeout_seconds=task_timeout(reasoning_effort, task=task),
+            input_bytes=input_bytes,
+        ) as call,
+        live_call(task, input_bytes=input_bytes) as live,
+    ):
         try:
             with operation("session.create"):
                 session = await client.create_session(
@@ -544,6 +559,8 @@ async def isolated_json_call(
                     enable_skills=False,
                     enable_file_hooks=False,
                     enable_host_git_operations=False,
+                    # Deltas only feed the live view; the answer is the final message.
+                    streaming=True,
                     on_event=on_event,
                 )
             with operation(
@@ -555,7 +572,9 @@ async def isolated_json_call(
             content = getattr(getattr(answer, "data", None), "content", None)
             # A completed request with no text is an invalid response, handled by
             # the same bounded correction as other format errors, not a service outage.
-            return content if isinstance(content, str) else ""
+            content = content if isinstance(content, str) else ""
+            live.answer(content)
+            return content
         except BaseException as error:
             pending_error = error
             if not isinstance(error, asyncio.CancelledError):
@@ -1095,6 +1114,8 @@ class StructuredTaskRunner:
         )
         started = time.perf_counter()
         usage = {}
+        # Splits and fallbacks call this from inside their own `except` blocks.
+        ambient = sys.exception()
         try:
             for attempt in range(3):
                 self.check_pause()
@@ -1170,14 +1191,14 @@ class StructuredTaskRunner:
                             "rate_limit"
                             if "429" in text or "rate limit" in text
                             else "transient"
-                            if transient_error(error)
+                            if transient_error(error, ambient=ambient)
                             else "provider"
                         )
                         job = job.model_copy(update={"provider_error_category": category})
-                        if attempt == 2 or not transient_error(error):
+                        if attempt == 2 or not transient_error(error, ambient=ambient):
                             from .copilot_adapter import friendly_error
 
-                            reason = provider_failure_reason(error)
+                            reason = provider_failure_reason(error, ambient=ambient)
                             exhaustion = (
                                 "sdk_reported_exhausted"
                                 if sdk_retry_budget_exhausted(error)
