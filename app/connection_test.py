@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from . import diagnostics
 from .copilot_adapter import new_client, start_client, stop_client
-from .copilot_models import available_models, task_timeout, validate_options
+from .copilot_models import available_models, model_choice, task_timeout, validate_options
 from .diagnostic_errors import safe_technical_identifier, technical_message
 from .model_transport import transport_report
 from .provider_probe import CLEANUP_SECONDS, STARTUP_SECONDS, _deadline
@@ -61,10 +61,24 @@ class TestIssue(Exception):
     pass
 
 
+# A test proves something only if the model stays silent for more than 40 s.
+# Reasoning is silent until the first output (no summary deltas on Copilot), and
+# a 48-step chain was solved in seconds. 300 dependent lookups in a shuffled
+# table need minutes of reasoning while input and answer stay small.
+CHAIN_STEPS = 300
+EFFORT_PREFERENCE = ("high", "xhigh", "max", "medium")
+
+
+def probe_options(model, options):
+    """Use high reasoning effort where offered; the user's choice may be too quick."""
+    supported = model_choice(model)["supported_reasoning_efforts"]
+    effort = next((e for e in EFFORT_PREFERENCE if e in supported), options["reasoning_effort"])
+    return {**options, "reasoning_effort": effort}
+
+
 def synthetic_prompt():
     # A fresh permutation of equal length avoids a cached prefix on the second leg.
-    # 1,000 three-column rows cost roughly 6k input tokens. The 48 dependent
-    # lookups take reasoning time without asking for a long generated solution.
+    # 1,000 three-column rows cost roughly 6k input tokens.
     rng = random.Random(uuid4().int)
     chain = list(range(1000))
     rng.shuffle(chain)
@@ -74,10 +88,12 @@ def synthetic_prompt():
     ]
     rng.shuffle(rows)
     return (
-        f"Synthetic connection test. Start at key {chain[0]:03}. Each row lists a key, "
-        "the next key and a cost. Visit exactly 48 rows, following the next key each time. "
-        "Add the costs of those 48 rows, including the starting row. Keep the working tally "
-        "internal. Verify the step count and total before emitting any output. "
+        "Synthetic connection test that deliberately takes a long time. "
+        f"Start at key {chain[0]:03}. Each row lists a key, the next key and a cost. "
+        f"Visit exactly {CHAIN_STEPS} rows, following the next key each time, and add the "
+        f"costs of those {CHAIN_STEPS} rows, including the starting row. Look up every row; "
+        "do not estimate, sample or stop early. Keep the working tally internal, then "
+        "verify the step count and the total before emitting any output. "
         'Return only {"cost": integer}. No tools or progress messages.\n' + "\n".join(rows)
     )
 
@@ -464,6 +480,7 @@ class ConnectionTest:
                     model = "auto" if "auto" in catalogue else next(iter(catalogue), None)
                 if model not in catalogue:
                     raise TestIssue("model_unavailable")
+                options = probe_options(catalogue[model], options)
                 try:
                     validate_options(catalogue[model], options)
                 except ValueError:

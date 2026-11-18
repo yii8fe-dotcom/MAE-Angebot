@@ -234,7 +234,7 @@ def test_sdk_completion_order_and_http_heartbeat(tmp_path, sim, monkeypatch):
 def test_invalid_options_prevent_model_calls_and_shutdown_cleans_active_client(tmp_path, sim):
     async def exercise():
         project_id = str(uuid4())
-        sim.service.start(tmp_path, project_id, "auto", {**OPTIONS, "reasoning_effort": "invalid"})
+        sim.service.start(tmp_path, project_id, "auto", {**OPTIONS, "context_tier": "invalid"})
         await sim.service.task
         assert not sim.prompts
         assert all(
