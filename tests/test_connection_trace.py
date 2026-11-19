@@ -1,10 +1,13 @@
 """The connection check names the real cause, and the runtime gets MAE's proxy."""
 
 import asyncio
+import contextlib
 import json
+import ssl
 import urllib.request
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app import connection_trace, copilot_adapter, system_proxy
@@ -12,6 +15,10 @@ from app.copilot_adapter import check_connection, friendly_error, start_client
 from tests.test_copilot_models import CatalogueClient, model_fixture
 
 TOKEN = "github_pat_" + "Q" * 22 + "_" + "Z" * 59
+# conftest replaces both with offline stand-ins; these tests exercise the real ones.
+REAL_DIRECT_REACHABLE = system_proxy.direct_reachable
+REAL_GITHUB_PROBES = connection_trace.github_probes
+REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +81,112 @@ def test_proxy_script_is_used_only_where_github_is_not_directly_reachable(monkey
         "http://pac-proxy:80",
         "pac",
     )
+
+
+GITHUB_HEAD = b"HTTP/1.1 200 OK\r\nServer: github.com\r\nX-GitHub-Request-Id: 27DD:1\r\n\r\n"
+COPILOT_HEAD = b"HTTP/1.1 404 Not Found\r\nx-github-request-id: 2775:1\r\n\r\n"
+BLOCK_PAGE = b"HTTP/1.1 403 Forbidden\r\nServer: WebFilter\r\n\r\n<html>Blocked</html>"
+
+
+class FakeTls:
+    def __init__(self, answer):
+        self.answer, self.sent = answer, b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def sendall(self, data):
+        self.sent += data
+
+    def recv(self, size):
+        data, self.answer = self.answer[:size], self.answer[size:]
+        return data
+
+
+def direct_route(monkeypatch, outcome, host="api.github.com", port=443):
+    """Run the real direct check against a firewall that accepts the TCP connection."""
+    wrapped = []
+
+    class Context:
+        def wrap_socket(self, raw, server_hostname):
+            wrapped.append(server_hostname)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return FakeTls(outcome)
+
+    monkeypatch.setattr(
+        system_proxy.socket, "create_connection", lambda *a, **k: contextlib.nullcontext(object())
+    )
+    monkeypatch.setattr(system_proxy, "_tls_context", Context)
+    return REAL_DIRECT_REACHABLE(host, port), wrapped
+
+
+@pytest.mark.parametrize(
+    "host, outcome",
+    [("api.github.com", GITHUB_HEAD), ("api.business.githubcopilot.com", COPILOT_HEAD)],
+)
+def test_direct_route_counts_when_github_itself_answers(monkeypatch, host, outcome):
+    (reachable, how), wrapped = direct_route(monkeypatch, outcome, host)
+    assert reachable and how.startswith("direkt erreichbar") and wrapped == [host]
+
+
+@pytest.mark.parametrize(
+    "outcome, expected",
+    [
+        (BLOCK_PAGE, "Filter im Netzwerk (HTTP 403)"),
+        (ConnectionResetError(), "beim Verschlüsseln abgebrochen"),
+        (ssl.SSLEOFError(), "beim Verschlüsseln abgebrochen"),
+        (TimeoutError(), "Verschlüsselung kommt nicht zustande"),
+        (ssl.SSLCertVerificationError(), "Zertifikat"),
+        (b"", "keine Antwort"),
+        (b"<html>not http</html>", "keine Antwort"),
+    ],
+)
+def test_an_accepted_connection_that_is_blocked_afterwards_is_no_direct_route(
+    monkeypatch, outcome, expected
+):
+    (reachable, how), _ = direct_route(monkeypatch, outcome)
+    assert not reachable and expected in how
+
+
+def test_direct_check_expects_the_github_header_only_from_github(monkeypatch):
+    (reachable, _), _ = direct_route(monkeypatch, BLOCK_PAGE, host="models.example.org")
+    assert reachable
+    # A server error without the id may be GitHub's own outage page, not a filter.
+    outage = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html\r\n\r\n"
+    (reachable, _), _ = direct_route(monkeypatch, outage, host="api.githubcopilot.com")
+    assert reachable
+    # Unencrypted ports keep the plain connection check.
+    (reachable, _), wrapped = direct_route(monkeypatch, ConnectionResetError(), port=80)
+    assert reachable and wrapped == []
+
+
+def test_blocked_direct_route_makes_mae_use_the_proxy_script(monkeypatch):
+    monkeypatch.setattr(
+        system_proxy,
+        "_settings_or_none",
+        lambda: {"pac_url": "http://wpad/proxy.pac", "auto_detect": False},
+    )
+    monkeypatch.setattr(
+        system_proxy, "script_proxy", lambda url, settings: ("http://pac-proxy:80", "Proxy-Skript")
+    )
+    monkeypatch.setattr(
+        system_proxy.socket, "create_connection", lambda *a, **k: contextlib.nullcontext(object())
+    )
+    monkeypatch.setattr(
+        system_proxy, "_tls_context", lambda: SimpleNamespace(wrap_socket=block_page_socket)
+    )
+    monkeypatch.setattr(system_proxy, "direct_reachable", REAL_DIRECT_REACHABLE)
+    assert system_proxy.resolve("https://api.github.com/") == ("http://pac-proxy:80", "pac")
+    added, route = system_proxy.runtime_proxy_environment({})
+    assert added["HTTPS_PROXY"] == "http://pac-proxy:80" and route["source"] == "pac"
+
+
+def block_page_socket(raw, server_hostname):
+    return FakeTls(BLOCK_PAGE)
 
 
 @pytest.mark.parametrize(
@@ -204,6 +317,52 @@ def test_unreachable_github_is_a_network_cause_not_a_token_problem(monkeypatch):
     result = run_check(monkeypatch, Failing(RuntimeError("error sending request")), probes)
     verdict = result["trace"]["verdict"]
     assert verdict["category"] == "network" and "api.github.com" in verdict["fix"]
+
+
+def test_a_filter_answering_for_github_is_not_blamed_on_the_token(monkeypatch):
+    probes = {"reach": {**ok(403, headers={"server": "WebFilter"}), "foreign": True}}
+    result = run_check(monkeypatch, Failing(RuntimeError("403 Forbidden")), probes)
+    trace = result["trace"]
+    assert trace["verdict"]["category"] == "network_filter"
+    assert "am Token liegt das nicht" in trace["verdict"]["cause"]
+    reached = next(s for s in trace["steps"] if s["key"] == "github_reachable")
+    assert reached["status"] == "failed" and reached["facts"]["Antwort von"] == "WebFilter"
+    assert not [s for s in trace["steps"] if s["key"] == "github_token"]
+
+
+def probe_github(monkeypatch, handler):
+    seen = []
+
+    def record(request):
+        seen.append(request)
+        return handler(request)
+
+    def client(**options):
+        del options["proxy"], options["verify"]
+        return REAL_ASYNC_CLIENT(transport=httpx.MockTransport(record), **options)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    return asyncio.run(REAL_GITHUB_PROBES(TOKEN, None)), seen
+
+
+def test_the_token_is_not_sent_to_a_filter_that_answers_for_github(monkeypatch):
+    probes, seen = probe_github(
+        monkeypatch, lambda request: httpx.Response(403, html="<html>Blocked</html>")
+    )
+    assert list(probes) == ["reach"] and probes["reach"]["foreign"] is True
+    assert len(seen) == 1 and "authorization" not in seen[0].headers
+    # A server error without the id may be GitHub's own outage page: not called a filter.
+    probes, seen = probe_github(monkeypatch, lambda request: httpx.Response(503, html="down"))
+    assert probes["reach"]["foreign"] is False and len(seen) == 3
+
+    def github(request):
+        return httpx.Response(
+            200, json={"login": "colleague"}, headers={"X-GitHub-Request-Id": "27DD:1"}
+        )
+
+    probes, seen = probe_github(monkeypatch, github)
+    assert probes["reach"]["foreign"] is False and probes["user"]["status"] == 200
+    assert [request.url.path for request in seen] == ["/", "/user", "/copilot_internal/user"]
 
 
 def test_rejected_token_and_missing_copilot_access_are_told_apart(monkeypatch):

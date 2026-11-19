@@ -289,6 +289,8 @@ async def _get(http, path, token):
                 "x-github-sso",
                 "x-accepted-github-permissions",
                 "x-github-request-id",
+                "server",
+                "via",
             )
         },
     }
@@ -314,6 +316,10 @@ async def github_probes(token, proxy):
     ) as http:
         reach = await _get(http, "/", None)
         if reach["status"] is None:
+            return {"reach": reach}
+        reach["foreign"] = system_proxy.foreign_answer(reach["status"], reach["headers"])
+        if reach["foreign"]:
+            # A filter answered in GitHub's place; it does not get the token.
             return {"reach": reach}
         user = await _get(http, "/user", token)
         copilot = await _get(http, "/copilot_internal/user", token)
@@ -588,6 +594,19 @@ class ConnectionTrace:
                 {"Weg": via, "Dauer": f"{reach['seconds']} s", "Technisch": reach.get("technical")},
             )
             return
+        if reach.get("foreign"):
+            headers = reach.get("headers") or {}
+            self.step(
+                "github_reachable",
+                "GitHub erreichbar (api.github.com)",
+                "failed",
+                f"Es antwortet nicht GitHub, sondern ein Filter im Netzwerk (HTTP {reach['status']}).",
+                {
+                    "Weg": via,
+                    "Antwort von": headers.get("server") or headers.get("via") or "unbekannt",
+                },
+            )
+            return
         self.step(
             "github_reachable",
             "GitHub erreichbar (api.github.com)",
@@ -790,6 +809,14 @@ def _verdict(trace, connected, friendly):
             "Prüfen, ob https://api.github.com im Browser dieses Rechners öffnet. Wenn ja: in Windows "
             "unter Einstellungen → Netzwerk und Internet → Proxy denselben Proxy eintragen, den der "
             "Browser nutzt, oder die IT nach der Proxy-Adresse fragen. Wenn nein: Netzwerk/VPN prüfen.",
+        )
+    if reach and reach.get("foreign"):
+        return result(
+            "network_filter",
+            f"Auf dem Weg zu GitHub ({route}) beantwortet ein Filter im Firmennetz die Anfrage "
+            f"selbst (HTTP {reach.get('status')}). GitHub wird nicht erreicht; am Token liegt das nicht.",
+            "Die IT bitten, api.github.com und *.githubcopilot.com für dieses Windows-Konto "
+            "freizugeben, und dieses Protokoll mitschicken.",
         )
     user = probes.get("user") or {}
     if user.get("status") == 401:

@@ -9,7 +9,9 @@ same proxy its own requests use (see ``runtime_proxy_environment``).
 """
 
 import ctypes
+import re
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -17,6 +19,10 @@ import urllib.request
 from urllib.parse import urlsplit
 
 GITHUB_API = "https://api.github.com/"
+# GitHub's servers (api.github.com, *.githubcopilot.com) put this header on every
+# answer, also on errors. A firewall or filter that answers in their place does not.
+GITHUB_ANSWER_HEADER = "x-github-request-id"
+_GITHUB_DOMAINS = ("github.com", "githubcopilot.com")
 _CACHE_SECONDS = 300
 _cache: dict = {}
 _cache_lock = threading.Lock()
@@ -219,14 +225,84 @@ def script_proxy(url, settings=None, timeout=8):
     return _cached(("script", urlsplit(url).scheme, host), compute)
 
 
+def github_host(host):
+    host = (host or "").lower().rstrip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in _GITHUB_DOMAINS)
+
+
+def foreign_answer(status, header_names):
+    """Whether an answer for a GitHub host came from something else, e.g. a block page.
+
+    GitHub's servers put a request id on every answer, also on errors. Only a server
+    error is left open: during an outage GitHub's edge may answer without the id.
+    """
+    return status < 500 and GITHUB_ANSWER_HEADER not in {name.lower() for name in header_names}
+
+
+def _tls_context():
+    from .model_transport import _tls_context as shared
+
+    return shared()
+
+
+def _response_head(data):
+    """(status, header names) of an HTTP response head, or (None, set()) if it is none."""
+    lines = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    match = re.match(r"HTTP/\d(?:\.\d)? (\d{3})\b", lines[0])
+    if not match:
+        return None, set()
+    names = {line.split(":", 1)[0].strip().lower() for line in lines[1:] if ":" in line}
+    return int(match.group(1)), names
+
+
+def _direct_problem(raw, host, timeout):
+    """Why an open TCP connection to ``host`` is still no usable direct route, or None.
+
+    A firewall may accept the connection and block afterwards: it breaks off the
+    TLS handshake or answers itself with a block page. So the route counts only
+    with a trusted certificate and an answer of the service itself.
+    """
+    try:
+        tls = _tls_context().wrap_socket(raw, server_hostname=host)
+    except ssl.SSLCertVerificationError:
+        return "Verbindung steht, aber das Zertifikat der Gegenstelle wird nicht anerkannt"
+    except TimeoutError:
+        return f"Verbindung steht, aber die Verschlüsselung kommt nicht zustande ({timeout} s)"
+    except (OSError, ValueError):
+        return "Verbindung steht, wird aber beim Verschlüsseln abgebrochen"
+    head = b""
+    with tls:
+        try:
+            tls.sendall(
+                f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: MAE-Agent\r\n"
+                "Accept: */*\r\nConnection: close\r\n\r\n".encode("latin-1", "replace")
+            )
+            while b"\r\n\r\n" not in head and len(head) < 16384:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                head += chunk
+        except OSError:
+            pass  # judged by what arrived
+    status, names = _response_head(head)
+    if status is None:
+        return "verschlüsselte Verbindung steht, aber es kommt keine Antwort"
+    if github_host(host) and foreign_answer(status, names):
+        return f"es antwortet nicht GitHub, sondern ein Filter im Netzwerk (HTTP {status})"
+    return None
+
+
 def direct_reachable(host, port=443, timeout=3):
-    """Whether a direct TCP connection to ``host`` succeeds: (bool, explanation)."""
+    """Whether ``host`` can really be used without a proxy: (bool, explanation).
+
+    On port 443 an open TCP connection is not enough, see ``_direct_problem``.
+    """
 
     def compute():
         started = time.monotonic()
         try:
-            with socket.create_connection((host, port), timeout=timeout):
-                return True, f"direkt erreichbar ({time.monotonic() - started:.1f} s)"
+            with socket.create_connection((host, port), timeout=timeout) as raw:
+                problem = _direct_problem(raw, host, timeout) if port == 443 else None
         except socket.gaierror:
             return False, "Name nicht auflösbar (DNS)"
         except TimeoutError:
@@ -235,6 +311,9 @@ def direct_reachable(host, port=443, timeout=3):
             return False, "Verbindung abgewiesen"
         except OSError as exc:
             return False, f"nicht erreichbar ({type(exc).__name__})"
+        if problem:
+            return False, problem
+        return True, f"direkt erreichbar ({time.monotonic() - started:.1f} s)"
 
     return _cached(("direct", host, port), compute)
 
@@ -250,9 +329,9 @@ def resolve(url):
     """The proxy for one URL and where it came from: (proxy or None, source).
 
     Order: environment variables (with NO_PROXY), the manual Windows proxy
-    (with its exceptions), and only if both are absent and GitHub cannot be
-    reached directly, the Windows proxy script (PAC/WPAD). A computer on which a
-    direct connection works keeps using it, as before.
+    (with its exceptions), and only if both are absent and GitHub itself does not
+    answer on a direct connection, the Windows proxy script (PAC/WPAD). A computer
+    on which a direct connection works keeps using it, as before.
     The lookups may touch the network, so async callers run this in a thread.
     """
     parsed = urlsplit(url)
