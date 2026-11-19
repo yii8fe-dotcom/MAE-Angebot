@@ -215,10 +215,6 @@ async def _execute(options, directory, project_id):
             client = new_client()
             with diagnostics.operation("client.start", timeout_seconds=STARTUP_SECONDS):
                 await start_client(client)
-            with diagnostics.operation("probe.authentication"):
-                authentication = await client.get_auth_status()
-                if not authentication.isAuthenticated:
-                    raise ProbeFailure("authentication_required")
             with diagnostics.operation("models.list", timeout_seconds=STARTUP_SECONDS):
                 models = await available_models(client)
             if options.model not in models:

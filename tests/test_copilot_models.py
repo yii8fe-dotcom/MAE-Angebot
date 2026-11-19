@@ -130,6 +130,35 @@ def test_auto_only_explains_the_student_plan_without_inventing_options(monkeypat
     assert client.stopped
 
 
+def test_token_is_tested_with_copilot_even_if_the_runtime_reports_no_login(monkeypatch):
+    class NoRuntimeLogin(CatalogueClient):
+        async def get_auth_status(self):
+            return SimpleNamespace(isAuthenticated=False)
+
+    client = NoRuntimeLogin([model_fixture()])
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
+    monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
+    result = asyncio.run(check_connection())
+    assert result["connected"] is True
+    assert result["message"] == "GitHub Copilot ist verbunden."
+    assert client.params.git_hub_token == "test-credential"
+
+
+def test_token_rejected_by_copilot_reports_the_access_refusal(monkeypatch):
+    class Rejecting(CatalogueClient):
+        async def list(self, params):
+            raise RuntimeError("HTTP 401 Bad credentials test-credential")
+
+    client = Rejecting([])
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
+    monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
+    result = asyncio.run(check_connection())
+    assert result["connected"] is False
+    assert result["message"].startswith("Copilot lehnt den Zugriff ab.")
+    assert "test-credential" not in str(result)
+    assert client.stopped
+
+
 def test_creation_failure_is_sanitized(monkeypatch):
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
 

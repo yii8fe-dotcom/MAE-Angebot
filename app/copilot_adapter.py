@@ -336,14 +336,9 @@ async def check_connection():
         async with asyncio.timeout(45):
             client = new_client()
             await start_client(client)
-            auth = await client.get_auth_status()
-            if not auth.isAuthenticated:
-                return {
-                    "configured": True,
-                    "connected": False,
-                    "models": [],
-                    "message": "Der konfigurierte GitHub-Zugang ist nicht für Copilot authentifiziert.",
-                }
+            # auth.getStatus reports the runtime's own login, which can read as
+            # unauthenticated for a working token. Listing models with the token
+            # is the real check; a rejected token fails there.
             models = await available_models(client)
             choices = [model_choice(model) for model in models.values()]
             catalogue_available = any(m["id"] != "auto" for m in choices)

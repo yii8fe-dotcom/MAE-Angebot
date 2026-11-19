@@ -492,8 +492,6 @@ class ConnectionTest:
             async with asyncio.timeout(STARTUP_SECONDS):
                 client = new_client(transport=result.transport)
                 await start_client(client)
-                if not (await client.get_auth_status()).isAuthenticated:
-                    raise TestIssue("auth")
                 catalogue = await available_models(client)
                 if not model:
                     model = "auto" if "auto" in catalogue else next(iter(catalogue), None)
