@@ -11,11 +11,58 @@ from pathlib import Path
 
 from .paths import desktop_profile, resource_root
 
+# Settings a Windows account may carry for other GitHub tools. The Copilot
+# runtime reads some of them (GH_HOST/COPILOT_GH_HOST next to its token check),
+# so one account could send MAE's token to another host or use another library.
+_FOREIGN_GITHUB_ENVIRONMENT = (
+    "GH_HOST",
+    "COPILOT_GH_HOST",
+    "GITHUB_SERVER_URL",
+    "GITHUB_API_URL",
+    "COPILOT_API_URL",
+    "COPILOT_DEBUG_GITHUB_API_URL",
+    "COPILOT_RUNTIME_PROVIDER_LIB",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+
+
+def drop_foreign_github_environment() -> list[str]:
+    """Remove other tools' GitHub hosts and credentials; return only their names."""
+    removed = [
+        key
+        for key in tuple(os.environ)
+        if key.upper() in _FOREIGN_GITHUB_ENVIRONMENT
+        or (key.upper().startswith(("COPILOT_", "GITHUB_COPILOT_")) and "TOKEN" in key.upper())
+    ]
+    for key in removed:
+        os.environ.pop(key, None)
+    return sorted(removed)
+
+
+def older_instance_notice(running: str | None, own: str | None) -> str | None:
+    """A warning when a second start only reaches a different, still running release."""
+    if not own or running == own:
+        return None
+    return (
+        f"Auf diesem Computer läuft noch MAE Agent {running or 'in einer älteren Version'} "
+        f"im Hintergrund. Geöffnet wurde diese laufende Version, nicht {own}.\n\n"
+        "Bitte in der Hauptseite „Beenden“ wählen und MAE Agent danach neu starten."
+    )
+
 
 def prepare(profile: Path):
     from .desktop_settings import SettingsStore
 
     profile.mkdir(parents=True, exist_ok=True)
+    removed = drop_foreign_github_environment()
+    if removed:
+        logging.getLogger(__name__).info(
+            "Nicht übernommene GitHub-Umgebungsvariablen dieses Windows-Kontos: %s",
+            ", ".join(removed),
+        )
     os.environ["MAE_DATA_DIR"] = str(profile / "data")
     if getattr(sys, "frozen", False):
         os.environ["COPILOT_CLI_PATH"] = str(
@@ -106,6 +153,17 @@ def main():
                 lock.open_existing()
             else:
                 lock.existing_url()
+            from .release import release_version
+
+            notice = older_instance_notice(lock.existing_release, release_version())
+            if notice and not args.headless:
+                import tkinter as tk
+                from tkinter import messagebox
+
+                root = tk.Tk()
+                root.withdraw()
+                messagebox.showwarning("MAE Agent", notice, parent=root)
+                root.destroy()
             return 0
         configure_logging(profile)
         prepare(profile)

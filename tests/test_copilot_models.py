@@ -130,18 +130,28 @@ def test_auto_only_explains_the_student_plan_without_inventing_options(monkeypat
     assert client.stopped
 
 
-def test_token_is_tested_with_copilot_even_if_the_runtime_reports_no_login(monkeypatch):
+def test_token_is_tested_with_copilot_even_if_the_runtime_reports_no_login(monkeypatch, caplog):
     class NoRuntimeLogin(CatalogueClient):
         async def get_auth_status(self):
-            return SimpleNamespace(isAuthenticated=False)
+            return SimpleNamespace(
+                isAuthenticated=False,
+                authType="token",
+                host="https://github.com",
+                statusMessage="Could not fetch Copilot user info",
+            )
 
     client = NoRuntimeLogin([model_fixture()])
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
     monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
-    result = asyncio.run(check_connection())
+    with caplog.at_level("INFO", logger="app.copilot_adapter"):
+        result = asyncio.run(check_connection())
     assert result["connected"] is True
     assert result["message"] == "GitHub Copilot ist verbunden."
     assert client.params.git_hub_token == "test-credential"
+    # The runtime's own view is kept for support, with its reason and host.
+    logged = caplog.text
+    assert "angemeldet=False" in logged and "https://github.com" in logged
+    assert "Could not fetch Copilot user info" in logged and "test-credential" not in logged
 
 
 def test_token_rejected_by_copilot_reports_the_access_refusal(monkeypatch):

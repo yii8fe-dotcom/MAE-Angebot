@@ -24,6 +24,8 @@ class InstanceLock:
         self.file = None
         self.mutex = None
         self.state = profile / "instance.json"
+        # Release reported by an already running instance (None if it predates that).
+        self.existing_release = None
 
     def acquire(self) -> bool:
         import msvcrt
@@ -67,6 +69,8 @@ class InstanceLock:
                 with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=1) as response:
                     health = json.load(response)
                 if health.get("desktop_instance") == state["instance_id"]:
+                    release = health.get("release")
+                    self.existing_release = release if isinstance(release, str) else None
                     return f"http://127.0.0.1:{port}/desktop/open/{state['key']}"
             except (OSError, ValueError, KeyError, TypeError):
                 pass

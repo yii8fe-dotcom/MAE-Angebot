@@ -372,6 +372,23 @@ def friendly_error(exc: Exception) -> str:
     return "Die Copilot-Anfrage ist fehlgeschlagen. Bitte Verbindung und Verfügbarkeit des gewählten Modells prüfen. Die bisherigen Ergebnisse bleiben erhalten."
 
 
+async def _log_runtime_auth_status(client):
+    """The runtime's own view of its login, with its reason; diagnostic only."""
+    try:
+        status = await asyncio.wait_for(client.get_auth_status(), 5)
+        message = getattr(status, "statusMessage", None)
+        logging.getLogger(__name__).info(
+            "Anmeldestatus der Copilot-Komponente (nur Diagnose, entscheidet nichts): "
+            "angemeldet=%s Art=%s Server=%s Hinweis=%s",
+            getattr(status, "isAuthenticated", None),
+            getattr(status, "authType", None),
+            getattr(status, "host", None),
+            message[:300] if isinstance(message, str) else None,
+        )
+    except Exception:  # noqa: BLE001, S110 — includes timeouts; never affects the check
+        pass
+
+
 def _log_connection_failure(exc):
     """Keep the real cause for support, sanitized: no raw message, no credential."""
     try:
@@ -409,8 +426,9 @@ async def check_connection():
             client = new_client()
             await start_client(client)
             # auth.getStatus reports the runtime's own login, which can read as
-            # unauthenticated for a working token. Listing models with the token
-            # is the real check; a rejected token fails there.
+            # unauthenticated for a working token. It is logged for support but
+            # never decides; listing models with the token is the real check.
+            await _log_runtime_auth_status(client)
             models = await available_models(client)
             choices = [model_choice(model) for model in models.values()]
             catalogue_available = any(m["id"] != "auto" for m in choices)

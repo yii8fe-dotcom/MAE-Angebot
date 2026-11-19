@@ -144,6 +144,49 @@ def test_data_directory_supports_existing_configuration_and_prefers_mae(tmp_path
     assert data_directory() == tmp_path / "configured"
 
 
+def test_other_github_tools_settings_never_reach_the_copilot_runtime(monkeypatch):
+    from app.desktop import drop_foreign_github_environment
+
+    foreign = {
+        "GH_HOST": "github.example.internal",
+        "COPILOT_GH_HOST": "github.example.internal",
+        "GITHUB_SERVER_URL": "https://github.example.internal",
+        "GH_TOKEN": "other-tool-credential",
+        "GITHUB_TOKEN": "other-tool-credential",
+        "COPILOT_GITHUB_TOKEN": "inherited-credential",
+        "COPILOT_RUNTIME_PROVIDER_LIB": "C:/elsewhere/runtime.node",
+    }
+    kept = {
+        "HTTPS_PROXY": "http://proxy.example:8080",
+        "COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES": "1",
+    }
+    for key, value in {**foreign, **kept}.items():
+        monkeypatch.setenv(key, value)
+    removed = drop_foreign_github_environment()
+    assert set(removed) == set(foreign)
+    assert all(key not in os.environ for key in foreign)
+    assert all(os.environ[key] == value for key, value in kept.items())
+    assert "other-tool-credential" not in " ".join(removed)
+
+
+@pytest.mark.parametrize(
+    "running, own, warned",
+    [
+        ("v0.1.13", "v0.1.14", True),
+        (None, "v0.1.14", True),
+        ("v0.1.14", "v0.1.14", False),
+        ("v0.1.13", None, False),
+    ],
+)
+def test_a_second_start_warns_when_an_older_release_still_runs(running, own, warned):
+    from app.desktop import older_instance_notice
+
+    notice = older_instance_notice(running, own)
+    assert bool(notice) is warned
+    if notice:
+        assert own in notice and "Beenden" in notice
+
+
 def test_runtime_permission_error_is_explained_without_exposing_paths():
     from app.copilot_adapter import friendly_error
 
