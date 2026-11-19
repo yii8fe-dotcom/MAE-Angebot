@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, LoaderCircle, Plus, Settings2, Square } from "lucide-react";
 import { api } from "../api";
 import { updateSession, useSessionState } from "../sessionState";
@@ -27,6 +27,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
   const [source, setSource] = useState<{ doc: Doc; page: number } | null>(null);
   const [pendingRequest, setPendingRequest] = useSessionState<{ key: string; id: string } | null>(`chat:${project.id}:request`, null);
   const messageArea = useRef<HTMLDivElement | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
   const followLatest = useRef(true);
   const messages = chat?.conversation?.messages ?? [];
   const pending = messages.find(message => message.status === "running");
@@ -43,6 +44,20 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
     if (followLatest.current && messageArea.current)
       messageArea.current.scrollTop = messageArea.current.scrollHeight;
   }, [messages.length, messages.at(-1)?.status, messages.at(-1)?.partial?.length]);
+  const visible = state.view === "chat";
+  useLayoutEffect(() => {
+    // The input grows with its text up to the CSS max-height, then scrolls.
+    // The chat also mounts while hidden; a hidden field measures 0, so it keeps
+    // its natural height then and is measured again once the chat is shown.
+    const field = input.current;
+    if (!field) return;
+    field.style.height = "auto";
+    if (field.scrollHeight) field.style.height = `${field.scrollHeight}px`;
+  }, [question, visible]);
+  function editQuestion(text: string) {
+    setQuestion(text);
+    window.requestAnimationFrame(() => input.current?.focus());
+  }
 
   async function refresh(id = selectedId) {
     const next = await api<ChatState>(base + (id ? `?conversation_id=${encodeURIComponent(id)}` : ""));
@@ -140,10 +155,10 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
       <div className="chat-messages" ref={messageArea} onScroll={() => { const area = messageArea.current; if (area) followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 100; }} role="log" aria-label="Chatverlauf" aria-live="polite">
         {!messages.length && <div className="chat-empty">
           <p>Frag alles zu diesem Vergleich. Der Chat kennt das gespeicherte Ergebnis und liest bei Bedarf in den Originaldokumenten nach.</p>
-          <div className="chat-starters">{starters.map(({ label, question }) => <button key={label} disabled={!ready || posting} onClick={() => setQuestion(question)}>{label}</button>)}</div>
+          <div className="chat-starters">{starters.map(({ label, question }) => <button key={label} disabled={!ready || posting} onClick={() => editQuestion(question)}>{label}</button>)}</div>
         </div>}
         {messages.map(message => <div key={message.id} className="chat-turn">
-          <article className="chat-question"><strong>Du</strong><p>{message.question}</p></article>
+          <article className="chat-question" aria-label="Deine Frage"><p>{message.question}</p></article>
           <article className="chat-answer"><div className="chat-answer-label"><strong>GitHub Copilot</strong><span>{message.model} · {effortLabel(message.reasoning_effort)}</span></div>
             {message.status === "running" ? <>
                 {message.partial && <ChatAnswerText text={message.partial} streaming />}
@@ -159,21 +174,25 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
                 }}>Originalquelle öffnen</button>}
               </div>)}
             </details>}
-            {(message.status === "failed" || message.status === "cancelled") && <button className="text-button" disabled={!!pending || stale} onClick={() => setQuestion(message.question)}>Frage erneut bearbeiten</button>}
+            {(message.status === "failed" || message.status === "cancelled") && <button className="text-button" disabled={!!pending || stale} onClick={() => editQuestion(message.question)}>Frage erneut bearbeiten</button>}
           </article>
         </div>)}
       </div>
       <form className="chat-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-        <label className="field-label" htmlFor="analysis-chat-question">Frage</label>
-        <textarea id="analysis-chat-question" value={question} maxLength={8000} rows={3}
-
-          disabled={!ready || stale} onChange={event => setQuestion(event.target.value)}
-          onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void send(); } }} />
-        <div className="chat-send-row"><button type="button" className="text-button" disabled={!!pending} onClick={() => state.setView("connection")}><Settings2 size={15} /> {modelInfo?.name ?? model} · {effortLabel(options.reasoning_effort)} · {contextLabel(modelInfo, options.context_tier)}</button>
-          {pending ? <button type="button" className="button secondary" disabled={posting} onClick={() => void cancel()}><Square size={15} /> Antwort stoppen</button>
-            : <button type="submit" className="button primary" disabled={!ready || stale || !question.trim() || posting}>{posting ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={17} />} Mit Copilot fragen</button>}
+        <div className="chat-input">
+          <textarea id="analysis-chat-question" ref={input} aria-label="Frage an GitHub Copilot" value={question} maxLength={8000} rows={1}
+            placeholder={ready ? "Frage zu diesem Vergleich stellen …" : "Der Chat ist nach Abschluss der Analyse verfügbar."}
+            disabled={!ready || stale} onChange={event => setQuestion(event.target.value)}
+            onKeyDown={event => {
+              // Enter sends; Shift+Enter adds a line. Never send while an IME is composing.
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
+            }} />
+          <div className="chat-send-row"><button type="button" className="text-button" disabled={!!pending} onClick={() => state.setView("connection")}><Settings2 size={15} /> {modelInfo?.name ?? model} · {effortLabel(options.reasoning_effort)} · {contextLabel(modelInfo, options.context_tier)}</button>
+            {pending ? <button type="button" className="chat-send" aria-label="Antwort stoppen" title="Antwort stoppen" disabled={posting} onClick={() => void cancel()}><Square size={15} fill="currentColor" /></button>
+              : <button type="submit" className="chat-send" aria-label="Mit Copilot fragen" title="Mit Copilot fragen (Enter)" disabled={!ready || stale || !question.trim() || posting}>{posting ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={19} />}</button>}
+          </div>
         </div>
-        <p className="field-hint">GitHub Copilot erhält zu Beginn des Chats das gespeicherte Vergleichsergebnis, danach deine Fragen und gelesene Dokumentabschnitte. Strg+Enter sendet, Enter fügt einen Absatz ein.</p>
+        <p className="chat-hint">Enter sendet · Umschalt+Enter für neue Zeile · Copilot erhält das Vergleichsergebnis, deine Fragen und gelesene Dokumentabschnitte.</p>
       </form>
       {source && <DocumentDrawer key={`${source.doc.id}:${source.page}`} doc={source.doc} projectId={project.id} initialPage={source.page} onClose={() => setSource(null)} />}
     </section>
