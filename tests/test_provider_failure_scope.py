@@ -76,7 +76,7 @@ SDK_EXHAUSTED = (
         (
             Exception(SDK_EXHAUSTED + "HTTP 503; proxy status code: 407; connection reset"),
             1,
-            "auth",
+            "proxy_auth",
             False,
             "sdk_reported_exhausted",
         ),
@@ -301,7 +301,9 @@ def test_auth_status_overrides_conflicting_transport_status_attribute():
     assert provider_failure_reason(error) == "auth"
     error = Exception("HTTP 503; connection reset")
     error.status_code = 407
-    assert provider_failure_reason(error) == "auth"
+    # A proxy login demand is fatal like auth, but must not read as a refused token.
+    assert provider_failure_reason(error) == "proxy_auth"
+    assert not transient_error(error)
 
 
 @pytest.mark.parametrize("relation", ["__cause__", "__context__"])

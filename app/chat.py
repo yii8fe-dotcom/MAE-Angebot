@@ -17,7 +17,15 @@ from pydantic import BaseModel, Field
 
 from .budgeting import estimate_tokens
 from .chat_context import AnalysisContext, source_key
-from .copilot_adapter import friendly_error, new_client, session_transport_options, stop_client
+from .copilot_adapter import (
+    configured,
+    credential_stamp,
+    friendly_error,
+    new_client,
+    session_transport_options,
+    start_client,
+    stop_client,
+)
 from .copilot_models import (
     available_models,
     model_limits,
@@ -56,6 +64,22 @@ FULL_SHARE = 0.92
 
 class ChatError(ValueError):
     """A deliberately user-readable error, never a provider exception string."""
+
+
+NOT_CONNECTED = (
+    "GitHub Copilot ist noch nicht verbunden. Bitte zuerst den Zugang unter "
+    "„Copilot verbinden“ einrichten."
+)
+
+
+async def _startup_step(awaitable, seconds):
+    """Bound one step of opening a chat. A stall here is not the 10-minute answer timeout."""
+    try:
+        return await asyncio.wait_for(awaitable, seconds)
+    except TimeoutError:
+        raise ChatError(
+            "Copilot hat beim Verbindungsaufbau nicht rechtzeitig geantwortet. Bitte erneut fragen."
+        ) from None
 
 
 class ChatRequest(BaseModel):
@@ -178,6 +202,8 @@ class AnalysisChat:
                     "Diese Anfragekennung wurde bereits für eine andere Frage verwendet."
                 )
             return prior
+        if not configured():
+            raise ValueError(NOT_CONNECTED)
         if any(
             not task.done()
             for (identifier, _), task in self.tasks.items()
@@ -224,8 +250,8 @@ class AnalysisChat:
         client = new_client()
         try:
             live.set_activity("Copilot verbindet …")
-            await asyncio.wait_for(client.start(), 45)
-            models = await asyncio.wait_for(available_models(client), 30)
+            await _startup_step(start_client(client), 45)
+            models = await _startup_step(available_models(client), 30)
             model = models.get(message["model"])
             if not model:
                 raise ChatError(
@@ -260,28 +286,31 @@ class AnalysisChat:
                 if chat is not None:
                     self._on_event(chat, event)
 
-            session = await client.create_session(
-                model=message["model"],
-                streaming=True,
-                **session_transport_options(client, message["model"]),
-                reasoning_effort=message["reasoning_effort"],
-                context_tier=message["context_tier"],
-                tools=context.tools(),
-                available_tools=["custom:search_analysis", "custom:read_analysis"],
-                mcp_servers={},
-                system_message={"mode": "replace", "content": CHAT_SYSTEM},
-                on_permission_request=lambda *_: PermissionDecisionReject(
-                    feedback="Only the two explicitly registered, read-only analysis tools are permitted."
+            session = await _startup_step(
+                client.create_session(
+                    model=message["model"],
+                    streaming=True,
+                    **session_transport_options(client, message["model"]),
+                    reasoning_effort=message["reasoning_effort"],
+                    context_tier=message["context_tier"],
+                    tools=context.tools(),
+                    available_tools=["custom:search_analysis", "custom:read_analysis"],
+                    mcp_servers={},
+                    system_message={"mode": "replace", "content": CHAT_SYSTEM},
+                    on_permission_request=lambda *_: PermissionDecisionReject(
+                        feedback="Only the two explicitly registered, read-only analysis tools are permitted."
+                    ),
+                    infinite_sessions={"enabled": False},
+                    enable_session_store=False,
+                    enable_session_telemetry=False,
+                    enable_config_discovery=False,
+                    skip_custom_instructions=True,
+                    enable_skills=False,
+                    enable_file_hooks=False,
+                    enable_host_git_operations=False,
+                    on_event=on_event,
                 ),
-                infinite_sessions={"enabled": False},
-                enable_session_store=False,
-                enable_session_telemetry=False,
-                enable_config_discovery=False,
-                skip_custom_instructions=True,
-                enable_skills=False,
-                enable_file_hooks=False,
-                enable_host_git_operations=False,
-                on_event=on_event,
+                60,
             )
         except BaseException:
             with suppress(Exception):
@@ -319,9 +348,20 @@ class AnalysisChat:
     async def _answer(self, project, message, history, key):
         conversation_id = message["conversation_id"]
         live = self.live[(project.id, message["id"])]
-        wanted = (key, message["model"], message["reasoning_effort"], message["context_tier"])
+        # The token is part of the key: after a token change or removal the next
+        # question must not reuse a runtime that still holds the old one.
+        wanted = (
+            key,
+            message["model"],
+            message["reasoning_effort"],
+            message["context_tier"],
+            credential_stamp(),
+        )
         chat = None
         try:
+            if not configured():
+                await self._close(conversation_id)
+                raise ChatError(NOT_CONNECTED)
             chat = self.sessions.get(conversation_id)
             if chat is not None and chat.key != wanted:
                 await self._close(conversation_id)

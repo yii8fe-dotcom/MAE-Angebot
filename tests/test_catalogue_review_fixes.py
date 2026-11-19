@@ -257,7 +257,7 @@ def test_single_recoverable_provider_failure_is_retried(tmp_path, message):
     ],
 )
 def test_auth_and_quota_failures_stay_unretried(message):
-    assert provider_failure_reason(Exception(message)) in {"auth", "quota"}
+    assert provider_failure_reason(Exception(message)) in {"auth", "proxy_auth", "quota"}
     assert not transient_error(Exception(message))
 
 
@@ -378,6 +378,7 @@ def test_export_tables_have_data_rows_and_no_overlapping_sheet_filter():
         ("invalid token", "lehnt den Zugriff"),
         ("Bad credentials", "lehnt den Zugriff"),
         ("streamed 5 tokens then the request failed", "fehlgeschlagen"),
+        ("context canceled", "fehlgeschlagen"),
     ],
 )
 def test_friendly_error_classifies_context_before_access(message, expected):

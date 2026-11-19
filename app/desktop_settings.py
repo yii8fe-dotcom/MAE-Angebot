@@ -55,7 +55,16 @@ def protect(data: bytes, *, decrypt: bool = False) -> bytes:
 def validate_token(token: str) -> str:
     token = token.strip()
     if token and not re.fullmatch(r"(?:github_pat_|gho_|ghu_)[A-Za-z0-9_]{20,2048}", token):
-        raise ValueError("Bitte einen gültigen GitHub-Zugangstoken einfügen, kein Passwort.")
+        if token.startswith("ghp_"):
+            raise ValueError(
+                "Das ist ein klassischer Token (ghp_), den GitHub Copilot nicht annimmt. "
+                "Bitte über „GitHub-Zugang erstellen“ einen fein abgestuften Token "
+                "(beginnt mit github_pat_) mit der Berechtigung Copilot Requests anlegen."
+            )
+        raise ValueError(
+            "Das ist kein unterstützter GitHub-Zugangstoken. Bitte den Token einfügen, "
+            "den „GitHub-Zugang erstellen“ anlegt; er beginnt mit github_pat_."
+        )
     return token
 
 

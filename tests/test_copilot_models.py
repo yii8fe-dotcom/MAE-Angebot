@@ -159,6 +159,107 @@ def test_token_rejected_by_copilot_reports_the_access_refusal(monkeypatch):
     assert client.stopped
 
 
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("HTTP 407 Proxy Authentication Required", "Proxy"),
+        ("error sending request: proxy error", "Proxy"),
+        ("certificate verify failed: unable to get local issuer certificate", "Zertifikat"),
+        ("TLS certificate rejected by local policy", "Zertifikat"),
+        ("Not authenticated", "lehnt den Zugriff ab"),
+        ("HTTP 429 Too Many Requests", "Nutzungslimit"),
+        # "429" inside a larger number is not a rate limit.
+        ("prompt token count of 142900 exceeds the limit of 128000", "Dokumentumfang"),
+        ("request C429:1F2A failed: connection reset", "fehlgeschlagen"),
+        ("context deadline exceeded", "fehlgeschlagen"),
+        # Numbers that only look like status codes.
+        ("upstream timed out after 407 ms", "fehlgeschlagen"),
+        ("streamed 500 tokens then the request failed", "fehlgeschlagen"),
+        ("HTTP 503 authentication service unavailable", "nicht erreichbar"),
+        ("HTTP 503; Last error: HTTP 403 forbidden", "lehnt den Zugriff ab"),
+    ],
+)
+def test_friendly_error_names_the_real_cause(message, expected):
+    from app.copilot_adapter import friendly_error
+
+    text = friendly_error(Exception(message))
+    assert expected in text
+    if expected in ("Proxy", "Zertifikat"):
+        assert "lehnt den Zugriff ab" not in text and "Am GitHub-Zugang liegt das nicht" in text
+
+
+def test_catalogue_uses_the_token_the_runtime_was_started_with(monkeypatch):
+    client = CatalogueClient([model_fixture()])
+    client._mae_github_token = "runtime-credential"
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "changed-credential")
+    asyncio.run(available_models(client))
+    assert client.params.git_hub_token == "runtime-credential"
+
+
+def test_credential_generation_changes_with_the_token_and_reveals_nothing(monkeypatch):
+    from app.copilot_adapter import credential_generation, credential_stamp
+
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", " first-credential ")
+    first = credential_generation()
+    assert first and first == credential_generation()
+    assert "first-credential" not in first and first not in credential_stamp()
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "second-credential")
+    assert credential_generation() not in ("", first)
+    monkeypatch.delenv("COPILOT_GITHUB_TOKEN")
+    assert credential_generation() == "" and credential_stamp() == ""
+
+
+def test_a_token_changed_during_the_check_does_not_get_the_old_result(client, monkeypatch):
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "first-credential")
+
+    async def check_then_rotate():
+        monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "second-credential")
+        return {"configured": True, "connected": True, "models": [{"id": "x"}], "message": "ok"}
+
+    monkeypatch.setattr("app.routes.connection.check_connection", check_then_rotate)
+    before = client.get("/api/copilot/status").json()["credential"]
+    result = client.post("/api/copilot/check").json()
+    assert result["connected"] is False and "während der Prüfung geändert" in result["message"]
+    assert result["credential"] not in ("", before)
+
+
+def test_an_unreadable_consent_file_never_breaks_the_check(client, monkeypatch):
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "first-credential")
+
+    async def connected():
+        return {"configured": True, "connected": True, "models": [], "message": "ok"}
+
+    monkeypatch.setattr("app.routes.connection.check_connection", connected)
+    consent = client.app.state.store.directory / "preferences" / "copilot-consent-v1"
+    consent.parent.mkdir(parents=True, exist_ok=True)
+    consent.write_bytes(b"\xff\xfe\xfa")
+    response = client.post("/api/copilot/check")
+    assert response.status_code == 200
+    assert response.json()["connected"] is True and response.json()["profile_consent"] is False
+
+
+def test_proxy_and_server_errors_are_neither_retried_wrongly_nor_refusals():
+    from app.structured_tasks import provider_failure_reason, transient_error
+
+    assert not transient_error(ConnectionError("Proxy Authentication Required"))
+    assert provider_failure_reason(ConnectionError("HTTP 407")) == "proxy_auth"
+    assert not transient_error(ConnectionError("HTTP 407"))
+    assert (
+        provider_failure_reason(Exception("HTTP 503 authentication service unavailable")) != "auth"
+    )
+    assert transient_error(ConnectionError("connection reset by peer"))
+
+
+def test_classic_token_gets_its_own_message():
+    from app.desktop_settings import validate_token
+
+    with pytest.raises(ValueError, match="klassischer Token"):
+        validate_token("ghp_" + "a" * 36)
+    with pytest.raises(ValueError, match="github_pat_"):
+        validate_token("mein-passwort")
+    assert validate_token(" github_pat_" + "a" * 30 + " ") == "github_pat_" + "a" * 30
+
+
 def test_creation_failure_is_sanitized(monkeypatch):
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
 

@@ -45,6 +45,8 @@ export function useComparison() {
   const [busy, setBusy] = useState("");
   const [confirmLive, setConfirmLive] = useState(false);
   const [pollError, setPollError] = useState("");
+  const connectionRef = useRef(connection);
+  connectionRef.current = connection;
 
   const refreshHistory = () =>
     api<HistoryItem[]>("/api/projects").then(setHistory);
@@ -110,6 +112,17 @@ export function useComparison() {
       });
     return () => {
       mounted = false;
+    };
+  }, []);
+  useEffect(() => {
+    // The token is saved in the desktop settings window, outside this page.
+    // Re-read the status when the page comes back into view.
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshStatus().catch(() => {}); };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   useLayoutEffect(() => {
@@ -187,10 +200,22 @@ export function useComparison() {
         await api<Project>("/api/projects/" + id + "?summary=true"),
       ),
     );
+  /** A changed or newly saved token discards the old result; an unchanged one keeps it. */
+  async function refreshStatus() {
+    const status = await api<Connection>("/api/copilot/status");
+    setProfileConsent(status.profile_consent === true);
+    const current = connectionRef.current;
+    const changed = current.configured !== status.configured || current.credential !== status.credential;
+    if (changed) setConnection(status);
+    return changed ? status : current;
+  }
   function openStart(startMode = mode) {
     setError("");
     setConfirmLive(true);
-    if (startMode === "copilot" && !connection.connected && connection.configured) void checkConnection();
+    if (startMode !== "copilot") return;
+    void refreshStatus()
+      .then(current => { if (current.configured && !current.connected) void checkConnection(); })
+      .catch(() => {});
   }
   function importedProject(next: Project) {
     selectProject(next);
@@ -256,6 +281,7 @@ export function useComparison() {
         method: "POST",
       });
       setConnection(next);
+      if (typeof next.profile_consent === "boolean") setProfileConsent(next.profile_consent);
     });
 
   function saveDefaults(next: AnalysisDefaults) {

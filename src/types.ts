@@ -185,6 +185,9 @@ export type Connection = {
   models: CopilotModel[];
   catalogue_available?: boolean;
   message: string;
+  /** Random id that changes whenever the token changes; never derived from it. */
+  credential?: string;
+  profile_consent?: boolean;
 };
 export type HistoryItem = {
   id: string;

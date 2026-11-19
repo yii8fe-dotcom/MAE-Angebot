@@ -1,4 +1,3 @@
-import hashlib
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from ..connection_test import connection_test
-from ..copilot_adapter import check_connection, configured
+from ..copilot_adapter import (
+    check_connection,
+    configured,
+    credential_generation,
+    credential_stamp,
+)
 
 
 @asynccontextmanager
@@ -65,14 +69,14 @@ def _write_preference(path: Path, text: str):
 
 
 def _access_stamp() -> str:
-    token = os.environ.get("COPILOT_GITHUB_TOKEN", "").strip()
-    return hashlib.sha256(token.encode()).hexdigest() if token else ""
+    return credential_stamp()
 
 
 def has_profile_consent(request: Request) -> bool:
     try:
         stamp = _preference_path(request, "copilot-consent-v1").read_text(encoding="utf-8")
-    except FileNotFoundError:
+    except (OSError, UnicodeDecodeError):
+        # Missing or unreadable counts as not granted; it never blocks a check.
         return False
     return bool(stamp) and stamp == _access_stamp()
 
@@ -110,6 +114,8 @@ def copilot_status(request: Request):
     return {
         "start_defaults": defaults.model_dump(by_alias=True) if defaults else None,
         "profile_consent": has_profile_consent(request),
+        # Changes whenever the token changes, so the page can drop a stale result.
+        "credential": credential_generation(),
         "configured": configured(),
         "connected": False,
         "models": [],
@@ -120,8 +126,22 @@ def copilot_status(request: Request):
 
 
 @router.post("/api/copilot/check")
-async def copilot_check():
-    return await check_connection()
+async def copilot_check(request: Request):
+    credential = credential_generation()
+    result = await check_connection()
+    if credential_generation() != credential:
+        # The token changed during the check: its result belongs to the old one.
+        result = {
+            "configured": configured(),
+            "connected": False,
+            "models": [],
+            "message": "Der Zugang wurde während der Prüfung geändert. Bitte die Verbindung erneut prüfen.",
+        }
+    return {
+        **result,
+        "profile_consent": has_profile_consent(request),
+        "credential": credential_generation(),
+    }
 
 
 @router.post("/api/copilot/connection-test", status_code=202)

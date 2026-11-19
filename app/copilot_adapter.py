@@ -1,16 +1,21 @@
 """Official GitHub Copilot SDK only; credentials never reach the browser."""
 
 import asyncio
+import hashlib
+import logging
 import os
 import re
 import sys
+import threading
 from contextlib import suppress
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 from weakref import WeakKeyDictionary
 
 from . import diagnostics
 from .copilot_models import available_models, model_choice, session_options
+from .diagnostic_errors import error_evidence
 from .diagnostic_runtime import (
     capture_runtime_identity,
     runtime_environment,
@@ -38,8 +43,31 @@ def _client_evidence(client):
         return None
 
 
+def configured_token() -> str:
+    return os.environ.get("COPILOT_GITHUB_TOKEN", "").strip()
+
+
 def configured() -> bool:
-    return bool(os.environ.get("COPILOT_GITHUB_TOKEN", "").strip())
+    return bool(configured_token())
+
+
+def credential_stamp() -> str:
+    """Server-side identity of the configured token; empty when none is set."""
+    token = configured_token()
+    return hashlib.sha256(token.encode()).hexdigest() if token else ""
+
+
+_generation_lock = threading.Lock()
+_generation = {"stamp": None, "id": ""}
+
+
+def credential_generation() -> str:
+    """A random id for the browser that changes with the token and reveals nothing of it."""
+    stamp = credential_stamp()
+    with _generation_lock:
+        if stamp != _generation["stamp"]:
+            _generation.update(stamp=stamp, id=uuid4().hex if stamp else "")
+        return _generation["id"]
 
 
 def _native_binary(path: Path) -> bool:
@@ -117,7 +145,8 @@ def session_transport_options(client, model=None):
 def new_client(*, transport: Literal["auto", "websocket", "http"] = "auto"):
     from copilot import CopilotClient
 
-    if not configured():
+    token = configured_token()
+    if not token:
         raise ValueError(
             "GitHub Copilot ist noch nicht verbunden. Bitte zuerst den freigegebenen Zugang konfigurieren und die Verbindung prüfen."
         )
@@ -141,12 +170,15 @@ def new_client(*, transport: Literal["auto", "websocket", "http"] = "auto"):
         mode="empty",
         base_directory=str(directory),
         working_directory=str(directory),
-        github_token=os.environ["COPILOT_GITHUB_TOKEN"],
+        github_token=token,
         use_logged_in_user=False,
         log_level="none",
         enable_remote_sessions=False,
     )
     try:
+        # The model list must use the token this runtime was started with, even
+        # if the settings change while the client is running.
+        client._mae_github_token = token
         client._mae_model_transport = handler
         configured_env = runtime_environment()
         _runtime_clients[client] = {
@@ -283,7 +315,15 @@ def friendly_error(exc: Exception) -> str:
     text = str(exc).lower()
     if "native copilot-runtime" in text or "winerror 126" in text:
         return "Die Copilot-Komponente fehlt oder ist unvollständig. Bitte die Anwendung erneut vollständig installieren."
-    if any(s in text for s in ("quota", "rate limit", "429", "budget")):
+    # Network causes first: their texts contain words like "authentication" or
+    # "policy" but say nothing about the GitHub access itself.
+    if "proxy authentication" in text or ("proxy" in text and re.search(r"\b407\b", text)):
+        return "Der Proxy des Netzwerks verlangt eine Anmeldung und hat die Verbindung zu GitHub abgewiesen. Am GitHub-Zugang liegt das nicht; bitte Proxy-Einstellungen oder IT-Freigabe prüfen."
+    if any(s in text for s in ("proxy error", "proxy connection", "tunnel connection failed")):
+        return "Die Verbindung zu GitHub ist am Proxy des Netzwerks gescheitert. Am GitHub-Zugang liegt das nicht; bitte Proxy-Einstellungen oder IT-Freigabe prüfen."
+    if any(s in text for s in ("certificate", "unknown issuer", "unknownissuer")):
+        return "Das Zertifikat der Verbindung zu GitHub wurde abgelehnt, häufig wegen einer Prüfung im Firmennetz. Am GitHub-Zugang liegt das nicht; bitte die IT nach dem Firmenzertifikat fragen."
+    if re.search(r"\b429\b", text) or any(s in text for s in ("quota", "rate limit", "budget")):
         return "Das Copilot-Nutzungslimit wurde erreicht. Die bisherigen Ergebnisse sind gespeichert; bitte später fortsetzen."
     # Context-length errors usually mention tokens; check them before access errors.
     if any(
@@ -301,7 +341,16 @@ def friendly_error(exc: Exception) -> str:
         )
     ):
         return "Der Dokumentumfang passt nicht in das gewählte Modell. Es wurden keine Inhalte stillschweigend gekürzt."
-    if re.search(r"\b40[13]\b", text) or any(
+    refused = "Copilot lehnt den Zugriff ab. Bitte GitHub-Zugang, Copilot-Berechtigung und Unternehmensrichtlinien prüfen."
+    if re.search(r"\b40[13]\b", text):
+        return refused
+    # A server error is not a refusal, even if it names the authentication service.
+    if re.search(r"\b(?:http(?:/[0-9.]+)?|status(?:[ _]code)?)\s*[:=]?\s*5[0-9]{2}\b", text) or any(
+        s in text
+        for s in ("service unavailable", "bad gateway", "gateway timeout", "internal server error")
+    ):
+        return "GitHub Copilot ist gerade nicht erreichbar (Serverfehler). Am GitHub-Zugang liegt das nicht; bitte später erneut versuchen."
+    if any(
         s in text
         for s in (
             "unauthorized",
@@ -309,18 +358,41 @@ def friendly_error(exc: Exception) -> str:
             "forbidden",
             "invalid token",
             "bad credentials",
-            "authentication",
+            "token expired",
+            # Also "authenticated"/"authenticate": "Not authenticated" is a refusal too.
+            "authenticat",
             "not authorized",
             "permission denied",
             "policy",
         )
     ):
-        return "Copilot lehnt den Zugriff ab. Bitte GitHub-Zugang, Copilot-Berechtigung und Unternehmensrichtlinien prüfen."
-    if "context" in text:
-        return "Der Dokumentumfang passt nicht in das gewählte Modell. Es wurden keine Inhalte stillschweigend gekürzt."
+        return refused
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return "Copilot hat nicht rechtzeitig geantwortet. Der Prüfschritt wurde gestoppt und kann erneut gestartet werden."
     return "Die Copilot-Anfrage ist fehlgeschlagen. Bitte Verbindung und Verfügbarkeit des gewählten Modells prüfen. Die bisherigen Ergebnisse bleiben erhalten."
+
+
+def _log_connection_failure(exc):
+    """Keep the real cause for support, sanitized: no raw message, no credential."""
+    try:
+        evidence = error_evidence(exc)
+        # Status codes of every linked error: an SDK error can carry its HTTP
+        # status only on an inner node.
+        statuses = [
+            node.get("fields", {}).get("status_code")
+            for node in evidence.get("nodes", [])
+            if node.get("fields", {}).get("status_code") is not None
+        ]
+        logging.getLogger(__name__).warning(
+            "Copilot-Verbindungsprüfung fehlgeschlagen: Typen=%s Kategorien=%s Codes=%s Status=%s Technisch=%s",
+            evidence.get("types"),
+            evidence.get("categories"),
+            evidence.get("codes"),
+            statuses,
+            evidence.get("technical_message"),
+        )
+    except Exception:  # noqa: BLE001, S110 — logging must never change the check's result
+        pass
 
 
 async def check_connection():
@@ -356,6 +428,7 @@ async def check_connection():
                 ),
             }
     except Exception as exc:  # noqa: BLE001 — public boundary sanitizes SDK errors and credentials
+        _log_connection_failure(exc)
         return {
             "configured": True,
             "connected": False,

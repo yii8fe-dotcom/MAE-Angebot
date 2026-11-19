@@ -95,7 +95,9 @@ class Simulation:
             }
 
             async def get_auth_status(self):
-                return SimpleNamespace(isAuthenticated=True)
+                # The runtime's login status can read "unauthenticated" for a
+                # working token; the test must try the token, not ask this.
+                raise AssertionError("auth.getStatus must not gate the connection test")
 
             async def create_session(self, **config):
                 assert config["model"] == "auto" and config["context_tier"] == "default"

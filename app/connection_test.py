@@ -30,6 +30,7 @@ SCHEMA = {
 }
 REASONS = {
     "auth": "Anmeldung abgelehnt",
+    "proxy_auth": "Proxy verlangt eine Anmeldung",
     "quota": "Copilot-Kontingent erschöpft",
     "request_timeout": "Zeitüberschreitung",
     "request_throttled": "Anfragelimit erreicht",

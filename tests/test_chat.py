@@ -16,6 +16,14 @@ from app.models import Result
 from app.store import ProjectStore
 
 NEWLINE = chr(10)
+TOKEN_A = "github_pat_" + "a" * 30
+TOKEN_B = "github_pat_" + "b" * 30
+
+
+@pytest.fixture(autouse=True)
+def copilot_token(monkeypatch):
+    # The chat only answers with a configured token; new_client itself is faked.
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", TOKEN_A)
 
 
 def completed_project():
@@ -352,6 +360,65 @@ def test_old_conversation_is_readable_but_cannot_answer_for_a_new_revision(tmp_p
             service.start(project, request(conversation_id=old["id"]))
         assert service.state(project)["conversation"] is None
         assert service.state(project, old["id"])["conversation"]["revision"] == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_new_token_gets_a_new_session_and_a_removed_token_stops_the_chat(tmp_path, monkeypatch):
+    async def scenario():
+        project, _, chats, service = services(tmp_path)
+        clients = []
+
+        def open_client():
+            clients.append(FakeClient())
+            return clients[-1]
+
+        monkeypatch.setattr("app.chat.new_client", open_client)
+        first = service.start(project, request())
+        await service.tasks[(project.id, first["id"])]
+        monkeypatch.setenv("COPILOT_GITHUB_TOKEN", TOKEN_B)
+        second = service.start(project, request(conversation_id=first["conversation_id"]))
+        await service.tasks[(project.id, second["id"])]
+        assert chats.message(project.id, second["id"])["status"] == "completed"
+        # The runtime holding token A is closed; token B gets its own runtime.
+        assert len(clients) == 2 and clients[0].stopped and not clients[1].stopped
+        monkeypatch.delenv("COPILOT_GITHUB_TOKEN")
+        with pytest.raises(ValueError, match="noch nicht verbunden"):
+            service.start(project, request(conversation_id=first["conversation_id"]))
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_a_token_removed_while_queued_is_reported_as_not_connected(tmp_path, monkeypatch):
+    async def scenario():
+        project, _, chats, service = services(tmp_path)
+        monkeypatch.setattr("app.chat.new_client", FakeClient)
+        message = service.start(project, request())
+        monkeypatch.delenv("COPILOT_GITHUB_TOKEN")
+        await service.tasks[(project.id, message["id"])]
+        stored = chats.message(project.id, message["id"])
+        assert stored["status"] == "failed" and "noch nicht verbunden" in stored["error"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("step", ["start", "create_session"])
+def test_a_slow_connection_start_is_not_reported_as_a_slow_answer(tmp_path, monkeypatch, step):
+    async def scenario():
+        project, _, chats, service = services(tmp_path)
+        client = FakeClient()
+
+        async def never_ready(*_args, **_kwargs):
+            raise TimeoutError
+
+        setattr(client, step, never_ready)
+        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        message = service.start(project, request())
+        await service.tasks[(project.id, message["id"])]
+        stored = chats.message(project.id, message["id"])
+        assert stored["status"] == "failed" and "Verbindungsaufbau" in stored["error"]
+        assert "10 Minuten" not in stored["error"] and client.stopped
 
     asyncio.run(scenario())
 

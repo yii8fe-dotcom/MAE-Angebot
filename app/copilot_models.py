@@ -68,9 +68,10 @@ async def available_models(client):
 
     from .model_transport import remember_model_catalogue
 
-    result = await client.rpc.models.list(
-        ModelsListRequest(git_hub_token=os.environ.get("COPILOT_GITHUB_TOKEN"))
-    )
+    # The token the runtime was started with (see new_client), so the catalogue
+    # and the sessions of this client always use the same account.
+    token = getattr(client, "_mae_github_token", None) or os.environ.get("COPILOT_GITHUB_TOKEN")
+    result = await client.rpc.models.list(ModelsListRequest(git_hub_token=token))
     remember_model_catalogue(client, result.models)
     return {
         model.id: model

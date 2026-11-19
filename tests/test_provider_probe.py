@@ -28,7 +28,8 @@ class FakeClient:
         self.active = self.high_watermark = self.stopped = 0
 
     async def get_auth_status(self):
-        return SimpleNamespace(isAuthenticated=True)
+        # The runtime's login status can read "unauthenticated" for a working token.
+        raise AssertionError("auth.getStatus must not gate the provider probe")
 
     async def create_session(self, **config):
         number = len(self.sessions)

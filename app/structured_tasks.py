@@ -255,17 +255,21 @@ def make_prompt(task: str, instruction: str, payload: dict, response_model, budg
 
 def transient_error(error: Exception, *, ambient=None) -> bool:
     text = str(error).casefold()
-    if any(value in text for value in ("quota", "weekly", "monthly", "credits", "401", "403")):
+    if any(
+        value in text for value in ("quota", "weekly", "monthly", "credits", "proxy authentication")
+    ) or re.search(r"\b40[13]\b", text):
         return False
     if sdk_retry_budget_exhausted(error):
         # The native runtime already retried this logical call. Do not multiply
         # its exhausted budget by the application's three-attempt loop.
         return False
+    # Fatal causes first: a ConnectionError can carry a proxy login demand or a
+    # refused token, which no retry fixes.
+    reason = provider_failure_reason(error, ambient=ambient)
+    if reason in {"auth", "proxy_auth", "quota"}:
+        return False
     if isinstance(error, (TimeoutError, ConnectionError)):
         return True
-    reason = provider_failure_reason(error, ambient=ambient)
-    if reason in {"auth", "quota"}:
-        return False
     if reason in _ITEM_RECOVERABLE_REASONS:
         # Keep retry and item recovery consistent: a reason that may only become
         # recoverable after observed retries (e.g. 504, stream disconnect, timeout
@@ -322,6 +326,7 @@ _ITEM_RECOVERABLE_REASONS = {
 }
 _PROVIDER_FAILURE_REASONS = _ITEM_RECOVERABLE_REASONS | {
     "auth",
+    "proxy_auth",
     "quota",
     "tls_validation",
     "runtime_exit",
@@ -400,14 +405,28 @@ def provider_failure_reason(error, *, ambient=None):
     )
     if any(value in text for value in ("quota", "weekly", "monthly", "credits")):
         return "quota"
-    if statuses & {401, 403, 407} or any(
-        value in text
-        for value in (
-            "unauthorized",
-            "authentication",
-            "authorization",
-            "invalid_api_key",
-            "permission denied",
+    # A proxy demanding its own login is a network cause, not a refused GitHub token.
+    if 407 in statuses or "proxy authentication" in text:
+        return "proxy_auth"
+    # A 5xx naming e.g. an "authentication service" is an outage, not a refusal.
+    server_error = any(500 <= status <= 599 for status in statuses)
+    if (
+        statuses & {401, 403}
+        or not server_error
+        and any(
+            value in text
+            for value in (
+                "unauthorized",
+                "unauthorised",
+                "authenticat",
+                "authorization",
+                "invalid_api_key",
+                "invalid token",
+                "bad credentials",
+                "token expired",
+                "forbidden",
+                "permission denied",
+            )
         )
     ):
         return "auth"
