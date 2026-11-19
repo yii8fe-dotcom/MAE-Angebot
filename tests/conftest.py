@@ -22,8 +22,11 @@ def no_machine_network_checks(monkeypatch):
         system_proxy, "direct_reachable", lambda host, port=443, timeout=3: (True, "Test")
     )
     monkeypatch.setattr(
-        system_proxy, "proxy_reaches", lambda proxy, host, port=443, timeout=4: (True, "Test")
+        system_proxy,
+        "proxy_reaches",
+        lambda proxy, host, port=443, timeout=4, patience=8: (True, "Test"),
     )
+    monkeypatch.setattr(system_proxy, "listening_ports", lambda programs, beside=None: [])
     monkeypatch.setattr(connection_trace, "github_probes", no_probes)
     monkeypatch.setattr(connection_trace, "_store_path", lambda: None)
     system_proxy.clear_cache()

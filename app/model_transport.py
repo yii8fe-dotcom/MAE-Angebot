@@ -91,6 +91,21 @@ def _proxy(url):
     return system_proxy.resolve(url)
 
 
+_UNRESOLVED = object()
+
+
+def _route_failed(url, proxy):
+    """A connection over the chosen route failed: its remembered success is dropped.
+
+    The next request then tests the route again and can take another one, instead
+    of repeating a route that stopped working (the proxy was closed, the network
+    changed) until its test result expires.
+    """
+    if proxy is not _UNRESOLVED:
+        with suppress(Exception):
+            system_proxy.report_failure(url, proxy)
+
+
 _TLS = None
 
 
@@ -431,6 +446,7 @@ class ModelTransport(CopilotRequestHandler):
                         reason=self.model_fallback_reasons.get(model, self.fallback_reason),
                     )
         catalogue = request.method == "GET" and path.endswith("/models")
+        proxy = _UNRESOLVED
         try:
             proxy, source = await asyncio.to_thread(_proxy, str(request.url))
             _count(self.http["proxy_sources"], source)
@@ -463,6 +479,7 @@ class ModelTransport(CopilotRequestHandler):
             raise
         except Exception as exc:
             self.http_end(ctx.request_id, failed=True)
+            _route_failed(str(request.url), proxy)
             raise _transport_error(_failure_reason(exc)) from None
 
     async def bridge(self, request, ctx):
@@ -731,6 +748,7 @@ class _Bridge(_Keepalive):
     async def start(self, url, headers, message):
         owner = self.owner
         owner.ws["attempts"] += 1
+        proxy = _UNRESOLVED
         try:
             proxy, source = await asyncio.to_thread(_proxy, url)
             _count(owner.ws["proxy_sources"], source)
@@ -750,6 +768,7 @@ class _Bridge(_Keepalive):
         except Exception as exc:
             reason = _failure_reason(exc)
             status = getattr(getattr(exc, "response", None), "status_code", None)
+            _route_failed(url, proxy)
             self.fail(reason, status if type(status) is int and 100 <= status <= 599 else None)
             # Nothing was sent: the request can go over HTTP unchanged.
             raise _BridgeUnavailable(reason, replayable=True) from None
@@ -890,6 +909,7 @@ class _WebSocket(CopilotWebSocketHandler, _Keepalive):
         owner = self.owner
         owner.ws["attempts"] += 1
         owner.native_websocket_attempts += 1
+        proxy = _UNRESOLVED
         try:
             proxy, source = await asyncio.to_thread(_proxy, self.context.url)
             _count(owner.ws["proxy_sources"], source)
@@ -916,6 +936,7 @@ class _WebSocket(CopilotWebSocketHandler, _Keepalive):
         except Exception as exc:
             reason = _failure_reason(exc)
             status = getattr(getattr(exc, "response", None), "status_code", None)
+            _route_failed(self.context.url, proxy)
             owner.failed(
                 reason,
                 early=True,

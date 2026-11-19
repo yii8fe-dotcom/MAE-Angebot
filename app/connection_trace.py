@@ -318,8 +318,12 @@ async def github_probes(token, proxy):
         if reach["status"] is None:
             return {"reach": reach}
         reach["foreign"] = system_proxy.foreign_answer(reach["status"], reach["headers"])
-        if reach["foreign"]:
-            # A filter answered in GitHub's place; it does not get the token.
+        reach["verified"] = any(
+            name.lower() == system_proxy.GITHUB_ANSWER_HEADER for name in reach["headers"]
+        )
+        if not reach["verified"]:
+            # Not shown to be GitHub's answer (a filter's page, or a server error
+            # without GitHub's id): whoever answered does not get the token.
             return {"reach": reach}
         user = await _get(http, "/user", token)
         copilot = await _get(http, "/copilot_internal/user", token)
@@ -460,6 +464,7 @@ class ConnectionTrace:
             "pac": "Windows-Proxy-Skript (PAC/WPAD)",
             "bypass": "Proxy-Ausnahme",
             "none": "kein Proxy, direkte Verbindung",
+            "local": "Lokaler Anmelde-Proxy (PX)",
         }
         self.probe_route = proxy
         facts = {"Direkte Verbindung zu api.github.com:443": how if reachable else f"nein – {how}"}
@@ -472,6 +477,11 @@ class ConnectionTrace:
             )
             if source != "env":
                 summary += " (der Proxy aus der Umgebungsvariable kommt nicht durch)"
+        if source == "local":
+            before = system_proxy.configured_route(GITHUB_API + "/")
+            _, why = system_proxy.route_works(GITHUB_API + "/", before)
+            via = f": {system_proxy.redact(before[0])}" if before[0] else ""
+            facts["Eingestellter Weg"] = f"{names.get(before[1], before[1])}{via}: nein – {why}"
         self.step("route", "Netzwerkweg zu GitHub", "info", summary, facts)
         return proxy
 
@@ -481,6 +491,7 @@ class ConnectionTrace:
             "env": "aus der Umgebungsvariable des Windows-Kontos",
             "system": "Windows-Proxy, von MAE übergeben",
             "pac": "Windows-Proxy-Skript, von MAE übergeben",
+            "local": "lokaler Anmelde-Proxy, von MAE übergeben",
         }
         proxy = self.runtime_route.get("proxy")
         self.step(
@@ -610,6 +621,16 @@ class ConnectionTrace:
                     "Weg": via,
                     "Antwort von": headers.get("server") or headers.get("via") or "unbekannt",
                 },
+            )
+            return
+        if reach.get("verified") is False:
+            self.step(
+                "github_reachable",
+                "GitHub erreichbar (api.github.com)",
+                "warning",
+                f"Serverfehler ohne GitHub-Kennung (HTTP {reach['status']}); ob GitHub selbst "
+                "geantwortet hat, ist offen. Der Token wurde deshalb nicht direkt geprüft.",
+                {"Weg": via},
             )
             return
         self.step(
@@ -786,8 +807,8 @@ def _verdict(trace, connected, friendly):
             return result(
                 "proxy_auth",
                 f"Der Proxy ({route}) verlangt eine Anmeldung und lässt die Verbindung zu GitHub nicht durch.",
-                "Läuft auf diesem Rechner ein lokaler Anmelde-Proxy (zum Beispiel PX), dessen Adresse "
-                "als HTTPS_PROXY und HTTP_PROXY im Windows-Konto eintragen. Sonst die IT bitten, "
+                "Den lokalen Anmelde-Proxy PX starten (im Startmenü „RB Local Proxy Manager“) und "
+                "erneut prüfen: MAE findet ein laufendes PX selbst. Sonst die IT bitten, "
                 "api.github.com und *.githubcopilot.com für diesen Proxy ohne Anmeldung freizugeben.",
             )
         if reason == "certificate_verification":
@@ -823,6 +844,15 @@ def _verdict(trace, connected, friendly):
             f"selbst (HTTP {reach.get('status')}). GitHub wird nicht erreicht; am Token liegt das nicht.",
             "Die IT bitten, api.github.com und *.githubcopilot.com für dieses Windows-Konto "
             "freizugeben, und dieses Protokoll mitschicken.",
+        )
+    if reach and reach.get("verified") is False:
+        return result(
+            "github_unavailable",
+            f"Auf dem Weg zu GitHub ({route}) kam ein Serverfehler (HTTP {reach.get('status')}) "
+            "ohne GitHub-Kennung: GitHub oder ein Gerät im Netz davor ist gerade gestört. Der Token "
+            "wurde deshalb nicht direkt geprüft.",
+            "In einigen Minuten erneut prüfen und https://www.githubstatus.com ansehen. Bleibt es "
+            "dabei, dieses Protokoll an die IT schicken.",
         )
     user = probes.get("user") or {}
     if user.get("status") == 401:

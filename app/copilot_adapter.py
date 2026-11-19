@@ -14,7 +14,7 @@ from typing import Literal
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from . import connection_trace, diagnostics
+from . import connection_trace, diagnostics, system_proxy
 from .connection_trace import ConnectionTrace, clean
 from .copilot_models import available_models, model_choice, session_options
 from .diagnostic_errors import error_evidence
@@ -491,6 +491,8 @@ async def check_connection(origin="browser"):
             "message": "Noch kein GitHub-Copilot-Zugang konfiguriert. Die Demo funktioniert ohne Anmeldung.",
         }
     token = configured_token()
+    # An explicit check looks at the network as it is now, not as it was minutes ago.
+    system_proxy.clear_cache()
     trace = ConnectionTrace(release_version(), origin)
     trace.token = token
 
@@ -540,6 +542,8 @@ async def check_connection(origin="browser"):
         _log_connection_failure(exc)
         message = friendly_error(exc)
         with suppress(Exception):
+            # Also when the start itself failed, the verdict names the route the runtime got.
+            trace.runtime_route = getattr(client, "_mae_proxy_route", None) or trace.runtime_route
             trace.runtime_failed(phase, exc, message)
         result = {"configured": True, "connected": False, "models": [], "message": message}
     finally:

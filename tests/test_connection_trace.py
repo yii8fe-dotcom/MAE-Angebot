@@ -2,9 +2,15 @@
 
 import asyncio
 import contextlib
+import ctypes
 import json
+import socket
 import ssl
+import sys
+import threading
+import time
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -18,6 +24,7 @@ TOKEN = "github_pat_" + "Q" * 22 + "_" + "Z" * 59
 # conftest replaces both with offline stand-ins; these tests exercise the real ones.
 REAL_DIRECT_REACHABLE = system_proxy.direct_reachable
 REAL_PROXY_REACHES = system_proxy.proxy_reaches
+REAL_LISTENING_PORTS = system_proxy.listening_ports
 REAL_GITHUB_PROBES = connection_trace.github_probes
 REAL_ASYNC_CLIENT = httpx.AsyncClient
 
@@ -99,6 +106,9 @@ class FakeTls:
     def __exit__(self, *_):
         return False
 
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
     def sendall(self, data):
         self.sent += data
 
@@ -119,7 +129,9 @@ def direct_route(monkeypatch, outcome, host="api.github.com", port=443):
             return FakeTls(outcome)
 
     monkeypatch.setattr(
-        system_proxy.socket, "create_connection", lambda *a, **k: contextlib.nullcontext(object())
+        system_proxy.socket,
+        "create_connection",
+        lambda *a, **k: contextlib.nullcontext(FakeTls(b"")),
     )
     monkeypatch.setattr(system_proxy, "_tls_context", Context)
     return REAL_DIRECT_REACHABLE(host, port), wrapped
@@ -140,7 +152,8 @@ def test_direct_route_counts_when_github_itself_answers(monkeypatch, host, outco
         (BLOCK_PAGE, "Filter im Netzwerk (HTTP 403)"),
         (ConnectionResetError(), "beim Verschlüsseln abgebrochen"),
         (ssl.SSLEOFError(), "beim Verschlüsseln abgebrochen"),
-        (TimeoutError(), "Verschlüsselung kommt nicht zustande"),
+        (TimeoutError(), "Verschlüsselung kommt nicht rechtzeitig zustande"),
+        (b"HTTP/1.1 200 OK\r\nX-GitHub-Request-Id: 27DD:1\r\n", "keine Antwort"),
         (ssl.SSLCertVerificationError(), "Zertifikat"),
         (b"", "keine Antwort"),
         (b"<html>not http</html>", "keine Antwort"),
@@ -175,7 +188,9 @@ def test_blocked_direct_route_makes_mae_use_the_proxy_script(monkeypatch):
         system_proxy, "script_proxy", lambda url, settings: ("http://pac-proxy:80", "Proxy-Skript")
     )
     monkeypatch.setattr(
-        system_proxy.socket, "create_connection", lambda *a, **k: contextlib.nullcontext(object())
+        system_proxy.socket,
+        "create_connection",
+        lambda *a, **k: contextlib.nullcontext(FakeTls(b"")),
     )
     monkeypatch.setattr(
         system_proxy, "_tls_context", lambda: SimpleNamespace(wrap_socket=block_page_socket)
@@ -280,7 +295,7 @@ def variable_fails(monkeypatch, windows_route_works=True, direct_works=False):
     manual_windows_proxy(monkeypatch)
     asked = []
 
-    def reaches(proxy, host, port=443, timeout=4):
+    def reaches(proxy, host, port=443, timeout=4, patience=8):
         asked.append((proxy, host))
         return ("old-proxy" not in proxy and windows_route_works), "Test"
 
@@ -353,6 +368,245 @@ def test_proxy_exceptions_and_unencrypted_addresses_keep_the_variable_untested(m
     env = {"HTTPS_PROXY": "http://old-proxy:8080", "NO_PROXY": "api.github.com"}
     assert system_proxy.runtime_proxy_environment(env)[0] == {}
     assert asked == []
+
+
+# A local login proxy as the last route --------------------------------------
+
+PX = "http://127.0.0.1:3128"
+
+
+def routes(monkeypatch, working):
+    """GitHub answers only through the proxies in ``working`` ("direct": without a proxy)."""
+    asked = []
+
+    def reaches(proxy, host, port=443, timeout=4, patience=8):
+        asked.append(proxy)
+        return proxy in working, "Test"
+
+    monkeypatch.setattr(system_proxy, "proxy_reaches", reaches)
+    monkeypatch.setattr(
+        system_proxy,
+        "direct_reachable",
+        lambda host, port=443, timeout=3: ("direct" in working, "Test"),
+    )
+    return asked
+
+
+def test_local_login_proxy_is_the_last_route_when_no_configured_route_gets_through(monkeypatch):
+    manual_windows_proxy(monkeypatch)
+    asked = routes(monkeypatch, {PX})
+    assert system_proxy.resolve("https://api.github.com/") == (PX, "local")
+    assert system_proxy.resolve("wss://api.githubcopilot.com/responses") == (PX, "local")
+    assert asked[0] == "http://corp-proxy:8080"
+    added, route = system_proxy.runtime_proxy_environment({"X": "1"})
+    assert added["HTTPS_PROXY"] == added["HTTP_PROXY"] == PX and route["source"] == "local"
+    # Without a Windows proxy, a blocked direct connection gives way as well.
+    monkeypatch.setattr(urllib.request, "getproxies_registry", dict, raising=False)
+    assert system_proxy.resolve("https://api.github.com/") == (PX, "local")
+
+
+def test_local_login_proxy_replaces_a_failing_variable_when_windows_fails_too(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://old-proxy:8080")
+    manual_windows_proxy(monkeypatch)
+    routes(monkeypatch, {PX})
+    assert system_proxy.resolve("https://api.github.com/") == (PX, "local")
+    env = {"HTTPS_PROXY": "http://old-proxy:8080", "X": "1"}
+    changes, route = system_proxy.runtime_proxy_environment(env)
+    assert system_proxy.apply_environment(env, changes) == {
+        "X": "1",
+        "HTTPS_PROXY": PX,
+        "HTTP_PROXY": PX,
+    }
+    assert route["source"] == "local" and route["replaced"] == "HTTPS_PROXY=http://old-proxy:8080"
+
+
+def test_local_login_proxy_is_not_asked_while_a_configured_route_works(monkeypatch):
+    manual_windows_proxy(monkeypatch)
+    asked = routes(monkeypatch, {"http://corp-proxy:8080", PX})
+    assert system_proxy.resolve("https://api.github.com/") == ("http://corp-proxy:8080", "system")
+    assert PX not in asked
+    monkeypatch.setattr(urllib.request, "getproxies_registry", dict, raising=False)
+    asked = routes(monkeypatch, {"direct", PX})
+    assert system_proxy.resolve("https://api.github.com/") == (None, "none")
+    assert asked == []
+
+
+def test_without_a_local_login_proxy_the_configured_route_stays(monkeypatch):
+    manual_windows_proxy(monkeypatch)
+    routes(monkeypatch, set())
+    assert system_proxy.resolve("https://api.github.com/") == ("http://corp-proxy:8080", "system")
+    # A variable that names the local proxy itself stays the configured route.
+    monkeypatch.setenv("HTTPS_PROXY", PX)
+    assert system_proxy.resolve("https://api.github.com/") == (PX, "env")
+    assert system_proxy.runtime_proxy_environment({"HTTPS_PROXY": PX})[0] == {}
+
+
+def test_a_running_login_proxy_is_tried_on_its_own_port_before_the_usual_address(monkeypatch):
+    asked_for = []
+
+    def listening(programs, beside=None):
+        asked_for.append((tuple(programs), beside))
+        return [("127.0.0.1", 3131), ("127.0.0.1", 3131), ("0.0.0.0", 8888)]
+
+    monkeypatch.setattr(system_proxy, "listening_ports", listening)
+    assert system_proxy.local_login_proxies() == (
+        "http://127.0.0.1:3131",
+        "http://127.0.0.1:8888",
+        PX,
+    )
+    assert asked_for == [(("px", "pxw"), "px.ini")]
+    manual_windows_proxy(monkeypatch)
+    asked = routes(monkeypatch, {"http://127.0.0.1:8888", PX})
+    assert system_proxy.resolve("https://api.github.com/") == ("http://127.0.0.1:8888", "local")
+    assert PX not in asked
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the Windows process and port tables")
+def test_windows_reports_the_ports_a_named_program_listens_on():
+    this_program = Path(sys.executable).stem
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        assert ("127.0.0.1", port) in REAL_LISTENING_PORTS([this_program.upper()])
+        # Also found by a file lying beside the program, whatever the program is called.
+        image = ctypes.create_unicode_buffer(32768)
+        ctypes.windll.kernel32.GetModuleFileNameW(None, image, len(image))
+        beside = next(p.name for p in Path(image.value).parent.iterdir() if p.is_file())
+        assert ("127.0.0.1", port) in REAL_LISTENING_PORTS(["no-such-program"], beside)
+    assert REAL_LISTENING_PORTS(["no-such-program-anywhere"]) == []
+
+
+def test_px_is_recognised_by_its_name_its_folder_or_the_px_ini_beside_it(tmp_path):
+    programs = {"px", "pxw"}
+    named = system_proxy.is_named_program
+    assert named(programs, "PX.EXE", None) and named(programs, "pxw.exe", r"C:\Tools\pxw.exe")
+    # px installed as a Python interpreter in its own folder, as on the company computers.
+    assert named(programs, "python.exe", r"C:\Program Files\Px\python.exe")
+    (tmp_path / "px.ini").write_text("[proxy]\nport = 3128\n")
+    assert named(programs, "python.exe", str(tmp_path / "python.exe"), "px.ini")
+    assert not named(programs, "python.exe", str(tmp_path / "python.exe"))
+    assert not named(programs, "python.exe", r"C:\Python313\python.exe", "px.ini")
+    assert not named(programs, "python.exe", None, "px.ini")
+
+
+def test_a_dead_manual_proxy_does_not_hide_a_direct_route_that_works(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://old-proxy:8080")
+    manual_windows_proxy(monkeypatch)
+    routes(monkeypatch, {"direct"})
+    assert system_proxy.resolve("https://api.github.com/") == (None, "none")
+    # Without a variable the dead manual proxy gives way as well.
+    monkeypatch.delenv("HTTPS_PROXY")
+    assert system_proxy.resolve("https://api.github.com/") == (None, "none")
+
+
+def test_a_windows_exception_is_not_overruled_by_a_stand_in(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://old-proxy:8080")
+    manual_windows_proxy(monkeypatch)
+    monkeypatch.setattr(urllib.request, "proxy_bypass_registry", lambda host: True, raising=False)
+    asked = routes(monkeypatch, {PX})
+    assert system_proxy.resolve("https://api.github.com/") == ("http://old-proxy:8080", "env")
+    assert PX not in asked
+    # Where the direct connection works, the exception decides.
+    routes(monkeypatch, {"direct", PX})
+    assert system_proxy.resolve("https://api.github.com/") == (None, "bypass")
+
+
+def test_the_runtime_route_names_the_variable_that_decides_and_reports_an_exception():
+    env = {"ALL_PROXY": "http://all:1", "HTTPS_PROXY": "http://secure:2"}
+    assert system_proxy.runtime_proxy_environment(env) == (
+        {},
+        {"source": "env", "proxy": "http://secure:2", "variable": "HTTPS_PROXY"},
+    )
+    env["NO_PROXY"] = "api.github.com"
+    assert system_proxy.runtime_proxy_environment(env) == ({}, {"source": "bypass", "proxy": None})
+
+
+def test_concurrent_callers_share_one_probe():
+    calls, release, results = [], threading.Event(), []
+
+    def slow():
+        calls.append(1)
+        release.wait(5)
+        return "value"
+
+    def ask():
+        results.append(system_proxy._cached(("shared",), slow, lambda value: 60))
+
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.2)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+    assert results == ["value"] * 8 and len(calls) == 1
+
+
+def test_a_result_lives_from_its_completion_and_expired_ones_are_dropped(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(system_proxy.time, "monotonic", lambda: clock[0])
+
+    def slow():
+        clock[0] += 100  # the computation itself takes longer than the result lives
+        return "late"
+
+    assert system_proxy._cached(("slow",), slow, lambda value: 60) == "late"
+    assert system_proxy._cached(("slow",), lambda: "again") == "late"
+    clock[0] += 61
+    assert system_proxy._cached(("other",), lambda: "x") == "x"
+    assert ("slow",) not in system_proxy._cache
+    assert system_proxy._cached(("slow",), lambda: "again") == "again"
+
+
+def test_a_failed_connection_makes_the_next_request_test_the_route_again(monkeypatch):
+    opened = []
+
+    def connect(address, timeout):
+        opened.append(address)
+        if len(opened) > 1:
+            raise ConnectionRefusedError
+        return contextlib.nullcontext(FakeProxySocket(TUNNEL_OPEN))
+
+    monkeypatch.setattr(system_proxy.socket, "create_connection", connect)
+    monkeypatch.setattr(
+        system_proxy,
+        "_tls_context",
+        lambda: SimpleNamespace(wrap_socket=lambda raw, server_hostname: FakeTls(GITHUB_HEAD)),
+    )
+    proxy = "http://old-proxy:8080"
+    assert REAL_PROXY_REACHES(proxy, "api.github.com")[0] is True
+    assert REAL_PROXY_REACHES(proxy, "api.github.com")[0] is True and len(opened) == 1
+    system_proxy.report_failure("wss://api.github.com/responses", proxy)
+    assert REAL_PROXY_REACHES(proxy, "api.github.com")[0] is False and len(opened) == 2
+    # A remembered failure is kept until it expires by itself.
+    system_proxy.report_failure("https://api.github.com/", proxy)
+    assert REAL_PROXY_REACHES(proxy, "api.github.com")[0] is False and len(opened) == 2
+
+
+def test_interim_answers_are_skipped_and_unreadable_proxy_addresses_stay_untested(monkeypatch):
+    early = b"HTTP/1.1 103 Early Hints\r\nLink: </style.css>\r\n\r\n" + GITHUB_HEAD
+    (reachable, _), _ = direct_route(monkeypatch, early)
+    assert reachable
+    assert REAL_PROXY_REACHES("http://[::1", "api.github.com")[0] is None
+    assert REAL_PROXY_REACHES("http://proxy:notaport", "api.github.com")[0] is None
+
+
+def test_a_proxy_exception_is_never_overruled_by_the_local_login_proxy(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://old-proxy:8080")
+    monkeypatch.setenv("NO_PROXY", "api.github.com")
+    asked = routes(monkeypatch, {PX})
+    assert system_proxy.resolve("https://api.github.com/") == (None, "bypass")
+    assert asked == []
+
+
+def test_the_trace_names_the_local_login_proxy_and_the_route_it_stands_in_for(monkeypatch):
+    manual_windows_proxy(monkeypatch)
+    routes(monkeypatch, {PX})
+    result = run_check(monkeypatch, CatalogueClient([model_fixture()]), GOOD)
+    route = next(step for step in result["trace"]["steps"] if step["key"] == "route")
+    assert route["summary"] == f"Lokaler Anmelde-Proxy (PX): {PX}"
+    assert route["facts"]["Eingestellter Weg"] == (
+        "Windows-Proxy (manuell): http://corp-proxy:8080: nein – Test"
+    )
 
 
 def test_runtime_start_drops_a_failing_proxy_variable_and_shows_it(monkeypatch):
@@ -549,9 +803,11 @@ def test_the_token_is_not_sent_to_a_filter_that_answers_for_github(monkeypatch):
     )
     assert list(probes) == ["reach"] and probes["reach"]["foreign"] is True
     assert len(seen) == 1 and "authorization" not in seen[0].headers
-    # A server error without the id may be GitHub's own outage page: not called a filter.
+    # A server error without the id may be GitHub's own outage page: not called a filter,
+    # but not shown to be GitHub either, so the token is not sent after it.
     probes, seen = probe_github(monkeypatch, lambda request: httpx.Response(503, html="down"))
-    assert probes["reach"]["foreign"] is False and len(seen) == 3
+    assert probes["reach"]["foreign"] is False and probes["reach"]["verified"] is False
+    assert list(probes) == ["reach"] and len(seen) == 1
 
     def github(request):
         return httpx.Response(
@@ -561,6 +817,30 @@ def test_the_token_is_not_sent_to_a_filter_that_answers_for_github(monkeypatch):
     probes, seen = probe_github(monkeypatch, github)
     assert probes["reach"]["foreign"] is False and probes["user"]["status"] == 200
     assert [request.url.path for request in seen] == ["/", "/user", "/copilot_internal/user"]
+
+
+def test_a_server_error_without_githubs_id_is_reported_as_a_disturbance(monkeypatch):
+    probes = {"reach": {**ok(503), "foreign": False, "verified": False}}
+    result = run_check(monkeypatch, Failing(RuntimeError("503 Service Unavailable")), probes)
+    assert result["trace"]["verdict"]["category"] == "github_unavailable"
+    reached = next(s for s in result["trace"]["steps"] if s["key"] == "github_reachable")
+    assert reached["status"] == "warning" and "nicht direkt geprüft" in reached["summary"]
+    assert not [s for s in result["trace"]["steps"] if s["key"] == "github_token"]
+
+
+def test_a_failed_runtime_start_still_names_the_route_the_runtime_got(monkeypatch):
+    manual_windows_proxy(monkeypatch)
+
+    class Client(CatalogueClient):
+        _mae_connection = SimpleNamespace(env={})
+
+        async def start(self):
+            raise RuntimeError("error sending request: tcp connect error")
+
+    result = run_check(monkeypatch, Client([]), GOOD)
+    verdict = result["trace"]["verdict"]
+    assert verdict["category"] == "runtime_network"
+    assert "Proxy der Komponente: http://corp-proxy:8080" in verdict["cause"]
 
 
 def test_rejected_token_and_missing_copilot_access_are_told_apart(monkeypatch):

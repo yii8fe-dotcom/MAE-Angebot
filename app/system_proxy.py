@@ -10,7 +10,9 @@ same proxy its own requests use (see ``runtime_proxy_environment``).
 A proxy variable is no proof of a working route either: older computers keep
 addresses from an earlier network setup, or name a proxy that wants a login the
 programs cannot perform. ``resolve`` therefore tests the variable's proxy and
-falls back to the Windows route when GitHub answers there.
+falls back to the Windows route when GitHub answers there. If no configured
+route gets through, a local login proxy (px at its usual address) is the last
+candidate.
 """
 
 import base64
@@ -22,6 +24,7 @@ import sys
 import threading
 import time
 import urllib.request
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 GITHUB_API = "https://api.github.com/"
@@ -30,27 +33,63 @@ GITHUB_API = "https://api.github.com/"
 GITHUB_ANSWER_HEADER = "x-github-request-id"
 _GITHUB_DOMAINS = ("github.com", "githubcopilot.com")
 _CACHE_SECONDS = 300
-_TUNNEL_SECONDS = 10
+# One proxy may take this long for tunnel, TLS and answer together; a local login
+# proxy that is only a stand-in gets less. One route decision as a whole stays
+# well below the 45 s the runtime start is given.
+_TUNNEL_SECONDS = 8
+_LOCAL_SECONDS = 4
+_RESOLVE_SECONDS = 25
 _cache: dict = {}
+_computing: dict = {}
 _cache_lock = threading.Lock()
 
 
 def _cached(key, compute, lifetime=None):
-    """``lifetime(value)`` may give one result a shorter life than the default."""
-    now = time.monotonic()
-    with _cache_lock:
+    """One result per key until it expires; concurrent callers share one computation.
+
+    ``lifetime(value)`` may give one result a shorter life than the default. The
+    life starts when the result is there, not when its computation began.
+    """
+
+    def fresh():
         entry = _cache.get(key)
-        if entry and now - entry[0] < entry[2]:
-            return entry[1]
-    value = compute()
+        return entry if entry and time.monotonic() < entry[0] else None
+
     with _cache_lock:
-        _cache[key] = (now, value, lifetime(value) if lifetime else _CACHE_SECONDS)
+        entry = fresh()
+        if entry:
+            return entry[1]
+        gate = _computing.setdefault(key, threading.Lock())
+    with gate:
+        with _cache_lock:
+            entry = fresh()
+            if entry:
+                return entry[1]
+        value = compute()
+        with _cache_lock:
+            now = time.monotonic()
+            # Keys can hold a proxy address with its login: expired ones do not stay.
+            for old in [k for k, (expires, _) in _cache.items() if expires <= now]:
+                del _cache[old]
+            _cache[key] = (now + (lifetime(value) if lifetime else _CACHE_SECONDS), value)
+            _computing.pop(key, None)
     return value
 
 
 def clear_cache():
     with _cache_lock:
         _cache.clear()
+
+
+def report_failure(url, proxy):
+    """A real connection over this route failed: its earlier success no longer counts."""
+    parsed = urlsplit(url)
+    name, port = parsed.hostname or "", parsed.port or 443
+    key = ("proxy", proxy, name, port) if proxy else ("direct", name, port)
+    with _cache_lock:
+        entry = _cache.get(key)
+        if entry and entry[1][0]:
+            del _cache[key]
 
 
 def redact(proxy):
@@ -253,9 +292,9 @@ def _tls_context():
     return shared()
 
 
-def _response_head(data):
-    """(status, header names) of an HTTP response head, or (None, set()) if it is none."""
-    lines = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+def _response_head(head):
+    """(status, header names) of one complete HTTP response head, (None, set()) if it is none."""
+    lines = head.decode("latin-1").split("\r\n")
     match = re.match(r"HTTP/\d(?:\.\d)? (\d{3})\b", lines[0])
     if not match:
         return None, set()
@@ -263,36 +302,61 @@ def _response_head(data):
     return int(match.group(1)), names
 
 
-def _direct_problem(raw, host, timeout):
+def _limit(sock, end):
+    """Let the next operation on ``sock`` wait no longer than until ``end``."""
+    sock.settimeout(max(0.05, end - time.monotonic()))
+
+
+def _read_head(sock, end):
+    """The final response head arriving on ``sock`` before ``end``: (status, header names).
+
+    A head counts only when it is complete. Interim answers (1xx, e.g. 103 Early
+    Hints) are skipped. (None, set()) if no HTTP answer came.
+    """
+    data = b""
+    while len(data) < 65536:
+        while b"\r\n\r\n" in data:
+            head, _, data = data.partition(b"\r\n\r\n")
+            status, names = _response_head(head)
+            if status is None or not 100 <= status < 200 or status == 101:
+                return status, names
+        if time.monotonic() >= end:
+            break
+        _limit(sock, end)
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    return None, set()
+
+
+def _direct_problem(raw, host, end):
     """Why an open TCP connection to ``host`` is still no usable direct route, or None.
 
     A firewall may accept the connection and block afterwards: it breaks off the
     TLS handshake or answers itself with a block page. So the route counts only
-    with a trusted certificate and an answer of the service itself.
+    with a trusted certificate and an answer of the service itself. Everything
+    here has to be done by ``end``.
     """
     try:
+        _limit(raw, end)
         tls = _tls_context().wrap_socket(raw, server_hostname=host)
     except ssl.SSLCertVerificationError:
         return "Verbindung steht, aber das Zertifikat der Gegenstelle wird nicht anerkannt"
     except TimeoutError:
-        return f"Verbindung steht, aber die Verschlüsselung kommt nicht zustande ({timeout} s)"
+        return "Verbindung steht, aber die Verschlüsselung kommt nicht rechtzeitig zustande"
     except (OSError, ValueError):
         return "Verbindung steht, wird aber beim Verschlüsseln abgebrochen"
-    head = b""
     with tls:
         try:
+            _limit(tls, end)
             tls.sendall(
                 f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: MAE-Agent\r\n"
                 "Accept: */*\r\nConnection: close\r\n\r\n".encode("latin-1", "replace")
             )
-            while b"\r\n\r\n" not in head and len(head) < 16384:
-                chunk = tls.recv(4096)
-                if not chunk:
-                    break
-                head += chunk
+            status, names = _read_head(tls, end)
         except OSError:
-            pass  # judged by what arrived
-    status, names = _response_head(head)
+            status, names = None, set()
     if status is None:
         return "verschlüsselte Verbindung steht, aber es kommt keine Antwort"
     if github_host(host) and foreign_answer(status, names):
@@ -310,7 +374,9 @@ def direct_reachable(host, port=443, timeout=3):
         started = time.monotonic()
         try:
             with socket.create_connection((host, port), timeout=timeout) as raw:
-                problem = _direct_problem(raw, host, timeout) if port == 443 else None
+                problem = (
+                    _direct_problem(raw, host, time.monotonic() + timeout) if port == 443 else None
+                )
         except socket.gaierror:
             return False, "Name nicht auflösbar (DNS)"
         except TimeoutError:
@@ -326,20 +392,15 @@ def direct_reachable(host, port=443, timeout=3):
     return _cached(("direct", host, port), compute)
 
 
-def _tunnel_problem(raw, proxy, host, port):
+def _tunnel_problem(raw, proxy, host, port, end):
     """Ask an HTTP proxy for a tunnel to ``host``: why it gives none, or None."""
     request = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: MAE-Agent\r\n"
     if proxy.username:
         login = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}".encode()
         request += f"Proxy-Authorization: Basic {base64.b64encode(login).decode()}\r\n"
+    _limit(raw, end)
     raw.sendall((request + "\r\n").encode("latin-1", "replace"))
-    head = b""
-    while b"\r\n\r\n" not in head and len(head) < 16384:
-        chunk = raw.recv(4096)
-        if not chunk:
-            break
-        head += chunk
-    status, _ = _response_head(head)
+    status, _ = _read_head(raw, end)
     if status is None:
         return "der Proxy antwortet nicht wie ein Proxy"
     if status == 407:
@@ -349,18 +410,20 @@ def _tunnel_problem(raw, proxy, host, port):
     return None
 
 
-def proxy_reaches(proxy, host, port=443, timeout=4):
+def proxy_reaches(proxy, host, port=443, timeout=4, patience=_TUNNEL_SECONDS):
     """Whether ``host`` itself answers through ``proxy``: (True, False or None, explanation).
 
     The proxy has to open a tunnel, and over it the same must hold as on a direct
-    route (``_direct_problem``). None: this kind of proxy (HTTPS, SOCKS) is not
-    tested here and stays trusted.
+    route (``_direct_problem``). ``timeout`` limits reaching the proxy, ``patience``
+    everything after that together (a proxy that first logs in upstream may take a
+    while). None: this address cannot be tested here (HTTPS or SOCKS proxy,
+    unreadable address) and stays trusted.
     """
-    parts = urlsplit(proxy if "://" in proxy else "http://" + proxy)
     try:
+        parts = urlsplit(proxy if "://" in proxy else "http://" + proxy)
         address = (parts.hostname, parts.port or 80)
     except ValueError:
-        address = (None, None)
+        return None, "nicht geprüft (Adresse nicht lesbar)"
     if parts.scheme != "http" or not address[0]:
         return None, "nicht geprüft (kein HTTP-Proxy)"
 
@@ -368,10 +431,9 @@ def proxy_reaches(proxy, host, port=443, timeout=4):
         started = time.monotonic()
         try:
             with socket.create_connection(address, timeout=timeout) as raw:
-                # A proxy that first logs in upstream may take a while to open the tunnel.
-                raw.settimeout(_TUNNEL_SECONDS)
-                problem = _tunnel_problem(raw, parts, host, port) or _direct_problem(
-                    raw, host, _TUNNEL_SECONDS
+                end = time.monotonic() + patience
+                problem = _tunnel_problem(raw, parts, host, port, end) or _direct_problem(
+                    raw, host, end
                 )
         except socket.gaierror:
             return False, "der Name des Proxys ist nicht auflösbar (DNS)"
@@ -431,18 +493,217 @@ def variable_proxy(url, env=None):
     return _for_destination(proxies, parsed.scheme)
 
 
+# A local login proxy performs the company proxy's login for programs that cannot.
+# It is tried last, and used only after GitHub answered through it: first where a
+# running px listens, then at the address such proxies use by default. px runs as
+# px.exe or pxw.exe, or as a Python interpreter in its own folder next to px.ini.
+LOCAL_LOGIN_PROXIES = ("http://127.0.0.1:3128",)
+_LOGIN_PROXY_PROGRAMS = ("px", "pxw")
+_LOGIN_PROXY_FILE = "px.ini"
+
+
+def is_named_program(programs, name, path, beside=None):
+    """Whether a running program counts as one of ``programs`` (names without .exe).
+
+    By its own name, by the name of its folder, or by the file ``beside`` lying there.
+    """
+    if name.rsplit(".", 1)[0].lower() in programs:
+        return True
+    if not path:
+        return False
+    folder = Path(path).parent
+    return folder.name.lower() in programs or bool(beside and (folder / beside).is_file())
+
+
+def listening_ports(programs, beside=None):
+    """Where running programs listen: [(IPv4 address, port)], see ``is_named_program``.
+
+    Windows only; an empty list elsewhere and whenever Windows gives no answer.
+    """
+    if sys.platform != "win32":
+        return []
+    try:
+        return _listening_ports({name.lower() for name in programs}, beside)
+    except Exception:  # noqa: BLE001 — a failed lookup only means "none found"
+        return []
+
+
+def _listening_ports(programs, beside):
+    from ctypes import wintypes
+
+    class Process(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("usage", wintypes.DWORD),
+            ("pid", wintypes.DWORD),
+            ("heap", ctypes.c_size_t),
+            ("module", wintypes.DWORD),
+            ("threads", wintypes.DWORD),
+            ("parent", wintypes.DWORD),
+            ("priority", wintypes.LONG),
+            ("flags", wintypes.DWORD),
+            ("name", wintypes.WCHAR * 260),
+        ]
+
+    class Listener(ctypes.Structure):  # MIB_TCPROW_OWNER_PID
+        _fields_ = [
+            ("state", wintypes.DWORD),
+            ("address", wintypes.DWORD),
+            ("port", wintypes.DWORD),
+            ("remote_address", wintypes.DWORD),
+            ("remote_port", wintypes.DWORD),
+            ("pid", wintypes.DWORD),
+        ]
+
+    table = ctypes.WinDLL("iphlpapi").GetExtendedTcpTable
+    table.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.BOOL,
+        wintypes.ULONG,
+        ctypes.c_int,
+        wintypes.ULONG,
+    ]
+    size = wintypes.DWORD(0)
+    for _ in range(3):  # the table can grow between asking for its size and reading it
+        buffer = ctypes.create_string_buffer(max(size.value, 4))
+        # AF_INET, TCP_TABLE_OWNER_PID_LISTENER
+        if table(buffer, ctypes.byref(size), False, 2, 3, 0) == 0:
+            break
+    else:
+        return []
+    count = wintypes.DWORD.from_buffer(buffer).value
+    rows = (Listener * count).from_buffer(buffer, ctypes.sizeof(wintypes.DWORD))
+    listeners = [
+        (
+            row.pid,
+            socket.inet_ntoa(row.address.to_bytes(4, sys.byteorder)),
+            socket.ntohs(row.port & 0xFFFF),
+        )
+        for row in rows
+    ]
+    if not listeners:
+        return []
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Process)]
+    kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Process)]
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    names = {}
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return []
+    try:
+        entry = Process()
+        entry.size = ctypes.sizeof(Process)
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            names[entry.pid] = entry.name
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+
+    def path(pid):
+        """The program file of a process, or None where Windows does not tell this account."""
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            length = wintypes.DWORD(32768)
+            text = ctypes.create_unicode_buffer(length.value)
+            found = kernel.QueryFullProcessImageNameW(handle, 0, text, ctypes.byref(length))
+            return text.value if found else None
+        finally:
+            kernel.CloseHandle(handle)
+
+    wanted = {
+        pid: is_named_program(programs, names.get(pid, ""), path(pid), beside)
+        for pid in {pid for pid, _, _ in listeners}
+    }
+    return [(address, port) for pid, address, port in listeners if wanted[pid]]
+
+
+def local_login_proxies():
+    """Addresses to try as a local login proxy, a running px's own port first."""
+
+    def compute():
+        found = [
+            f"http://{'127.0.0.1' if address == '0.0.0.0' else address}:{port}"
+            for address, port in listening_ports(_LOGIN_PROXY_PROGRAMS, _LOGIN_PROXY_FILE)
+        ]
+        return tuple(dict.fromkeys([*found, *LOCAL_LOGIN_PROXIES]))
+
+    return _cached(("local-login-proxies",), compute, lambda found: 60)
+
+
+def route_works(url, route):
+    """Whether GitHub answers over ``route`` (proxy or None, source): (True, False or None, text)."""
+    parsed = urlsplit(url)
+    name, port = parsed.hostname or "", parsed.port or 443
+    return proxy_reaches(route[0], name, port) if route[0] else direct_reachable(name, port)
+
+
+def _works(route, name, port):
+    """True only when GitHub verifiably answers over ``route``."""
+    proxy = route[0]
+    found = proxy_reaches(proxy, name, port) if proxy else direct_reachable(name, port)
+    return found[0] is True
+
+
 def resolve(url, env=None):
     """The proxy for one URL and where it came from: (proxy or None, source).
 
-    Order: environment variables (with NO_PROXY), the manual Windows proxy
-    (with its exceptions), and only if both are absent and GitHub itself does not
-    answer on a direct connection, the Windows proxy script (PAC/WPAD). A computer
-    on which a direct connection works keeps using it, as before.
+    The configured route (``configured_route``: variables, then Windows) is used
+    unless GitHub does not answer over it. Then the other routes Windows offers
+    are tried, and last a local login proxy; each is used only if GitHub answers
+    over it. A proxy exception is never overruled, also not by a stand-in.
+    The lookups may touch the network, so async callers run this in a thread; one
+    decision takes at most about ``_RESOLVE_SECONDS``.
+    """
+    parsed = urlsplit(url)
+    deadline = time.monotonic() + _RESOLVE_SECONDS
+    route = configured_route(url, env, deadline)
+    if parsed.scheme not in ("https", "wss") or route[1] == "bypass":
+        return route
+    if route_works(url, route)[0] is not False:
+        return route
+    name, port = parsed.hostname or "", parsed.port or 443
+    host = parsed.netloc.rsplit("@", 1)[-1]
+    for other in _windows_routes(parsed, host, _environment_proxies(env), env is not None):
+        if other[1] == "bypass" or time.monotonic() >= deadline:
+            return route
+        if other != route and _works(other, name, port):
+            return other
+    for candidate in local_login_proxies():
+        if time.monotonic() >= deadline:
+            break
+        if candidate != route[0] and (
+            proxy_reaches(candidate, name, port, patience=_LOCAL_SECONDS)[0] is True
+        ):
+            return candidate, "local"
+    return route
+
+
+def configured_route(url, env=None, deadline=None):
+    """The route the computer's settings name for one URL: (proxy or None, source).
+
+    Order: environment variables (with NO_PROXY), then the routes of Windows
+    (``_windows_routes``). A computer on which a direct connection works keeps
+    using it, as before.
     A proxy from a variable that does not get through to GitHub (an address from
     an earlier network setup, a login the programs cannot perform) gives way to
-    the Windows route if GitHub answers there; without such a route it stays, so
-    the failure names the configured proxy.
-    The lookups may touch the network, so async callers run this in a thread.
+    the first Windows route over which GitHub answers; without such a route it
+    stays, so the failure names the configured proxy.
     """
     parsed = urlsplit(url)
     host = parsed.netloc.rsplit("@", 1)[-1]
@@ -450,33 +711,44 @@ def resolve(url, env=None):
     if urllib.request.proxy_bypass_environment(host, proxies):
         return None, "bypass"
     configured = _for_destination(proxies, parsed.scheme)
+    routes = _windows_routes(parsed, host, proxies, env is not None)
     if not configured:
-        return _windows_route(parsed, host, proxies)
+        return next(routes)
     if parsed.scheme not in ("https", "wss"):
         return configured, "env"
     name, port = parsed.hostname or "", parsed.port or 443
     if proxy_reaches(configured, name, port)[0] is not False:
         return configured, "env"
-    proxy, source = _windows_route(parsed, host, proxies)
-    works = (
-        proxy_reaches(proxy, name, port)[0] is True if proxy else direct_reachable(name, port)[0]
-    )
-    return (proxy, source) if works else (configured, "env")
+    for route in routes:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        if _works(route, name, port):
+            return route
+    return configured, "env"
 
 
-def _windows_route(parsed, host, env_proxies):
-    """The route without the environment variables: manual proxy, direct or proxy script."""
+def _windows_routes(parsed, host, env_proxies, explicit):
+    """The routes Windows offers without the variables, in the order to use them.
+
+    The manual proxy comes first, then what Windows does without it: direct, or
+    the proxy script (PAC/WPAD) if GitHub itself does not answer directly. An
+    exception for the host means direct and nothing else.
+    """
     registry = getattr(urllib.request, "getproxies_registry", None)
-    system = (
-        registry()
-        if registry
-        else {k: v for k, v in urllib.request.getproxies().items() if k not in env_proxies}
-    )
+    if registry:
+        system = registry()
+    elif explicit:
+        system = {}  # an explicit environment is complete; this process's own is not consulted
+    else:
+        system = {k: v for k, v in urllib.request.getproxies().items() if k not in env_proxies}
     value = _for_destination(system, parsed.scheme)
-    if not value:
-        return _script_fallback(parsed)
-    bypass = getattr(urllib.request, "proxy_bypass_registry", urllib.request.proxy_bypass)
-    return (None, "bypass") if bypass(host) else (value, "system")
+    if value:
+        bypass = getattr(urllib.request, "proxy_bypass_registry", urllib.request.proxy_bypass)
+        if bypass(host):
+            yield None, "bypass"
+            return
+        yield value, "system"
+    yield _script_fallback(parsed)
 
 
 def _script_fallback(parsed):
@@ -514,9 +786,14 @@ def runtime_proxy_environment(env):
     MAE found instead (see ``resolve``).
     """
     present = {k.lower(): v for k, v in env.items() if v}
-    variable = next((k for k in env if k.lower() in _PROXY_VARIABLES and env[k]), None)
+    spelled = {k.lower(): k for k in env if env[k]}
+    # The variable that decides for HTTPS: HTTPS_PROXY before ALL_PROXY, as in ``resolve``.
+    variable = next((spelled[name] for name in _PROXY_VARIABLES if name in spelled), None)
     proxy, source = resolve(GITHUB_API, env)
-    if variable and source in ("env", "bypass"):
+    if source == "bypass":
+        # NO_PROXY or a Windows exception covers GitHub; the runtime reads NO_PROXY itself.
+        return {}, {"source": "bypass", "proxy": None}
+    if variable and source == "env":
         return {}, {"source": "env", "proxy": redact(env[variable]), "variable": variable}
     if variable:
         changes = dict.fromkeys((name for name in env if name.lower() in _ROUTE_VARIABLES), None)
