@@ -8,7 +8,6 @@ import logging
 import socket
 import ssl
 import time
-import urllib.request
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
@@ -32,7 +31,7 @@ from websockets.exceptions import (
 )
 from websockets.frames import Frame
 
-from . import diagnostics
+from . import diagnostics, system_proxy
 from .diagnostic_transport import empty_transport, transport_verdict
 
 TransportMode = Literal["auto", "websocket", "http"]
@@ -85,39 +84,11 @@ def _proxy(url):
     """The proxy for one URL and its source, resolved like the user's proxy test.
 
     Per-destination environment settings win over system settings (on Windows
-    the registry). PAC scripts are not evaluated. Returns (proxy, source).
-    The system lookup may resolve the host name, so callers run this in a thread.
+    the registry); a proxy script is used only where GitHub is not directly
+    reachable. The Copilot runtime gets the same proxy (system_proxy). Returns
+    (proxy, source). The lookups may touch the network, so callers run this in a thread.
     """
-    parsed = urlsplit(url)
-    host = parsed.netloc.rsplit("@", 1)[-1]
-    env = urllib.request.getproxies_environment()
-    if urllib.request.proxy_bypass_environment(host, env):
-        return None, "bypass"
-    schemes = {
-        "ws": ("ws", "https", "http", "all"),
-        "wss": ("wss", "https", "all"),
-        "http": ("http", "all"),
-        "https": ("https", "all"),
-    }
-
-    def for_destination(proxies):
-        return next((proxies[s] for s in schemes[parsed.scheme] if proxies.get(s)), None)
-
-    value, source = for_destination(env), "env"
-    if not value:
-        registry = getattr(urllib.request, "getproxies_registry", None)
-        system = (
-            registry()
-            if registry
-            else {k: v for k, v in urllib.request.getproxies().items() if k not in env}
-        )
-        value, source = for_destination(system), "system"
-        if not value:
-            return None, "none"
-        bypass = getattr(urllib.request, "proxy_bypass_registry", urllib.request.proxy_bypass)
-        if bypass(host):
-            return None, "bypass"
-    return ("http://" + value if "://" not in value else value), source
+    return system_proxy.resolve(url)
 
 
 _TLS = None

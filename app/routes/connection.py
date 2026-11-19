@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from ..connection_test import connection_test
+from ..connection_trace import recent as recent_connection_checks
+from ..connection_trace import render_text as render_trace
 from ..copilot_adapter import (
     check_connection,
     configured,
@@ -142,6 +144,13 @@ async def copilot_check(request: Request):
         "profile_consent": has_profile_consent(request),
         "credential": credential_generation(),
     }
+
+
+@router.get("/api/copilot/check-log")
+def connection_check_log():
+    """The latest connection checks of this computer, also those from the settings window."""
+    traces = recent_connection_checks()
+    return {"traces": [{**trace, "text": render_trace(trace)} for trace in traces[:3]]}
 
 
 @router.post("/api/copilot/connection-test", status_code=202)

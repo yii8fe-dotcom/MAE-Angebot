@@ -221,3 +221,26 @@
   border-radius: 6px;
 }
 .connection-body fieldset > select, .modal-body fieldset > select { width: 100%; }
+/* Step-by-step record of the connection check: cause and fix first, then every step. */
+.connection-trace { margin-top: var(--space-4); }
+.trace-verdict { padding: var(--space-3) var(--space-4); border-radius: 6px; border-left: 4px solid var(--not-fulfilled-fg); background: var(--not-fulfilled-bg); color: var(--text); font-size: var(--font-body); line-height: 1.6; }
+.trace-verdict p { margin: 0 0 var(--space-2); }
+.trace-verdict p:last-child { margin-bottom: 0; }
+.connection-trace details { margin-top: var(--space-3); }
+.connection-trace summary { cursor: pointer; color: var(--text-secondary); font-size: var(--font-table); font-weight: var(--weight-emphasis); }
+.trace-steps { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-2); }
+.trace-step { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: var(--font-table); }
+.trace-step p { margin: var(--space-1) 0 0; color: var(--text-secondary); line-height: 1.5; }
+.trace-step-head { display: flex; align-items: center; gap: var(--space-2); }
+.trace-step-title { font-weight: var(--weight-emphasis); color: var(--text); }
+.trace-step-status { margin-left: auto; font-size: var(--font-meta); color: var(--text-muted); }
+.trace-step.ok svg { color: var(--fulfilled-fg); }
+.trace-step.failed { border-color: var(--not-fulfilled-fg); }
+.trace-step.failed svg { color: var(--not-fulfilled-fg); }
+.trace-step.warning svg { color: var(--partial-fg); }
+.trace-step.info svg, .trace-step.skipped svg { color: var(--text-muted); }
+.trace-step dl { display: grid; grid-template-columns: minmax(9rem, max-content) 1fr; gap: 2px var(--space-3); margin: var(--space-2) 0 0; }
+.trace-step dl > div { display: contents; }
+.trace-step dt { color: var(--text-muted); }
+.trace-step dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .trace-step dl { grid-template-columns: 1fr; } .trace-step dd { margin-bottom: var(--space-1); } }

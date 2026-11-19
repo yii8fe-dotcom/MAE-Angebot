@@ -60,7 +60,8 @@
 .sidebar .nav-item:focus-visible { outline-offset: -3px; }
 .nav-count { margin-left: auto; font-size: var(--font-meta); }
 .sidebar-bottom { padding-top: var(--space-3); border-top: 1px solid var(--nav-active); }
-.sidebar-bottom .nav-item svg:last-child { margin-left: auto; }
+/* Only an explicit trailing icon moves right; a lone leading icon (Einstellungen) stays left. */
+.nav-item .nav-trailing { margin-left: auto; }
 .desktop-controls { display: grid; gap: var(--space-2); }
 .desktop-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0 var(--space-3) var(--space-2); }
 .desktop-actions .text-button { color: inherit; font-size: var(--font-meta); }

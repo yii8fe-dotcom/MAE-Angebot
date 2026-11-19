@@ -7,13 +7,15 @@ import os
 import re
 import sys
 import threading
+import time
 from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from . import diagnostics
+from . import connection_trace, diagnostics
+from .connection_trace import ConnectionTrace, clean
 from .copilot_models import available_models, model_choice, session_options
 from .diagnostic_errors import error_evidence
 from .diagnostic_runtime import (
@@ -24,7 +26,9 @@ from .diagnostic_runtime import (
 from .diagnostics import operation
 from .model_transport import ModelTransport
 from .prompts import SYSTEM_PROMPT, build_prompt, parse_assessment
+from .release import release_version
 from .store import DATA_DIR
+from .system_proxy import runtime_proxy_environment
 
 _runtime_clients = WeakKeyDictionary()
 
@@ -180,6 +184,7 @@ def new_client(*, transport: Literal["auto", "websocket", "http"] = "auto"):
         # if the settings change while the client is running.
         client._mae_github_token = token
         client._mae_model_transport = handler
+        client._mae_connection = connection
         configured_env = runtime_environment()
         _runtime_clients[client] = {
             "connection": connection,
@@ -231,18 +236,43 @@ async def _observe_runtime_status(client):
         )
 
 
+async def _runtime_proxy(supplied):
+    """The runtime reads only HTTP(S)_PROXY; give it the proxy MAE's own requests use."""
+    try:
+        added, route = await asyncio.to_thread(runtime_proxy_environment, supplied)
+    except Exception as exc:  # noqa: BLE001 — without a decision the runtime keeps its own default
+        return {}, {"source": "unknown", "proxy": None, "error": type(exc).__name__}
+    return added, route
+
+
 async def start_client(client):
     """Preserve SDK startup semantics and make the supplied child environment explicit."""
     evidence = _client_evidence(client)
-    connection, previous_env = None, None
+    connection, previous_env, added = getattr(client, "_mae_connection", None), None, {}
+    if connection is None and evidence is not None:
+        connection = evidence.get("connection")
+    if connection is not None:
+        try:
+            base = dict(os.environ if connection.env is None else connection.env)
+        except Exception:  # noqa: BLE001 — an unusual connection object keeps the SDK default
+            base = dict(os.environ)
+        added, route = await _runtime_proxy(base)
+        with suppress(Exception):
+            client._mae_proxy_route = route
+        logging.getLogger(__name__).info(
+            "Proxy der Copilot-Komponente: %s (Quelle: %s)",
+            route.get("proxy") or "keiner, direkte Verbindung",
+            route.get("source"),
+        )
     try:
-        if evidence is not None:
-            connection = evidence["connection"]
+        if connection is not None:
             previous_env = connection.env
             # The SDK otherwise performs this exact copy just before Popen. Stdio
             # startup has no intervening await before the process is spawned.
             supplied = dict(os.environ if previous_env is None else previous_env)
+            supplied.update(added)
             connection.env = supplied
+        if evidence is not None:
             _runtime_event(
                 "runtime.environment",
                 {
@@ -350,6 +380,27 @@ def friendly_error(exc: Exception) -> str:
         for s in ("service unavailable", "bad gateway", "gateway timeout", "internal server error")
     ):
         return "GitHub Copilot ist gerade nicht erreichbar (Serverfehler). Am GitHub-Zugang liegt das nicht; bitte später erneut versuchen."
+    # The runtime's own network errors (Rust/hyper and Windows socket wording).
+    if any(
+        s in text
+        for s in (
+            "error sending request",
+            "tcp connect error",
+            "failed to lookup address",
+            "dns error",
+            "getaddrinfo",
+            "connection timed out",
+            "network is unreachable",
+            "no route to host",
+            "os error 10060",
+            "os error 10061",
+            "os error 10065",
+            "econnrefused",
+            "etimedout",
+            "enotfound",
+        )
+    ):
+        return "Die Verbindung zu GitHub ist auf dem Netzwerkweg gescheitert (Netzwerk, Proxy oder Firewall). Am GitHub-Zugang liegt das nicht."
     if any(
         s in text
         for s in (
@@ -377,16 +428,24 @@ async def _log_runtime_auth_status(client):
     try:
         status = await asyncio.wait_for(client.get_auth_status(), 5)
         message = getattr(status, "statusMessage", None)
+        facts = {
+            "isAuthenticated": getattr(status, "isAuthenticated", None),
+            "authType": getattr(status, "authType", None),
+            "host": getattr(status, "host", None),
+            "login": getattr(status, "login", None),
+            "statusMessage": message if isinstance(message, str) else None,
+        }
         logging.getLogger(__name__).info(
             "Anmeldestatus der Copilot-Komponente (nur Diagnose, entscheidet nichts): "
             "angemeldet=%s Art=%s Server=%s Hinweis=%s",
-            getattr(status, "isAuthenticated", None),
-            getattr(status, "authType", None),
-            getattr(status, "host", None),
-            message[:300] if isinstance(message, str) else None,
+            facts["isAuthenticated"],
+            facts["authType"],
+            facts["host"],
+            clean(message, 300),
         )
-    except Exception:  # noqa: BLE001, S110 — includes timeouts; never affects the check
-        pass
+        return facts
+    except Exception:  # noqa: BLE001 — includes timeouts; never affects the check
+        return None
 
 
 def _log_connection_failure(exc):
@@ -412,7 +471,16 @@ def _log_connection_failure(exc):
         pass
 
 
-async def check_connection():
+async def _local_trace_facts(trace, token):
+    """Version, token, environment, Windows proxy, policy and route; never fails the check."""
+    try:
+        await asyncio.to_thread(trace.collect_local, token)
+        return await asyncio.to_thread(trace.route)
+    except Exception:  # noqa: BLE001 — facts only add evidence
+        return None
+
+
+async def check_connection(origin="browser"):
     if not configured():
         return {
             "configured": False,
@@ -420,19 +488,40 @@ async def check_connection():
             "models": [],
             "message": "Noch kein GitHub-Copilot-Zugang konfiguriert. Die Demo funktioniert ohne Anmeldung.",
         }
+    token = configured_token()
+    trace = ConnectionTrace(release_version(), origin)
+    trace.token = token
+
+    async def evidence():
+        route = await _local_trace_facts(trace, token)
+        return await connection_trace.github_probes(token, route)
+
+    # While the runtime starts, MAE collects the local facts and asks GitHub itself
+    # over the same route, so a failure can be pinned to network, token, Copilot
+    # access or the runtime, without delaying the check.
+    probes = asyncio.create_task(evidence())
     client = None
+    phase = "runtime_start"
+    result = None
     try:
         async with asyncio.timeout(45):
             client = new_client()
+            started = time.monotonic()
             await start_client(client)
+            trace.runtime_started(
+                getattr(client, "_mae_proxy_route", None), time.monotonic() - started
+            )
             # auth.getStatus reports the runtime's own login, which can read as
-            # unauthenticated for a working token. It is logged for support but
+            # unauthenticated for a working token. It is recorded for support but
             # never decides; listing models with the token is the real check.
-            await _log_runtime_auth_status(client)
+            phase = "runtime_auth"
+            trace.runtime_auth(await _log_runtime_auth_status(client))
+            phase = "models"
             models = await available_models(client)
             choices = [model_choice(model) for model in models.values()]
+            trace.models_ok(choices, getattr(client, "_mae_catalogue_states", None))
             catalogue_available = any(m["id"] != "auto" for m in choices)
-            return {
+            result = {
                 "configured": True,
                 "connected": bool(choices),
                 "models": choices,
@@ -447,15 +536,22 @@ async def check_connection():
             }
     except Exception as exc:  # noqa: BLE001 — public boundary sanitizes SDK errors and credentials
         _log_connection_failure(exc)
-        return {
-            "configured": True,
-            "connected": False,
-            "models": [],
-            "message": friendly_error(exc),
-        }
+        message = friendly_error(exc)
+        with suppress(Exception):
+            trace.runtime_failed(phase, exc, message)
+        result = {"configured": True, "connected": False, "models": [], "message": message}
     finally:
         if client:
             await stop_client(client)
+    try:
+        trace.probes_done(await connection_trace.finish_probes(probes))
+        data = trace.conclude(result["connected"], result["message"])
+        connection_trace.log_trace(data)
+        await asyncio.to_thread(connection_trace.save, data)
+        result["trace"] = {**data, "text": connection_trace.render_text(data)}
+    except Exception:
+        logging.getLogger(__name__).exception("Prüfprotokoll konnte nicht erstellt werden")
+    return result
 
 
 class CopilotEvaluator:

@@ -261,7 +261,14 @@ class DesktopWindow:
             except Exception:
                 logging.getLogger(__name__).exception("Verbindungsprüfung fehlgeschlagen")
                 result = {"connected": False, "message": "Die Verbindungsprüfung wurde beendet."}
-            feedback.set(result["message"])
+            verdict = (result.get("trace") or {}).get("verdict") or {}
+            feedback.set(
+                result["message"]
+                if result["connected"] or not verdict.get("cause")
+                else f"Nicht verbunden.\n\nUrsache: {verdict['cause']}\n\n"
+                f"Behebung: {verdict['fix']}\n\n"
+                "Das vollständige Prüfprotokoll steht in MAE unter „Copilot verbinden“ und im Diagnose-Export."
+            )
             save.configure(state="normal")
             remove.configure(state="normal")
             token.set("")

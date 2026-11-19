@@ -7,6 +7,7 @@ import type { ConnectionTestState, Transport, TransportResult } from "../connect
 import { AnalysisOptionsFields } from "../components/ModelOptionsFields";
 import { DesktopControls, useDesktop } from "../components/DesktopControls";
 import { DiagnosticDownload } from "../components/DiagnosticDownload";
+import { ConnectionTracePanel } from "../components/ConnectionTracePanel";
 
 const transportName = { http: "HTTP", websocket: "WebSocket" };
 const seconds = (value: number | null) => value === null ? "unbekannt"
@@ -189,6 +190,7 @@ export function ConnectionView({
           )}
           Verbindung prüfen
         </button>
+        {connection.configured && <ConnectionTracePanel trace={connection.trace} />}
         {connection.connected && !state.confirmLive && <AnalysisOptionsFields state={state} project={project} />}
         <ConnectionTestSection projectId={project.id} configured={connection.configured}
           analysisRunning={project.run.status === "running"} model={state.model} options={state.modelOptions} />

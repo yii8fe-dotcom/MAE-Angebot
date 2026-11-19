@@ -9,6 +9,23 @@ from app.exports import catalog_workbook
 from app.store import ProjectStore
 
 
+@pytest.fixture(autouse=True)
+def no_machine_network_checks(monkeypatch):
+    """Tests never evaluate this computer's proxy script, probe GitHub or keep check logs."""
+    from app import connection_trace, system_proxy
+
+    async def no_probes(token, proxy):
+        return None
+
+    monkeypatch.setattr(system_proxy, "_settings_or_none", lambda: None)
+    monkeypatch.setattr(
+        system_proxy, "direct_reachable", lambda host, port=443, timeout=3: (True, "Test")
+    )
+    monkeypatch.setattr(connection_trace, "github_probes", no_probes)
+    monkeypatch.setattr(connection_trace, "_store_path", lambda: None)
+    system_proxy.clear_cache()
+
+
 @pytest.fixture
 def scan_pdf():
     pages = []

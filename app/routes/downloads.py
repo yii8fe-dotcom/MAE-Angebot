@@ -3,6 +3,7 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
+from ..connection_trace import recent as recent_connection_checks
 from ..demo import create_demo
 from ..diagnostics import export_diagnostics
 from ..evaluation_export import evaluation_workbook
@@ -17,6 +18,9 @@ def diagnostics(project_id: str, request: Request):
     store = request.app.state.store
     project = store.get(project_id)
     report = export_diagnostics(store.directory, project_id)
+    # Connection checks belong to the computer, not the project; the export is
+    # what users send in, so it carries the latest checks with their causes.
+    report["connection_checks"] = recent_connection_checks()
     if project.run.analysis_mode == "catalogue_batched":
         report["catalogue_comparison"] = comparison_diagnostics(project)
     return Response(

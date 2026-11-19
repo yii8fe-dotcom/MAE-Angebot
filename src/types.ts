@@ -182,12 +182,32 @@ export type CopilotModel = {
   context_tiers?: { id: ContextTier; context_tokens: number | null; max_prompt_tokens?: number | null }[];
   notices?: string[];
 };
+export type TraceValue = string | number | boolean | null | TraceValue[] | { [key: string]: TraceValue };
+export type ConnectionTraceStep = {
+  key: string;
+  title: string;
+  status: "ok" | "warning" | "failed" | "info" | "skipped";
+  summary: string;
+  facts: Record<string, TraceValue>;
+  after_seconds: number;
+};
+/** Step-by-step record of one connection check, with its cause and fix. */
+export type ConnectionTrace = {
+  id: string;
+  started_at: string;
+  release: string | null;
+  connected: boolean;
+  steps: ConnectionTraceStep[];
+  verdict: { category: string; cause: string; fix: string } | null;
+  text: string;
+};
 export type Connection = {
   configured: boolean;
   connected: boolean;
   models: CopilotModel[];
   catalogue_available?: boolean;
   message: string;
+  trace?: ConnectionTrace;
   /** Random id that changes whenever the token changes; never derived from it. */
   credential?: string;
   profile_consent?: boolean;

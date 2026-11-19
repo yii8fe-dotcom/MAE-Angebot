@@ -212,7 +212,9 @@ class DesktopServer:
     def check_connection(self):
         from .copilot_adapter import check_connection
 
-        self.connection_check = asyncio.run_coroutine_threadsafe(check_connection(), self.loop)
+        self.connection_check = asyncio.run_coroutine_threadsafe(
+            check_connection("settings_window"), self.loop
+        )
         return self.connection_check
 
     def stop(self):

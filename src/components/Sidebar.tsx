@@ -77,7 +77,7 @@ export function Sidebar({ state }: { state: ComparisonController }) {
         >
           <PlugZap size={19} />
           {connection.connected ? "Copilot verbunden" : "Copilot verbinden"}
-          <ArrowUpRight size={15} />
+          <ArrowUpRight size={15} className="nav-trailing" />
         </button>
         <AppVersion />
       </div>

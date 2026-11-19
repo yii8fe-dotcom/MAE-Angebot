@@ -58,6 +58,9 @@ def prepare(profile: Path):
 
     profile.mkdir(parents=True, exist_ok=True)
     removed = drop_foreign_github_environment()
+    from .connection_trace import remember_dropped_environment
+
+    remember_dropped_environment(removed)
     if removed:
         logging.getLogger(__name__).info(
             "Nicht übernommene GitHub-Umgebungsvariablen dieses Windows-Kontos: %s",

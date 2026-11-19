@@ -73,6 +73,19 @@ async def available_models(client):
     token = getattr(client, "_mae_github_token", None) or os.environ.get("COPILOT_GITHUB_TOKEN")
     result = await client.rpc.models.list(ModelsListRequest(git_hub_token=token))
     remember_model_catalogue(client, result.models)
+    states = {}
+    for model in result.models:
+        state = (
+            "enabled"
+            if not model.policy
+            else getattr(model.policy.state, "value", model.policy.state)
+        )
+        states[str(state)] = states.get(str(state), 0) + 1
+    try:
+        # Raw catalogue before the policy filter, for the connection trace.
+        client._mae_catalogue_states = states
+    except AttributeError:
+        pass
     return {
         model.id: model
         for model in result.models
