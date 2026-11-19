@@ -22,7 +22,7 @@ export function RequirementLinks({ requirements, supplier, results, showTitles, 
           return (
             <button type="button" className="text-button" key={requirement.id}
               onClick={() => onDetail({ requirement, supplier })}>
-              {requirement.id} · {showTitles && requirement.title + " · "}
+              {requirement.reference ?? requirement.id} · {showTitles && requirement.title + " · "}
               {result ? labels[result.status] : "ausstehend"}
               {result?.reviewed_at && " · manuell geprüft"}
               {showTitles && <ArrowUpRight size={13} />}

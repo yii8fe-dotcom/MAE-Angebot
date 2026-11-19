@@ -9,6 +9,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .models import LABELS
+from .requirement_order import display_order, results_in_display_order
 
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
 
@@ -111,7 +112,7 @@ def catalog_workbook(project):
     sheet = book.active
     sheet.title = "Anforderungen"
     sheet.append(["ID", "Titel", "Anforderung", "Kategorie", "Priorität"])
-    for req in project.requirements:
+    for req in display_order(project):
         sheet.append(
             [safe_cell(v) for v in [req.id, req.title, req.text, req.category, req.priority]]
         )
@@ -162,7 +163,7 @@ def export_workbook(project):
         ]
     )
     lookup = {(r.requirement_id, r.supplier_id): r for r in project.results}
-    for req in project.requirements:
+    for req in display_order(project):
         values = [req.id, req.text, req.priority]
         for supplier in project.suppliers:
             result = lookup.get((req.id, supplier.id))
@@ -185,7 +186,7 @@ def export_workbook(project):
         ]
     )
     docs = {d.id: d for d in project.documents}
-    for result in project.results:
+    for result in results_in_display_order(project):
         supplier = next(s for s in project.suppliers if s.id == result.supplier_id)
         evidence = []
         for item in result.evidence:

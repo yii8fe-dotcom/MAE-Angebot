@@ -258,6 +258,7 @@
   font-size: var(--font-meta);
   color: var(--text-muted);
 }
+.discuss-button { align-self: flex-start; margin-top: var(--space-2); }
 .detail-content hr {
   border: 0;
   border-top: 1px solid var(--border);

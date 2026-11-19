@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, BookOpen, LoaderCircle, Plus, Settings2, Square } from "lucide-react";
+import { ArrowUp, BookOpen, LoaderCircle, PencilLine, Plus, Settings2, Square } from "lucide-react";
 import { api } from "../api";
 import { updateSession, useSessionState } from "../sessionState";
 import type { ChatMessage, ChatState } from "../chatTypes";
@@ -45,6 +45,29 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
       messageArea.current.scrollTop = messageArea.current.scrollHeight;
   }, [messages.length, messages.at(-1)?.status, messages.at(-1)?.partial?.length]);
   const visible = state.view === "chat";
+  // The chat reports the saved revision. When it is newer (the chat changed something,
+  // here or in another tab), reload the comparison so every view shows it; a failed
+  // reload is tried again and then reported.
+  const savedRevision = chat?.revision ?? 0;
+  useEffect(() => {
+    if (savedRevision <= (project.revision ?? 1)) return;
+    let stopped = false;
+    let timer = 0;
+    const attempt = (left: number) => void state.reloadProject().then(ok => {
+      if (stopped || ok) return;
+      if (left > 0) timer = window.setTimeout(() => attempt(left - 1), 2000);
+      else setError("Der Vergleich wurde geändert, die Ansicht konnte aber nicht neu geladen werden. Bitte die Seite neu laden.");
+    });
+    attempt(5);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [savedRevision, project.revision]);
+  useEffect(() => {
+    // "Im Chat besprechen" fills the question; the cursor waits at its end.
+    const field = input.current;
+    if (!visible || !field || field.disabled) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [visible]);
   useLayoutEffect(() => {
     // The input grows with its text up to the CSS max-height, then scrolls.
     // The chat also mounts while hidden; a hidden field measures 0, so it keeps
@@ -154,7 +177,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
       {error && <div className="error-banner" role="alert">{error}</div>}
       <div className="chat-messages" ref={messageArea} onScroll={() => { const area = messageArea.current; if (area) followLatest.current = area.scrollHeight - area.scrollTop - area.clientHeight < 100; }} role="log" aria-label="Chatverlauf" aria-live="polite">
         {!messages.length && <div className="chat-empty">
-          <p>Frag alles zu diesem Vergleich. Der Chat kennt das gespeicherte Ergebnis und liest bei Bedarf in den Originaldokumenten nach.</p>
+          <p>Frag alles zu diesem Vergleich. Der Chat kennt das gespeicherte Ergebnis und liest bei Bedarf in den Originaldokumenten nach. Auf deine Anweisung ändert er Bewertungen und Punkte direkt, etwa „Stell ref-11f3a9 bei Lieferant B auf Erfüllt“.</p>
           <div className="chat-starters">{starters.map(({ label, question }) => <button key={label} disabled={!ready || posting} onClick={() => editQuestion(question)}>{label}</button>)}</div>
         </div>}
         {messages.map(message => <div key={message.id} className="chat-turn">
@@ -166,6 +189,10 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
               </>
               : message.status === "completed" ? <ChatAnswerText text={message.answer ?? ""} />
               : <p role="status">{message.error}</p>}
+            {!!message.changes?.length && <div className="chat-changes" role="status">
+              <strong><PencilLine size={15} aria-hidden="true" /> {message.changes.length === 1 ? "Geändert" : `${message.changes.length} Änderungen gespeichert`}</strong>
+              <ul>{message.changes.map((change, index) => <li key={index}>{change.summary}{change.title ? ` · ${change.title}` : ""}</li>)}</ul>
+            </div>}
             {message.citations.length > 0 && <details className="chat-citations"><summary><BookOpen size={16} /> {message.citations.length} {message.citations.length === 1 ? "Quelle" : "Quellen"}</summary>
               {message.citations.map((citation, index) => <div key={`${citation.source_id}-${index}`}><strong>[{index + 1}] {citation.label}</strong>{citation.quote && <blockquote>{citation.quote}</blockquote>}
                 {citation.document_id && project.documents.some(doc => doc.id === citation.document_id) && <button className="text-button" onClick={() => {
@@ -192,7 +219,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
               : <button type="submit" className="chat-send" aria-label="Mit Copilot fragen" title="Mit Copilot fragen (Enter)" disabled={!ready || stale || !question.trim() || posting}>{posting ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={19} />}</button>}
           </div>
         </div>
-        <p className="chat-hint">Enter sendet · Umschalt+Enter für neue Zeile · Copilot erhält das Vergleichsergebnis, deine Fragen und gelesene Dokumentabschnitte.</p>
+        <p className="chat-hint">Enter sendet · Umschalt+Enter für neue Zeile · Copilot erhält das Vergleichsergebnis, deine Fragen und gelesene Dokumentabschnitte und ändert auf Anweisung Bewertungen und Punkte.</p>
       </form>
       {source && <DocumentDrawer key={`${source.doc.id}:${source.page}`} doc={source.doc} projectId={project.id} initialPage={source.page} onClose={() => setSource(null)} />}
     </section>

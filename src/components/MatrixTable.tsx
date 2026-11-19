@@ -1,16 +1,19 @@
 import { ChevronRight, Search } from "lucide-react";
 import type { Detail, Project, Requirement } from "../types";
+import { RequirementSummary } from "./RequirementSummary";
 import { StatusBadge, statusLabel } from "./StatusBadge";
 
 export function MatrixTable({
   project,
   requirements,
   onDetail,
+  onDiscuss,
   onReset,
 }: {
   project: Project;
   requirements: Requirement[];
   onDetail: (detail: Detail) => void;
+  onDiscuss?: (requirement: Requirement) => void;
   onReset: () => void;
 }) {
   const results = new Map(
@@ -47,11 +50,7 @@ export function MatrixTable({
               }
             >
               <th scope="row" title={req.text}>
-                <strong>{req.title}</strong>
-                <small className="requirement-id">
-                  {req.id} <span>{req.category}</span>
-                  <b>{req.priority}</b>
-                </small>
+                <RequirementSummary requirement={req} onDiscuss={onDiscuss && (() => onDiscuss(req))} />
               </th>
               {project.suppliers.map((supplier) => {
                 const result = results.get(`${req.id}|${supplier.id}`);
@@ -63,7 +62,7 @@ export function MatrixTable({
                   <td key={supplier.id}>
                     <button
                       className="assessment-cell"
-                      aria-label={`${req.id}, ${supplier.name}: ${statusLabel(result?.status, active)} – Details öffnen`}
+                      aria-label={`${req.reference ?? req.id}, ${supplier.name}: ${statusLabel(result?.status, active)} – Details öffnen`}
                       onClick={() => onDetail({ requirement: req, supplier })}
                     >
                       <StatusBadge status={result?.status} running={active} />

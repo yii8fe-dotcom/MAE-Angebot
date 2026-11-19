@@ -5,6 +5,7 @@ import {
   CircleHelp,
   Clock3,
   FileText,
+  MessageSquare,
   ShieldCheck,
 } from "lucide-react";
 import { api, type ReviewRequest } from "../api";
@@ -95,12 +96,14 @@ export function AssessmentDrawer({
   onClose,
   onDocument,
   onUpdate,
+  onDiscuss,
 }: {
   project: Project;
   detail: Detail;
   onClose: () => void;
   onDocument: (doc: Doc, sectionId: string) => void;
   onUpdate: (project: Project) => void;
+  onDiscuss?: () => void;
 }) {
   const result = project.results.find(
     (r) =>
@@ -222,14 +225,21 @@ export function AssessmentDrawer({
     <Modal title="Bewertung im Detail" drawer onClose={onClose}>
       <div className="detail-content">
         <div className="detail-eyebrow">
-          {detail.requirement.id} <span>{detail.supplier.name}</span>
+          <span title={detail.requirement.id}>{detail.requirement.reference ?? detail.requirement.id}</span>
+          <span>{detail.supplier.name}</span>
         </div>
         <h3>{detail.requirement.title}</h3>
         <p className="requirement-full">{detail.requirement.text}</p>
         <div className="detail-meta">
           <span>{detail.requirement.priority}-Anforderung</span>
+          {detail.requirement.source_label && <span>Lastenheft {detail.requirement.source_label}</span>}
           <span>{detail.requirement.source}</span>
         </div>
+        {onDiscuss && (
+          <button type="button" className="button secondary discuss-button" onClick={onDiscuss}>
+            <MessageSquare size={15} aria-hidden="true" /> Im Chat besprechen
+          </button>
+        )}
         {detail.requirement.conditions && (
           <p className="field-hint">
             <strong>Geltende Bedingungen:</strong>{" "}

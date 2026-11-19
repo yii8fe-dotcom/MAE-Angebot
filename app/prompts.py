@@ -73,7 +73,11 @@ def normalized(text: str) -> str:
     return " ".join(text.split())
 
 
-def validate_assessment(assessment: Assessment, project: Project, supplier_id: str) -> Assessment:
+def verified_evidence(evidence_list, project: Project, supplier_id: str):
+    """Every quote must stand in the specification or this supplier's offer.
+
+    Returns the quotes from the offer. Raises ValueError for any other quote.
+    """
     supplier = next(s for s in project.suppliers if s.id == supplier_id)
     allowed = {
         d.id: d
@@ -82,7 +86,7 @@ def validate_assessment(assessment: Assessment, project: Project, supplier_id: s
         and (d.kind == "reference" or d.id in (supplier.document_ids or [supplier.document_id]))
     }
     offer_evidence = []
-    for evidence in assessment.evidence:
+    for evidence in evidence_list:
         doc = allowed.get(evidence.document_id)
         section = (
             next((s for s in doc.sections if s.id == evidence.section_id), None) if doc else None
@@ -93,6 +97,11 @@ def validate_assessment(assessment: Assessment, project: Project, supplier_id: s
             )
         if doc.id in (supplier.document_ids or [supplier.document_id]):
             offer_evidence.append(evidence)
+    return offer_evidence
+
+
+def validate_assessment(assessment: Assessment, project: Project, supplier_id: str) -> Assessment:
+    offer_evidence = verified_evidence(assessment.evidence, project, supplier_id)
     if assessment.status != "not_evidenced" and not offer_evidence:
         raise ValueError(
             "Für diese Bewertung fehlt ein verifizierbarer Beleg aus dem Lieferantenangebot."

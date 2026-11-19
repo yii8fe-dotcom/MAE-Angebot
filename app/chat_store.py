@@ -70,6 +70,14 @@ class ChatStore:
             )
         return value
 
+    def follow(self, identifier, source_key, revision):
+        """A change made from this chat moves the chat along to the new revision."""
+        with self.connect() as db:
+            db.execute(
+                "UPDATE conversations SET source_key=?, revision=? WHERE id=?",
+                (source_key, revision, identifier),
+            )
+
     def conversation(self, project_id, identifier):
         with self.connect() as db:
             row = db.execute(

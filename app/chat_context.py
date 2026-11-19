@@ -1,8 +1,10 @@
-"""Read-only access to one analysis snapshot for the chat; no file paths or external tools.
+"""Access to one analysis snapshot for the chat; no file paths or external tools.
 
 The chat starts with a briefing of the whole saved comparison (as much as fits the
 model's context) and reads original document sections on demand. Answers cite
 records with [[source_id]] marks, which become numbered, clickable sources.
+Requirements carry their short reference (e.g. ref-11f3a9), the same one the
+lists show, so the user and the model name them alike.
 """
 
 import json
@@ -13,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from .budgeting import estimate_tokens
 from .decision import calculate_decision
+from .requirement_order import display_order, find_requirements, short_references
 from .retrieval import document_fragments, fingerprint, partition_text
 
 STATUS_LABELS = {
@@ -24,6 +27,7 @@ STATUS_LABELS = {
 }
 KIND_LABELS = {"reference": "Lastenheft", "offer": "Angebot", "catalog": "Katalog"}
 CITATION = re.compile(r"\[\[([^\[\]\n]{1,600})\]\]")
+SHORT_MARK = re.compile(r"^(requirement|result):(ref-[0-9a-fA-F]{4,24})(:.*)?$")
 SNIPPET = 160
 
 
@@ -63,6 +67,7 @@ class AnalysisContext:
         self.read_limit = None
         self.on_activity = on_activity or (lambda _text: None)
         self.supplier_names = {s.id: s.name for s in project.suppliers}
+        self.references = short_references(project.requirements)
         self.document_owner = {
             document_id: supplier.id
             for supplier in project.suppliers
@@ -91,16 +96,21 @@ class AnalysisContext:
         for requirement in project.requirements:
             add(
                 "requirement:" + requirement.id,
-                f"{requirement.id} · {requirement.title}",
+                f"{self.references[requirement.id]} · {requirement.title}",
                 "requirement",
-                json.dumps(requirement.model_dump(), ensure_ascii=False),
+                json.dumps(
+                    {"reference": self.references[requirement.id], **requirement.model_dump()},
+                    ensure_ascii=False,
+                ),
             )
         for result in project.results:
             data = result.model_dump(exclude={"input_fingerprint", "review_source_fingerprint"})
             data["supplier_name"] = self.supplier_names.get(result.supplier_id, result.supplier_id)
+            reference = self.references.get(result.requirement_id, result.requirement_id)
+            data["reference"] = reference
             add(
                 f"result:{result.requirement_id}:{result.supplier_id}",
-                f"{result.requirement_id} · {data['supplier_name']}",
+                f"{reference} · {data['supplier_name']}",
                 "assessment",
                 json.dumps(data, ensure_ascii=False),
                 supplier_id=result.supplier_id,
@@ -255,12 +265,16 @@ class AnalysisContext:
                     )
         if level < 4:
             results = {(r.requirement_id, r.supplier_id): r for r in project.results}
-            lines += ["", "## Anforderungen und Bewertung je Lieferant"]
-            for requirement in project.requirements:
+            lines += [
+                "",
+                "## Anforderungen und Bewertung je Lieferant (Reihenfolge des Lastenhefts)",
+            ]
+            for requirement in display_order(project):
+                reference = self.references[requirement.id]
                 lines.append(
-                    f"### {requirement.id} · {requirement.title} "
+                    f"### {reference} · {requirement.title} "
                     f"({requirement.priority}, {requirement.category}) "
-                    f"[[requirement:{requirement.id}]]"
+                    f"[[requirement:{reference}]]"
                 )
                 if level < 2:
                     lines.append(_one_line(requirement.text))
@@ -271,7 +285,7 @@ class AnalysisContext:
                         continue
                     line = (
                         f"- {supplier.name}: {STATUS_LABELS.get(result.status, result.status)} "
-                        f"[[result:{requirement.id}:{supplier.id}]]"
+                        f"[[result:{reference}:{supplier.id}]]"
                     )
                     if level < 3:
                         line += f" – {_one_line(result.rationale)}"
@@ -292,7 +306,9 @@ class AnalysisContext:
                 about = ", ".join(
                     part
                     for part in (
-                        issue.requirement_id,
+                        self.references.get(issue.requirement_id, issue.requirement_id)
+                        if issue.requirement_id
+                        else None,
                         names.get(issue.supplier_id) if issue.supplier_id else None,
                         issue.criterion_id,
                     )
@@ -308,7 +324,33 @@ class AnalysisContext:
 
     def resolve(self, source_id):
         source_id = source_id.strip()
+        record = self.records.get(source_id) or self.records.get(source_id + ":0")
+        if record is not None:
+            return record
+        source_id = self.expand(source_id)
         return self.records.get(source_id) or self.records.get(source_id + ":0")
+
+    def expand(self, source_id):
+        """Turn a short reference inside a requirement or result mark into the full ID."""
+        match = SHORT_MARK.match(source_id)
+        if not match:
+            return source_id
+        kind, reference, rest = match.groups()
+        found = find_requirements(self.project.requirements, reference)
+        return f"{kind}:{found[0].id}{rest or ''}" if len(found) == 1 else source_id
+
+    def locate(self, source_id):
+        """Document and section of a document excerpt, for evidence the chat attaches."""
+        record = self.resolve(source_id)
+        if record is None or record["kind"] != "document" or not record.get("section_id"):
+            return None
+        return record["document_id"], record["section_id"]
+
+    def reload(self, project):
+        """Follow a change the chat made; the session's read budget keeps counting."""
+        read_tokens, read_limit, on_activity = self.read_tokens, self.read_limit, self.on_activity
+        self.__init__(project, on_activity)
+        self.read_tokens, self.read_limit = read_tokens, read_limit
 
     def _supplier_ids(self, supplier):
         if not supplier:

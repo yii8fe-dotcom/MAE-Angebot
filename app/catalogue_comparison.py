@@ -237,7 +237,7 @@ def current_human_review(project, result):
     """A human finding stays bound to unchanged factual sources, not to model or plan."""
     if not human_review(result) or not result.review_source_fingerprint:
         return False
-    from .prompts import validate_assessment
+    from .prompts import verified_evidence
 
     try:
         if result.review_source_fingerprint != review_source_fingerprint(
@@ -246,7 +246,9 @@ def current_human_review(project, result):
             return False
         # Section IDs can change without a new file version (e.g. a newer Word
         # importer). The review's quotes must still exist in the current originals.
-        validate_assessment(result, project, result.supplier_id)
+        # A person may decide without an offer quote (e.g. after a phone call), so
+        # only the quotes that were given are checked.
+        verified_evidence(result.evidence, project, result.supplier_id)
     except (ValueError, StopIteration):
         return False
     return True

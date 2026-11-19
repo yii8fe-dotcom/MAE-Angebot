@@ -39,6 +39,9 @@
 .chat-answer-text.streaming > :last-child::after { content: "\258D"; color: var(--accent); margin-left: 2px; }
 .chat-answer-text strong { font-size: inherit; }
 .chat-working { display: flex; gap: 9px; align-items: center; font-size: var(--font-body); color: var(--text-muted); }
+.chat-changes { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--border); border-left: 3px solid var(--fulfilled-fg); border-radius: 0 8px 8px 0; background: var(--surface); font-size: var(--font-table); }
+.chat-changes strong { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.chat-changes ul { margin: 6px 0 0; padding-left: 20px; color: var(--text-secondary); }
 .chat-citations { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); margin-top: 14px; padding: 12px 15px; }
 .chat-citations summary { cursor: pointer; font-size: var(--font-table); color: var(--accent); }
 .chat-citations summary svg { vertical-align: middle; margin-right: 6px; }

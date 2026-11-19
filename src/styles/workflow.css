@@ -74,17 +74,11 @@
 }
 .workflow-title {
   flex: 1;
+  min-width: 0;
 }
-.workflow-title small {
-  display: block;
-  font-size: var(--font-meta);
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-.workflow-title strong {
-  font-size: var(--font-table);
-  font-weight: 500;
-  color: var(--text-muted);
+.workflow-title .requirement-title {
+  font-size: 0.9375rem;
+  line-height: var(--line-body);
 }
 .workflow-suppliers {
   display: flex;

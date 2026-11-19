@@ -4,6 +4,7 @@ import json
 
 from .decision import calculate_decision
 from .models import LABELS
+from .requirement_order import display_order, results_in_display_order
 from .scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
 
@@ -42,6 +43,7 @@ def append_matrix_sheets(book, project, write, style):
     matrix = project.matrix
     if not matrix:
         return
+    ordered_results = results_in_display_order(project)
     summary = calculate_decision(
         matrix,
         project.suppliers,
@@ -135,7 +137,7 @@ def append_matrix_sheets(book, project, write, style):
             } | set(criterion.requirement_ids)
             statuses = [
                 f"{r.requirement_id}: {LABELS[r.status]}"
-                for r in project.results
+                for r in ordered_results
                 if r.supplier_id == row.supplier_id and r.requirement_id in requirement_ids
             ]
             review = scores.get((row.supplier_id, criterion.id))
@@ -289,7 +291,7 @@ def append_evidence_sheets(book, project, write, style):
         ]
     )
     docs = {d.id: d for d in project.documents}
-    for result in project.results:
+    for result in results_in_display_order(project):
         for item in result.evidence:
             document = docs.get(item.document_id)
             write(
@@ -320,7 +322,7 @@ def append_evidence_sheets(book, project, write, style):
             "Referenzbelege",
         ]
     )
-    for requirement in project.requirements:
+    for requirement in display_order(project):
         write(
             reference,
             [
@@ -658,7 +660,7 @@ def append_pipeline_audit(book, project, write, style):
         )
     style(mappings, [30, 30, 90, 80, 70, 30, 30])
     conditions = new("Teilbedingungen")
-    for result in project.results:
+    for result in results_in_display_order(project):
         definitions = {
             c.id: c for c in project.analysis.condition_plans.get(result.requirement_id, [])
         }

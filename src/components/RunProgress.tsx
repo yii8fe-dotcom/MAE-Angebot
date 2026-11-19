@@ -127,7 +127,7 @@ export function RunProgress({ project }: { project: Project }) {
         ? "Angebotsaussagen erschließen"
         : run.stage === "reviewing"
           ? "Belege und Gegenbelege zusammenführen"
-          : `Prüfe ${requirement?.id ?? "Anforderungen"}${supplier ? " · " + supplier.name : ""}`;
+          : `Prüfe ${requirement?.reference ?? requirement?.id ?? "Anforderungen"}${supplier ? " · " + supplier.name : ""}`;
   return (
     <div className={"run-panel " + (run.status === "completed" ? "done" : "")}>
       <div className="run-line">

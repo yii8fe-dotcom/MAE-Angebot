@@ -20,7 +20,8 @@ import { WorkflowView } from "./views/WorkflowView";
 import { ConnectionView } from "./views/ConnectionView";
 import { DecisionView } from "./views/DecisionView";
 import { ChatView } from "./views/ChatView";
-import type { Detail, Doc } from "./types";
+import { chatTopic, discussInChat } from "./chatDraft";
+import type { Detail, Doc, Requirement, Supplier } from "./types";
 
 const headings = {
   chat: "Analyse-Chat",
@@ -43,6 +44,12 @@ export default function App() {
   const document = documentId?.project === project?.id ? project?.documents.find(d => d.id === documentId?.document) : null;
   const setDetail = (value: Detail | null) => setDetailIds(value && project ? { project: project.id, requirement: value.requirement.id, supplier: value.supplier.id } : null);
   const setDocument = (value: Doc | null, section?: string) => setDocumentId(value && project ? { project: project.id, document: value.id, section } : null);
+  const discuss = (requirement: Requirement, supplier?: Supplier) => {
+    if (!project) return;
+    discussInChat(project.id, chatTopic(requirement, supplier, project.suppliers));
+    setDetail(null);
+    state.setView("chat");
+  };
   useWebMcp(project);
   useWorkspacePosition(project?.id, view);
   return (
@@ -104,6 +111,7 @@ export default function App() {
                   state={state}
                   project={project}
                   onDetail={setDetail}
+                  onDiscuss={discuss}
                 />
               )}
               {view === "documents" && (
@@ -116,7 +124,7 @@ export default function App() {
                 />
               )}
               {view === "workflow" && (
-                <WorkflowView project={project} onDetail={setDetail} />
+                <WorkflowView project={project} onDetail={setDetail} onDiscuss={discuss} />
               )}
               <div hidden={view !== "decision"}>
                 <DecisionView
@@ -157,6 +165,7 @@ export default function App() {
           onUpdate={state.updateProject}
           onClose={() => setDetail(null)}
           onDocument={setDocument}
+          onDiscuss={() => discuss(detail.requirement, detail.supplier)}
         />
       )}
       {document && project && (

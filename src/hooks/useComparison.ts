@@ -4,6 +4,7 @@ import { compatibleModelOptions, startModelProblem } from "../modelOptions";
 import type { Connection, HistoryItem, ModelOptions, Project, View } from "../types";
 import type { WeightScenario } from "../matrixTypes";
 import { withValidMandatoryReviews } from "../matrixLogic";
+import { withReadingOrder } from "../requirementOrder";
 import { writeSession } from "../sessionState";
 import { loadWorkspaceProject, restoreWorkspace, runDefaults, workspaceDefaults, type AnalysisDefaults } from "../workspaceSession";
 
@@ -51,7 +52,8 @@ export function useComparison() {
   const refreshHistory = () =>
     api<HistoryItem[]>("/api/projects").then(setHistory);
   /** A late response never replaces another selected comparison or a newer saved state. */
-  function applyProject(next: Project, onlyNewer = false) {
+  function applyProject(received: Project, onlyNewer = false) {
+    const next = withReadingOrder(received);
     setProject((current) =>
       current && (current.id !== next.id || (next.revision ?? 1) < (current.revision ?? 1))
         ? current
@@ -61,16 +63,17 @@ export function useComparison() {
     );
   }
   /** Mutation routes return the raw project; the summary adds progress-only fields. */
-  function refreshSummary(id: string) {
-    void api<Project>("/api/projects/" + id + "?summary=true")
-      .then((next) => applyProject(next, true))
-      .catch(() => {});
+  function refreshSummary(id: string): Promise<boolean> {
+    return api<Project>("/api/projects/" + id + "?summary=true")
+      .then((next) => { applyProject(next, true); return true; })
+      .catch(() => false);
   }
   function updateProject(next: Project) {
     applyProject(next);
-    refreshSummary(next.id);
+    void refreshSummary(next.id);
   }
-  function selectProject(next: Project) {
+  function selectProject(received: Project) {
+    const next = withReadingOrder(received);
     setProject(next);
     setMode(next.run.mode ?? (next.is_demo ? "demo" : "copilot"));
     setOptions(next.run.mode === "copilot" ? runDefaults(next.run) : profileDefaults.current ?? runDefaults());
@@ -332,6 +335,8 @@ export function useComparison() {
     setConfirmLive,
     selectProject,
     updateProject,
+    /** Re-read the saved comparison, e.g. after the chat changed it. */
+    reloadProject: () => (project ? refreshSummary(project.id) : Promise.resolve(false)),
     refreshHistory,
     loadDemo,
     loadProject,

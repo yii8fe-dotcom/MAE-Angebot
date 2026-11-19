@@ -11,7 +11,7 @@ import {
   Square,
 } from "lucide-react";
 import type { ComparisonController } from "../hooks/useComparison";
-import { labels, type Detail, type Project } from "../types";
+import { labels, type Detail, type Project, type Requirement } from "../types";
 import { MatrixTable } from "../components/MatrixTable";
 import { ProjectSummary } from "../components/ProjectSummary";
 import { RunProgress } from "../components/RunProgress";
@@ -22,10 +22,12 @@ export function MatrixView({
   state,
   project,
   onDetail,
+  onDiscuss,
 }: {
   state: ComparisonController;
   project: Project;
   onDetail: (detail: Detail) => void;
+  onDiscuss?: (requirement: Requirement) => void;
 }) {
   const [search, updateSearch] = useSessionState(`matrix:${project.id}:search`, "");
   const [filter, updateFilter] = useSessionState(`matrix:${project.id}:filter`, "all");
@@ -40,7 +42,7 @@ export function MatrixView({
     () =>
       project.requirements.filter((r) => {
         if (
-          !(r.id + " " + r.title + " " + r.text + " " + r.category)
+          !(r.id + " " + r.title + " " + r.text + " " + r.category + " " + (r.source_label ?? ""))
             .toLocaleLowerCase("de")
             .includes(search.toLocaleLowerCase("de"))
         )
@@ -163,6 +165,7 @@ export function MatrixView({
             (currentPage + 1) * PAGE_SIZE,
           )}
           onDetail={onDetail}
+          onDiscuss={onDiscuss}
           onReset={() => {
             setSearch("");
             setFilter("all");

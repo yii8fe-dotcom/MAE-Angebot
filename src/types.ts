@@ -1,7 +1,7 @@
 import type { MatrixConfiguration } from "./matrixTypes";
 export type Status =
   "fulfilled" | "partial" | "not_fulfilled" | "not_evidenced" | "contradictory";
-export type Section = { id: string; label: string; text: string; kind?: string;
+export type Section = { id: string; label: string; text: string; kind?: string; page_number?: number | null;
   source_part?: string; source_path?: string; parent_id?: string | null; related_ids?: string[] };
 export type Doc = {
   id: string;
@@ -36,6 +36,9 @@ export type Requirement = {
   evidence?: { document_id: string; section_id: string; quote: string }[];
   conditions?: string;
   comparison_uncertainty?: string;
+  // Display only, set in the browser (requirementOrder.ts); never sent back.
+  reference?: string;
+  source_label?: string | null;
 };
 export type Supplier = {
   id: string;

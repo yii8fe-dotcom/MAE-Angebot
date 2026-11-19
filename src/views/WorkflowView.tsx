@@ -1,12 +1,15 @@
 import { Check, Workflow } from "lucide-react";
-import type { Detail, Project } from "../types";
+import type { Detail, Project, Requirement } from "../types";
+import { RequirementSummary } from "../components/RequirementSummary";
 import { StatusBadge } from "../components/StatusBadge";
 export function WorkflowView({
   project,
   onDetail,
+  onDiscuss,
 }: {
   project: Project;
   onDetail: (detail: Detail) => void;
+  onDiscuss?: (requirement: Requirement) => void;
 }) {
   const results = new Map(
     project.results.map((r) => [`${r.requirement_id}|${r.supplier_id}`, r]),
@@ -66,16 +69,13 @@ export function WorkflowView({
                 )}
               </span>
               <div className="workflow-title">
-                <small>
-                  {req.id} · {req.category}
-                </small>
-                <strong>{req.title}</strong>
+                <RequirementSummary requirement={req} onDiscuss={onDiscuss && (() => onDiscuss(req))} />
               </div>
               <div className="workflow-suppliers">
                 {project.suppliers.map(s => (
                   <button
                     key={s.id}
-                    aria-label={`${req.id} bei ${s.name} prüfen`}
+                    aria-label={`${req.reference ?? req.id} bei ${s.name} prüfen`}
                     title={s.name}
                     onClick={() => onDetail({ requirement: req, supplier: s })}
                   >
