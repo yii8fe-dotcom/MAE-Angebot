@@ -15,7 +15,9 @@ from urllib.parse import quote
 from .paths import data_directory, resource_root
 
 ROOT = resource_root()
-DEFAULT_BUNDLE = ROOT / "saved-runs/adler-2026-09-22"
+# No recorded comparison ships with the application; a bundle is only loaded when
+# one is passed explicitly.
+DEFAULT_BUNDLE = None
 
 
 def filesystem_path(path):
@@ -153,7 +155,10 @@ def hydrate_empty_data(directory, bundle=None):
     directory = Path(directory).resolve()
     if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
         return False
-    bundle = Path(bundle) if bundle is not None else DEFAULT_BUNDLE
+    bundle = bundle if bundle is not None else DEFAULT_BUNDLE
+    if bundle is None:
+        return False
+    bundle = Path(bundle)
     if not (bundle / "MANIFEST.json").is_file():
         return False
     manifest, raw = verify_bundle(

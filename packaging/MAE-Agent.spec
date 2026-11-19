@@ -1,7 +1,5 @@
 # Executed by PyInstaller on Windows with the locked project build environment.
 import os
-import json
-import zipfile
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
@@ -16,22 +14,6 @@ data = [
     (str(inputs / "runtime-manifest.json"), "."),
     (str(inputs / "licenses"), "licenses"),
 ]
-saved_run = root / "saved-runs" / "adler-2026-09-22"
-saved_manifest = saved_run / "MANIFEST.json"
-saved_archive = saved_run / "run-archive.zip"
-try:
-    manifest = json.loads(saved_manifest.read_text(encoding="utf-8"))
-    with zipfile.ZipFile(saved_archive) as archive:
-        has_project = "run-01/final/project.json" in archive.namelist()
-    if manifest.get("archive") == saved_archive.name and has_project:
-        data.extend(
-            [
-                (str(saved_manifest), "saved-runs/adler-2026-09-22"),
-                (str(saved_archive), "saved-runs/adler-2026-09-22"),
-            ]
-        )
-except (OSError, ValueError, KeyError, zipfile.BadZipFile):
-    pass
 binaries = []
 hidden = collect_submodules("uvicorn")
 # Written by scripts/build_windows.py from the release tag; imported lazily.
