@@ -28,7 +28,7 @@ from .model_transport import ModelTransport
 from .prompts import SYSTEM_PROMPT, build_prompt, parse_assessment
 from .release import release_version
 from .store import DATA_DIR
-from .system_proxy import runtime_proxy_environment
+from .system_proxy import apply_environment, runtime_proxy_environment
 
 _runtime_clients = WeakKeyDictionary()
 
@@ -237,7 +237,7 @@ async def _observe_runtime_status(client):
 
 
 async def _runtime_proxy(supplied):
-    """The runtime reads only HTTP(S)_PROXY; give it the proxy MAE's own requests use."""
+    """The runtime reads only HTTP(S)_PROXY; give it the route MAE's own requests use."""
     try:
         added, route = await asyncio.to_thread(runtime_proxy_environment, supplied)
     except Exception as exc:  # noqa: BLE001 — without a decision the runtime keeps its own default
@@ -260,17 +260,19 @@ async def start_client(client):
         with suppress(Exception):
             client._mae_proxy_route = route
         logging.getLogger(__name__).info(
-            "Proxy der Copilot-Komponente: %s (Quelle: %s)",
+            "Proxy der Copilot-Komponente: %s (Quelle: %s)%s",
             route.get("proxy") or "keiner, direkte Verbindung",
             route.get("source"),
+            f", ersetzt {route['replaced']}, der nicht durchkommt" if route.get("replaced") else "",
         )
     try:
         if connection is not None:
             previous_env = connection.env
             # The SDK otherwise performs this exact copy just before Popen. Stdio
             # startup has no intervening await before the process is spawned.
-            supplied = dict(os.environ if previous_env is None else previous_env)
-            supplied.update(added)
+            supplied = apply_environment(
+                dict(os.environ if previous_env is None else previous_env), added
+            )
             connection.env = supplied
         if evidence is not None:
             _runtime_event(

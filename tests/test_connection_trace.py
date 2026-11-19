@@ -17,6 +17,7 @@ from tests.test_copilot_models import CatalogueClient, model_fixture
 TOKEN = "github_pat_" + "Q" * 22 + "_" + "Z" * 59
 # conftest replaces both with offline stand-ins; these tests exercise the real ones.
 REAL_DIRECT_REACHABLE = system_proxy.direct_reachable
+REAL_PROXY_REACHES = system_proxy.proxy_reaches
 REAL_GITHUB_PROBES = connection_trace.github_probes
 REAL_ASYNC_CLIENT = httpx.AsyncClient
 
@@ -187,6 +188,203 @@ def test_blocked_direct_route_makes_mae_use_the_proxy_script(monkeypatch):
 
 def block_page_socket(raw, server_hostname):
     return FakeTls(BLOCK_PAGE)
+
+
+# A proxy variable that does not get through ---------------------------------
+
+
+class FakeProxySocket:
+    """The connection to an HTTP proxy that answers CONNECT with ``answer``."""
+
+    def __init__(self, answer):
+        self.answer, self.sent = answer, b""
+
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
+    def sendall(self, data):
+        self.sent += data
+
+    def recv(self, size):
+        data, self.answer = self.answer[:size], self.answer[size:]
+        return data
+
+
+def through_proxy(monkeypatch, tunnel, behind=GITHUB_HEAD, proxy="http://old-proxy:8080"):
+    """Run the real proxy check: ``tunnel`` is the proxy's answer, ``behind`` what follows."""
+    opened, sockets = [], []
+
+    def connect(address, timeout):
+        opened.append(address)
+        if isinstance(tunnel, Exception):
+            raise tunnel
+        sockets.append(FakeProxySocket(tunnel))
+        return contextlib.nullcontext(sockets[-1])
+
+    monkeypatch.setattr(system_proxy.socket, "create_connection", connect)
+    monkeypatch.setattr(
+        system_proxy,
+        "_tls_context",
+        lambda: SimpleNamespace(wrap_socket=lambda raw, server_hostname: FakeTls(behind)),
+    )
+    return REAL_PROXY_REACHES(proxy, "api.github.com"), opened, sockets
+
+
+TUNNEL_OPEN = b"HTTP/1.1 200 Connection established\r\n\r\n"
+
+
+def test_a_proxy_counts_when_github_answers_through_its_tunnel(monkeypatch):
+    (works, how), opened, sockets = through_proxy(
+        monkeypatch, TUNNEL_OPEN, proxy="http://user:p%40ss@old-proxy:8080"
+    )
+    assert works is True and how.startswith("kommt durch")
+    assert opened == [("old-proxy", 8080)]
+    request = sockets[0].sent.decode()
+    assert request.startswith("CONNECT api.github.com:443 HTTP/1.1\r\n")
+    # The login of the variable is passed on (user:p@ss), and never shown.
+    assert "Proxy-Authorization: Basic dXNlcjpwQHNz\r\n" in request and "p@ss" not in how
+
+
+@pytest.mark.parametrize(
+    "tunnel, behind, expected",
+    [
+        (
+            b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n",
+            GITHUB_HEAD,
+            "Anmeldung (HTTP 407)",
+        ),
+        (b"HTTP/1.1 403 Forbidden\r\n\r\n", GITHUB_HEAD, "lehnt die Verbindung ab (HTTP 403)"),
+        (b"HTTP/1.1 502 Bad Gateway\r\n\r\n", GITHUB_HEAD, "lehnt die Verbindung ab (HTTP 502)"),
+        (b"", GITHUB_HEAD, "antwortet nicht wie ein Proxy"),
+        (ConnectionRefusedError(), GITHUB_HEAD, "nimmt keine Verbindung an"),
+        (TimeoutError(), GITHUB_HEAD, "antwortet nicht rechtzeitig"),
+        (system_proxy.socket.gaierror(), GITHUB_HEAD, "nicht auflösbar"),
+        (TUNNEL_OPEN, BLOCK_PAGE, "Filter im Netzwerk (HTTP 403)"),
+    ],
+)
+def test_a_proxy_that_does_not_get_through_is_recognised(monkeypatch, tunnel, behind, expected):
+    (works, how), _, _ = through_proxy(monkeypatch, tunnel, behind)
+    assert works is False and expected in how
+
+
+@pytest.mark.parametrize("proxy", ["socks5://old-proxy:1080", "https://old-proxy:8443"])
+def test_proxy_kinds_that_cannot_be_tested_stay_trusted(monkeypatch, proxy):
+    (works, _), opened, _ = through_proxy(monkeypatch, TUNNEL_OPEN, proxy=proxy)
+    assert works is None and opened == []
+
+
+def variable_fails(monkeypatch, windows_route_works=True, direct_works=False):
+    """HTTPS_PROXY names a proxy that fails; Windows has a manual proxy of its own."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://old-proxy:8080")
+    monkeypatch.setenv("HTTP_PROXY", "http://old-proxy:8080")
+    manual_windows_proxy(monkeypatch)
+    asked = []
+
+    def reaches(proxy, host, port=443, timeout=4):
+        asked.append((proxy, host))
+        return ("old-proxy" not in proxy and windows_route_works), "Test"
+
+    monkeypatch.setattr(system_proxy, "proxy_reaches", reaches)
+    monkeypatch.setattr(
+        system_proxy, "direct_reachable", lambda host, port=443, timeout=3: (direct_works, "Test")
+    )
+    return asked
+
+
+def test_a_working_proxy_variable_wins_without_looking_further(monkeypatch):
+    variable_fails(monkeypatch)
+    monkeypatch.setattr(system_proxy, "proxy_reaches", lambda *a, **k: (True, "Test"))
+    monkeypatch.setattr(
+        urllib.request, "getproxies_registry", lambda: pytest.fail("not consulted"), raising=False
+    )
+    assert system_proxy.resolve("https://api.github.com/") == ("http://old-proxy:8080", "env")
+    assert system_proxy.resolve("wss://api.githubcopilot.com/responses")[1] == "env"
+    env = {"HTTPS_PROXY": "http://old-proxy:8080"}
+    assert system_proxy.runtime_proxy_environment(env)[0] == {}
+
+
+def test_a_failing_proxy_variable_gives_way_to_a_windows_route_that_works(monkeypatch):
+    asked = variable_fails(monkeypatch)
+    assert system_proxy.resolve("https://api.github.com/") == ("http://corp-proxy:8080", "system")
+    assert system_proxy.resolve("wss://api.githubcopilot.com/responses") == (
+        "http://corp-proxy:8080",
+        "system",
+    )
+    assert ("http://old-proxy:8080", "api.github.com") in asked
+    # The Copilot runtime loses the variable and gets the working route instead.
+    env = {"https_proxy": "http://old-proxy:8080", "HTTP_PROXY": "http://old-proxy:8080", "X": "1"}
+    changes, route = system_proxy.runtime_proxy_environment(env)
+    assert system_proxy.apply_environment(env, changes) == {
+        "X": "1",
+        "HTTPS_PROXY": "http://corp-proxy:8080",
+        "HTTP_PROXY": "http://corp-proxy:8080",
+    }
+    assert route["source"] == "system" and route["replaced"] == "https_proxy=http://old-proxy:8080"
+
+
+def test_a_failing_proxy_variable_gives_way_to_a_direct_route_that_works(monkeypatch):
+    variable_fails(monkeypatch, direct_works=True)
+    monkeypatch.setattr(urllib.request, "getproxies_registry", dict, raising=False)
+    assert system_proxy.resolve("https://api.github.com/") == (None, "none")
+    env = {"HTTPS_PROXY": "http://old-proxy:8080", "ALL_PROXY": "http://old-proxy:8080", "X": "1"}
+    changes, route = system_proxy.runtime_proxy_environment(env)
+    assert system_proxy.apply_environment(env, changes) == {"X": "1"}
+    assert route["proxy"] is None and route["replaced"] == "HTTPS_PROXY=http://old-proxy:8080"
+
+
+def test_a_failing_proxy_variable_stays_when_no_other_route_works(monkeypatch):
+    variable_fails(monkeypatch, windows_route_works=False)
+    assert system_proxy.resolve("https://api.github.com/") == ("http://old-proxy:8080", "env")
+    env = {"HTTPS_PROXY": "http://old-proxy:8080"}
+    assert system_proxy.runtime_proxy_environment(env) == (
+        {},
+        {"source": "env", "proxy": "http://old-proxy:8080", "variable": "HTTPS_PROXY"},
+    )
+    # Without any Windows route the direct connection is the alternative; it fails here too.
+    monkeypatch.setattr(urllib.request, "getproxies_registry", dict, raising=False)
+    assert system_proxy.resolve("https://api.github.com/") == ("http://old-proxy:8080", "env")
+
+
+def test_proxy_exceptions_and_unencrypted_addresses_keep_the_variable_untested(monkeypatch):
+    asked = variable_fails(monkeypatch)
+    assert system_proxy.resolve("http://example.org/") == ("http://old-proxy:8080", "env")
+    monkeypatch.setenv("NO_PROXY", "api.github.com")
+    assert system_proxy.resolve("https://api.github.com/") == (None, "bypass")
+    env = {"HTTPS_PROXY": "http://old-proxy:8080", "NO_PROXY": "api.github.com"}
+    assert system_proxy.runtime_proxy_environment(env)[0] == {}
+    assert asked == []
+
+
+def test_runtime_start_drops_a_failing_proxy_variable_and_shows_it(monkeypatch):
+    variable_fails(monkeypatch)
+    seen = {}
+    connection = SimpleNamespace(env={"https_proxy": "http://old-proxy:8080", "KEEP": "1"})
+
+    class Client(CatalogueClient):
+        _mae_connection = connection
+
+        async def start(self):
+            seen.update(connection.env)
+
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(copilot_adapter, "new_client", lambda: Client([model_fixture()]))
+    result = asyncio.run(check_connection())
+    assert seen == {
+        "KEEP": "1",
+        "HTTPS_PROXY": "http://corp-proxy:8080",
+        "HTTP_PROXY": "http://corp-proxy:8080",
+    }
+    assert connection.env == {"https_proxy": "http://old-proxy:8080", "KEEP": "1"}
+    steps = {step["key"]: step for step in result["trace"]["steps"]}
+    assert "kommt nicht durch" in steps["route"]["summary"]
+    assert steps["route"]["facts"]["Proxy aus der Umgebungsvariable"].startswith(
+        "http://old-proxy:8080: nein"
+    )
+    started = steps["runtime_start"]["facts"]
+    assert (
+        started["Von MAE ersetzt, weil er nicht durchkommt"] == "https_proxy=http://old-proxy:8080"
+    )
+    assert "Windows-Proxy, von MAE übergeben" in started["Proxy der Komponente"]
 
 
 @pytest.mark.parametrize(

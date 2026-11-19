@@ -462,13 +462,17 @@ class ConnectionTrace:
             "none": "kein Proxy, direkte Verbindung",
         }
         self.probe_route = proxy
-        self.step(
-            "route",
-            "Netzwerkweg zu GitHub",
-            "info",
-            f"{names.get(source, source)}{': ' + system_proxy.redact(proxy) if proxy else ''}",
-            {"Direkte Verbindung zu api.github.com:443": how if reachable else f"nein – {how}"},
-        )
+        facts = {"Direkte Verbindung zu api.github.com:443": how if reachable else f"nein – {how}"}
+        summary = f"{names.get(source, source)}{': ' + system_proxy.redact(proxy) if proxy else ''}"
+        variable = system_proxy.variable_proxy(GITHUB_API + "/")
+        if variable:
+            works, detail = system_proxy.proxy_reaches(variable, "api.github.com")
+            facts["Proxy aus der Umgebungsvariable"] = (
+                f"{system_proxy.redact(variable)}: {detail if works is not False else 'nein – ' + detail}"
+            )
+            if source != "env":
+                summary += " (der Proxy aus der Umgebungsvariable kommt nicht durch)"
+        self.step("route", "Netzwerkweg zu GitHub", "info", summary, facts)
         return proxy
 
     def runtime_started(self, route, seconds):
@@ -488,6 +492,7 @@ class ConnectionTrace:
                 "Proxy der Komponente": f"{proxy} ({names.get(self.runtime_route.get('source'), self.runtime_route.get('source'))})"
                 if proxy
                 else "keiner, direkte Verbindung",
+                "Von MAE ersetzt, weil er nicht durchkommt": self.runtime_route.get("replaced"),
             },
         )
 
@@ -781,8 +786,9 @@ def _verdict(trace, connected, friendly):
             return result(
                 "proxy_auth",
                 f"Der Proxy ({route}) verlangt eine Anmeldung und lässt die Verbindung zu GitHub nicht durch.",
-                "Die IT bitten, api.github.com und *.githubcopilot.com für diesen Proxy ohne Anmeldung "
-                "freizugeben, oder eine Proxy-Adresse ohne Anmeldung nennen (in Windows oder als HTTPS_PROXY).",
+                "Läuft auf diesem Rechner ein lokaler Anmelde-Proxy (zum Beispiel PX), dessen Adresse "
+                "als HTTPS_PROXY und HTTP_PROXY im Windows-Konto eintragen. Sonst die IT bitten, "
+                "api.github.com und *.githubcopilot.com für diesen Proxy ohne Anmeldung freizugeben.",
             )
         if reason == "certificate_verification":
             return result(
