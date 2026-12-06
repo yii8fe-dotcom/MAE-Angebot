@@ -20,7 +20,7 @@ def main():
     os.environ.setdefault("MAE_DATA_DIR", str(Path(tempfile.mkdtemp(prefix="mae-check-")) / "data"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from app.connection_trace import remember_dropped_environment
-    from app.desktop import drop_foreign_github_environment
+    from app.desktop_runtime import drop_foreign_github_environment
 
     token = os.environ.get("COPILOT_GITHUB_TOKEN", "").strip()
     # Same environment as the desktop app: other GitHub tools' hosts and tokens are

@@ -6,9 +6,17 @@ Imports inside functions count too, since they only hide a cycle from Python.
 """
 
 import ast
+import importlib
+import importlib.util
 from pathlib import Path
 
-APP = Path(__file__).resolve().parents[1] / "app"
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app"
+# Every Python source that imports from app; scripts are never run by the tests.
+SOURCES = [*APP.rglob("*.py"), *(ROOT / "tests").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]
+SOURCES.append(ROOT / "desktop_entry.py")
+# Written by the Windows build only; release.py reports no release without it.
+OPTIONAL_MODULES = {"app._release"}
 
 KNOWN_CYCLES: set[frozenset[str]] = {
     # The live view describes task errors by their classes; tasks report to the live view.
@@ -73,6 +81,46 @@ def test_no_new_import_cycles():
         if not any(component <= known for known in KNOWN_CYCLES)
     }
     assert not new, f"New import cycles in app:\n{describe(new)}"
+
+
+def app_imports(path: Path):
+    """(line, module, names) of every import from app in one file, also inside functions."""
+    package = module_name(path).rpartition(".")[0] if path.is_relative_to(APP) else ""
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name, []
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = package.split(".")
+                base = ".".join(parts[: len(parts) - node.level + 1])
+                module = f"{base}.{node.module}" if node.module else base
+            else:
+                module = node.module or ""
+            yield node.lineno, module, [alias.name for alias in node.names]
+
+
+def test_every_app_import_resolves():
+    """Function-level imports run only on their code path; a moved name must not hide there."""
+    broken = []
+    for path in SOURCES:
+        for line, module, names in app_imports(path):
+            if module in OPTIONAL_MODULES or (module != "app" and not module.startswith("app.")):
+                continue
+            where = f"{path.relative_to(ROOT)}:{line}"
+            try:
+                imported = importlib.import_module(module)
+            except ImportError as error:
+                broken.append(f"{where} {module}: {error}")
+                continue
+            broken.extend(
+                f"{where} {module}.{name}"
+                for name in names
+                if name != "*"
+                and not hasattr(imported, name)
+                and importlib.util.find_spec(f"{module}.{name}") is None
+            )
+    assert not broken, "Imports that no longer resolve:\n" + "\n".join(broken)
 
 
 def test_known_cycles_are_exact():
