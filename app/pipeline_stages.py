@@ -2,10 +2,10 @@
 
 import time
 
-from .evidence_models import StageRecord
-from .models import now
-from .processing_issues import open_issues
-from .retrieval import fingerprint
+from app.evidence_models import StageRecord
+from app.models import now
+from app.processing_issues import open_issues
+from app.retrieval import fingerprint
 
 
 async def run_stage(

@@ -8,13 +8,13 @@ import os
 import sys
 import tempfile
 
-from .paths import resource_root
+from app.paths import resource_root
 
 
 async def runtime_smoke(directory):
     from copilot import CopilotClient
 
-    from .copilot_adapter import native_runtime_connection, stop_client
+    from app.copilot_adapter import native_runtime_connection, stop_client
 
     # No account, prompt, documents, model call or inherited login is used.
     for key in tuple(os.environ):
@@ -45,25 +45,25 @@ async def runtime_smoke(directory):
 def self_test():
     results = {}
     try:
-        from .frontend_assets import verify_bundle
+        from app.frontend_assets import verify_bundle
 
         root = resource_root()
         verify_bundle(root, check_sources=False)
         results["frontend"] = True
-        from .matrix_standard import bundled_template
+        from app.matrix_standard import bundled_template
 
         standard = bundled_template()
         results["standard_matrix"] = bool(standard)
         from openpyxl import load_workbook
 
-        from .demo import create_demo
-        from .exports import catalog_workbook
+        from app.demo import create_demo
+        from app.exports import catalog_workbook
 
         workbook = load_workbook(io.BytesIO(catalog_workbook(create_demo())))
         results["excel"] = bool(workbook.sheetnames)
         workbook.close()
-        from .evaluation_export import evaluation_workbook
-        from .matrix_import import REQUIRED_SHEETS, create_configuration
+        from app.evaluation_export import evaluation_workbook
+        from app.matrix_import import REQUIRED_SHEETS, create_configuration
 
         project = create_demo()
         project.matrix = create_configuration(standard)
@@ -102,7 +102,7 @@ def self_test():
                         raise ValueError("Runtime checksum mismatch")
             os.environ["COPILOT_CLI_PATH"] = str(runtime / "copilot-runtime.exe")
             os.environ["COPILOT_SKIP_CLI_DOWNLOAD"] = "1"
-            from .copilot_adapter import native_runtime_connection
+            from app.copilot_adapter import native_runtime_connection
 
             native_runtime_connection()
             results["native_copilot_runtime"] = True

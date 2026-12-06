@@ -2,17 +2,17 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
-from .assessment_validation import validate_assessment
-from .copilot_adapter import friendly_error, new_client, start_client, stop_client
-from .copilot_models import (
+from app.assessment_validation import validate_assessment
+from app.copilot_adapter import friendly_error, new_client, start_client, stop_client
+from app.copilot_models import (
     available_models,
     model_limits,
     resolve_budgets,
     session_options,
     validate_options,
 )
-from .demo import demo_assessment
-from .diagnostics import (
+from app.demo import demo_assessment
+from app.diagnostics import (
     cancellation_metadata,
     diagnostic_run,
     link_failure,
@@ -21,15 +21,15 @@ from .diagnostics import (
     preserve_failure,
     record,
 )
-from .evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
-from .live_activity import attach_client, live_run
-from .models import Project, Result, StartRequest, now
-from .preprocessing import prepare_documents
-from .processing_issues import completion_retry, open_issues
-from .prompt_registry import prompt_version
-from .scoring import propose_scores
-from .structured_tasks import ProviderTaskError
-from .work_pool import PauseRequested
+from app.evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
+from app.live_activity import attach_client, live_run
+from app.models import Project, Result, StartRequest, now
+from app.preprocessing import prepare_documents
+from app.processing_issues import completion_retry, open_issues
+from app.prompt_registry import prompt_version
+from app.scoring import propose_scores
+from app.structured_tasks import ProviderTaskError
+from app.work_pool import PauseRequested
 
 
 def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
@@ -90,7 +90,7 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
 
 
 def word_reimports(project: Project, pipeline_changed: bool):
-    from .word_reader import WORD_IMPORT_VERSION
+    from app.word_reader import WORD_IMPORT_VERSION
 
     return [
         document
@@ -103,7 +103,7 @@ def word_reimports(project: Project, pipeline_changed: bool):
 
 def kept_after_reset(project: Project) -> list:
     """Results that survive a pipeline reset: person-reviewed with unchanged sources."""
-    from .catalogue_comparison import current_human_review
+    from app.catalogue_comparison import current_human_review
 
     return [result for result in project.results if current_human_review(project, result)]
 
@@ -204,8 +204,8 @@ class Engine:
         before = project.model_copy(deep=True)
         archive_reason = None
         if request.mode == "copilot":
-            from .documents import read_document
-            from .word_reader import original_word_bytes
+            from app.documents import read_document
+            from app.word_reader import original_word_bytes
 
             reparsed = {}
             change = settings_change(project, request)

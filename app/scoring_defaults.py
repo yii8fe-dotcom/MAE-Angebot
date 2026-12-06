@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from .matrix_models import Criterion
+from app.matrix_models import Criterion
 
 DEFAULT_RUBRIC_VERSION = "relative-best-ten-v4"
 DEFAULT_SCORING_RUBRIC = """Compare the offered scope and commitments under the same project

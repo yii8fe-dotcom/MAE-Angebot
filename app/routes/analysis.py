@@ -3,15 +3,15 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
-from ..assessment_validation import validate_assessment
-from ..connection_test import connection_test
-from ..copilot_adapter import configured
-from ..models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
-from ..project_changes import editable, record_change
-from ..prompts import SYSTEM_PROMPT, build_prompt
-from ..response_validation import RequiredText
-from ..retrieval import review_source_fingerprint
-from .connection import has_profile_consent, remember_consent
+from app.assessment_validation import validate_assessment
+from app.connection_test import connection_test
+from app.copilot_adapter import configured
+from app.models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
+from app.project_changes import editable, record_change
+from app.prompts import SYSTEM_PROMPT, build_prompt
+from app.response_validation import RequiredText
+from app.retrieval import review_source_fingerprint
+from app.routes.connection import has_profile_consent, remember_consent
 
 router = APIRouter()
 
@@ -44,7 +44,7 @@ async def start(project_id: str, body: StartRequest, request: Request):
 @router.post("/api/projects/{project_id}/start-preview")
 def start_preview(project_id: str, body: StartRequest, request: Request):
     """What a start with these settings keeps and assesses again; nothing is changed."""
-    from ..engine import start_impact
+    from app.engine import start_impact
 
     return start_impact(request.app.state.store.get(project_id), body)
 
@@ -64,7 +64,7 @@ def prompt(project_id: str, requirement_id: str, supplier_id: str, request: Requ
     ):
         raise HTTPException(404, "Anforderung oder Lieferant nicht gefunden.")
     if project.run.analysis_mode == "catalogue_batched":
-        from ..prompt_registry import SYSTEM
+        from app.prompt_registry import SYSTEM
 
         traces = []
         for session in project.analysis.comparison_sessions.values():
@@ -98,7 +98,7 @@ def prompt(project_id: str, requirement_id: str, supplier_id: str, request: Requ
             or "Noch kein gespeicherter Vergleichsaufruf für diese Anforderung.",
         }
     if project.analysis.jobs or project.matrix:
-        from ..structured_tasks import SYSTEM
+        from app.structured_tasks import SYSTEM
 
         ids = {
             record.job_id

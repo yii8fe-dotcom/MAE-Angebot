@@ -10,8 +10,8 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 from openpyxl.utils import range_boundaries
 
-from .document_files import MAX_FILE_BYTES, clean_name
-from .models import Document, Requirement, Section
+from app.document_files import MAX_FILE_BYTES, clean_name
+from app.models import Document, Requirement, Section
 
 MAX_TEXT_CHARS = 5_000_000
 MAX_REQUIREMENTS = 250
@@ -256,7 +256,7 @@ def read_catalog(name: str, data: bytes) -> tuple[Document, list[Requirement]]:
 
 
 def read_docx(data: bytes) -> list[Section]:
-    from .word_reader import read_word
+    from app.word_reader import read_word
 
     return read_word(data)[0]
 
@@ -270,8 +270,8 @@ def read_document(
     sections = []
     warnings = []
     if suffix == ".pdf":
-        from .pdf_assets import prepare_pdf
-        from .store import DATA_DIR
+        from app.pdf_assets import prepare_pdf
+        from app.store import DATA_DIR
 
         return prepare_pdf(name, data, kind, reader, root if root is not None else DATA_DIR)
     elif suffix in (".md", ".txt"):
@@ -282,7 +282,7 @@ def read_document(
             for i, t in enumerate(blocks)
         ]
     elif suffix == ".docx":
-        from .word_reader import WORD_IMPORT_VERSION, read_word
+        from app.word_reader import WORD_IMPORT_VERSION, read_word
 
         sections, images, unprocessed = read_word(data)
         if not any(s.text.strip() for s in sections) and not images and not unprocessed:

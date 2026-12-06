@@ -10,19 +10,19 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
-from .copilot_adapter import session_transport_options
-from .copilot_models import task_timeout
-from .diagnostic_errors import attach_validation_details
-from .diagnostics import link_failure, operation, preserve_failure, record, record_failure
-from .live_activity import live_call
-from .models import Section
-from .pdf_assets import render_page
-from .prompt_registry import VISION_SYSTEM, WORD_IMAGE_SYSTEM, prompt_version
-from .response_validation import json_content, validation_feedback
-from .retrieval import fingerprint
-from .store import DATA_DIR
-from .structured_tasks import (
+from app.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
+from app.copilot_adapter import session_transport_options
+from app.copilot_models import task_timeout
+from app.diagnostic_errors import attach_validation_details
+from app.diagnostics import link_failure, operation, preserve_failure, record, record_failure
+from app.live_activity import live_call
+from app.models import Section
+from app.pdf_assets import render_page
+from app.prompt_registry import VISION_SYSTEM, WORD_IMAGE_SYSTEM, prompt_version
+from app.response_validation import json_content, validation_feedback
+from app.retrieval import fingerprint
+from app.store import DATA_DIR
+from app.structured_tasks import (
     ProviderTaskError,
     TaskValidationError,
     _response_failure,
@@ -31,7 +31,7 @@ from .structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
-from .validation_feedback import invalid_field
+from app.validation_feedback import invalid_field
 
 
 class PageReading(BaseModel):
@@ -71,7 +71,7 @@ def word_image_fingerprint(document, image, model, options):
 async def read_word_image(client, document, image, model, root, **options):
     from PIL import Image
 
-    from .word_reader import image_bytes
+    from app.word_reader import image_bytes
 
     binary = await asyncio.to_thread(image_bytes, document, image, root)
     with Image.open(io.BytesIO(binary)) as source:
@@ -271,7 +271,7 @@ async def read_visual(client, image_bytes, model, system, prompt, **options):
             return await _read_visual_once(client, image_bytes, model, system, prompt, **options)
         except Exception as error:  # noqa: BLE001 -- sanitize SDK failures at this boundary
             if attempt == 2 or not transient_error(error, ambient=ambient):
-                from .copilot_adapter import friendly_error
+                from app.copilot_adapter import friendly_error
 
                 reason = provider_failure_reason(error, ambient=ambient)
                 exhaustion = (

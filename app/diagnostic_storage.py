@@ -354,7 +354,7 @@ def rotate(folder, active_paths, max_runs, max_bytes):
     for index, path in enumerate(files):
         size = path.stat().st_size
         if (index >= max_runs or total + size > max_bytes) and path not in active_paths:
-            from .diagnostic_summary import compact_summary, summarize_run
+            from app.diagnostic_summary import compact_summary, summarize_run
 
             # Also preserve runs that crashed before they could write run.end.
             events, malformed = read_events(path, 5 * 1024 * 1024)

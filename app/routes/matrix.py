@@ -4,23 +4,23 @@ from typing import Annotated
 from fastapi import APIRouter, File, Request, UploadFile
 from pydantic import BaseModel
 
-from ..decision import (
+from app.decision import (
     calculate_decision,
     criteria_without_best,
     validate_weights,
     weights_from_pairwise,
 )
-from ..matrix_import import create_configuration, import_matrix
-from ..matrix_models import GROUPS, Criterion, MatrixConfiguration, WeightScenario
-from ..matrix_standard import standard_configuration, validate_standard_basis
-from ..matrix_validation import validate_manual_requirements
-from ..project_changes import editable, record_change, update_matrix_dependencies
-from ..scoring_defaults import (
+from app.matrix_import import create_configuration, import_matrix
+from app.matrix_models import GROUPS, Criterion, MatrixConfiguration, WeightScenario
+from app.matrix_standard import standard_configuration, validate_standard_basis
+from app.matrix_validation import validate_manual_requirements
+from app.project_changes import editable, record_change, update_matrix_dependencies
+from app.routes.projects import read_upload
+from app.scoring_defaults import (
     DEFAULT_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC,
     normalize_rubric_provenance,
 )
-from .projects import read_upload
 
 router = APIRouter()
 

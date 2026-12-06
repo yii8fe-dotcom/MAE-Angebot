@@ -16,7 +16,7 @@ from collections import Counter, OrderedDict, deque
 from contextlib import contextmanager, suppress
 from uuid import uuid4
 
-from . import diagnostics
+from app import diagnostics
 
 MAX_EVENTS = 400
 MAX_FEEDS = 8
@@ -111,7 +111,7 @@ def _safe_text(value):
     Raw SDK and HTTP error texts can contain headers or tokens; the live view
     never shows them verbatim.
     """
-    from .diagnostic_errors import technical_message
+    from app.diagnostic_errors import technical_message
 
     text = technical_message(value).get("text") if isinstance(value, str) else None
     return _clip(text, MESSAGE_LIMIT) if text else None
@@ -119,8 +119,8 @@ def _safe_text(value):
 
 def _error_text(error):
     """Application messages are ours; anything else is reduced to safe phrases."""
-    from .budgeting import BudgetExceededError
-    from .structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
+    from app.budgeting import BudgetExceededError
+    from app.structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
 
     own = (TaskValidationError, IncompleteTaskError, BudgetExceededError, ProviderTaskError)
     if isinstance(error, own):
@@ -266,12 +266,12 @@ class LiveCall:
 
     def failed(self, error):
         with suppress(Exception):
-            from .work_pool import PauseRequested
+            from app.work_pool import PauseRequested
 
             if isinstance(error, (asyncio.CancelledError, PauseRequested)):
                 self.feed.add("info", "Modellaufruf abgebrochen", call=self)
                 return
-            from .copilot_adapter import friendly_error
+            from app.copilot_adapter import friendly_error
 
             seconds = round((_now() - self.started) / 1000)
             with self.feed.lock:
@@ -510,9 +510,9 @@ class LiveFeed:
             self.add("warning", "WebSocket-Verbindung unerwartet getrennt", reason)
 
     def _job_error(self, error, label, target):
-        from .budgeting import BudgetExceededError
-        from .structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
-        from .work_pool import PauseRequested
+        from app.budgeting import BudgetExceededError
+        from app.structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
+        from app.work_pool import PauseRequested
 
         if error is None or isinstance(error, (asyncio.CancelledError, PauseRequested)):
             return
@@ -583,7 +583,7 @@ class LiveFeed:
         if self.client is None or self.finished is not None:
             return None
         try:
-            from .model_transport import current_transport_status
+            from app.model_transport import current_transport_status
 
             status = current_transport_status(self.client)
         except Exception:  # noqa: BLE001 — optional detail of the live view

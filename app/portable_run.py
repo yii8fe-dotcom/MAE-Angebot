@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
-from .paths import data_directory, resource_root
+from app.paths import data_directory, resource_root
 
 ROOT = resource_root()
 # No recorded comparison ships with the application; a bundle is only loaded when
@@ -97,8 +97,8 @@ def verify_bundle(bundle, *, verify_repository_inputs=True, verify_companion_fil
 
 def extract_data(bundle, manifest, raw, destination):
     """Extract only application data and verify the database against its export."""
-    from .evidence_models import CoverageRecord, EvidenceJob
-    from .models import Project
+    from app.evidence_models import CoverageRecord, EvidenceJob
+    from app.models import Project
 
     expected = Project.model_validate(raw)
     prefix = "run-01/profile/data/"
@@ -189,7 +189,7 @@ def hydrate_empty_data(directory, bundle=None):
 
 def open_store(directory=None, *, bundle=None):
     """Normal startup factory, shared by source and packaged desktop launches."""
-    from .store import ProjectStore
+    from app.store import ProjectStore
 
     directory = Path(directory) if directory is not None else data_directory()
     hydrate_empty_data(directory, bundle)

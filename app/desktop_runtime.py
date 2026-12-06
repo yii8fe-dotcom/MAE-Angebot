@@ -14,10 +14,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .desktop_bridge import DesktopBridge, active_work
-from .desktop_browser import DesktopBrowser
-from .desktop_settings import SettingsStore
-from .paths import resource_root
+from app.desktop_bridge import DesktopBridge, active_work
+from app.desktop_browser import DesktopBrowser
+from app.desktop_settings import SettingsStore
+from app.paths import resource_root
 
 # Settings a Windows account may carry for other GitHub tools. The Copilot
 # runtime reads some of them (GH_HOST/COPILOT_GH_HOST next to its token check),
@@ -53,7 +53,7 @@ def drop_foreign_github_environment() -> list[str]:
 def prepare(profile: Path):
     profile.mkdir(parents=True, exist_ok=True)
     removed = drop_foreign_github_environment()
-    from .connection_trace import remember_dropped_environment
+    from app.connection_trace import remember_dropped_environment
 
     remember_dropped_environment(removed)
     if removed:
@@ -199,7 +199,7 @@ class DesktopServer:
     def __init__(self, profile: Path):
         import uvicorn
 
-        from .main import app
+        from app.main import app
 
         self.settings = SettingsStore(profile)
         self.browser = DesktopBrowser(profile)
@@ -264,7 +264,7 @@ class DesktopServer:
             self.settings.apply()
 
     def check_connection(self):
-        from .copilot_adapter import check_connection
+        from app.copilot_adapter import check_connection
 
         self.connection_check = asyncio.run_coroutine_threadsafe(
             check_connection("settings_window"), self.loop

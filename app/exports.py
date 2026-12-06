@@ -8,8 +8,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .models import LABELS
-from .requirement_order import display_order, results_in_display_order
+from app.models import LABELS
+from app.requirement_order import display_order, results_in_display_order
 
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
 
@@ -240,12 +240,12 @@ def export_workbook(project):
         ]
     )
     style_sheet(sources, [45, 25, 70, 100, 26, 28, 24])
-    from .matrix_export import append_evidence_sheets, append_matrix_sheets
+    from app.matrix_export import append_evidence_sheets, append_matrix_sheets
 
     append_matrix_sheets(book, project, write, style_sheet)
     append_evidence_sheets(book, project, write, style_sheet)
-    from .matrix_export import append_pipeline_audit
-    from .report_contract import apply_contract
+    from app.matrix_export import append_pipeline_audit
+    from app.report_contract import apply_contract
 
     append_pipeline_audit(book, project, write, style_sheet)
     if "Langtexte" in book.sheetnames:

@@ -6,17 +6,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .chat import AnalysisChat
-from .chat_store import ChatStore
-from .demo import create_demo
-from .desktop_bridge import router as desktop_router
-from .diagnostics import flush_diagnostics
-from .document_files import MAX_FILE_BYTES
-from .engine import Engine
-from .matrix_standard import MatrixStandardStore
-from .portable_run import open_store
-from .routes import analysis, chat, connection, documents, downloads, matrix, projects
-from .store import ROOT
+from app.chat import AnalysisChat
+from app.chat_store import ChatStore
+from app.demo import create_demo
+from app.desktop_bridge import router as desktop_router
+from app.diagnostics import flush_diagnostics
+from app.document_files import MAX_FILE_BYTES
+from app.engine import Engine
+from app.matrix_standard import MatrixStandardStore
+from app.portable_run import open_store
+from app.routes import analysis, chat, connection, documents, downloads, matrix, projects
+from app.store import ROOT
 
 
 @asynccontextmanager
@@ -97,7 +97,7 @@ async def missing(_request, _exc):
 
 @app.get("/api/health")
 def health(request: Request):
-    from .release import release_version
+    from app.release import release_version
 
     result = {
         "ok": True,

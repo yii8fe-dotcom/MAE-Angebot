@@ -26,11 +26,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from . import diagnostic_storage as storage
-from .diagnostic_runtime import application_build_identity
-from .diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
-from .diagnostic_transport import empty_transport, summarize_transports
-from .release import release_version
+from app import diagnostic_storage as storage
+from app.diagnostic_runtime import application_build_identity
+from app.diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
+from app.diagnostic_transport import empty_transport, summarize_transports
+from app.release import release_version
 
 SCHEMA_VERSION = 3
 MAX_RUNS = 20
@@ -220,7 +220,7 @@ def _metadata(values):
 
 
 def error_evidence(error):
-    from .diagnostic_errors import error_evidence as capture
+    from app.diagnostic_errors import error_evidence as capture
 
     run = _current_run.get()
     result = capture(error, identify=run.identify if run else None)
@@ -543,8 +543,8 @@ class RunDiagnostics:
         self.file_context_events_not_retained = 0
         self.write_unconfirmed = Counter()
         self.write_recovery_separator = False
-        from .diagnostic_summary import SummaryAccumulator
-        from .diagnostic_transport import SDKTrace
+        from app.diagnostic_summary import SummaryAccumulator
+        from app.diagnostic_transport import SDKTrace
 
         self.summary_counters = SummaryAccumulator()
         self.transport_reports = {}
@@ -610,7 +610,7 @@ class RunDiagnostics:
                     },
                 },
             )
-            from .diagnostic_runtime import RuntimeMonitor
+            from app.diagnostic_runtime import RuntimeMonitor
 
             self.monitor = RuntimeMonitor(self.runtime_event)
             self.monitor.start()
@@ -1283,7 +1283,7 @@ class Operation:
             self.run._write(name, {**self.metadata, **_metadata(metadata), "operation_id": self.id})
 
     def sdk_snapshot(self):
-        from .diagnostic_transport import SDKTrace
+        from app.diagnostic_transport import SDKTrace
 
         owner = self.run if self.run is not None else self
         if not hasattr(owner, "_sdk_trace"):
@@ -1346,7 +1346,7 @@ class Operation:
                     },
                 )
             if name == "assistant.turn_retry":
-                from .diagnostic_errors import technical_message
+                from app.diagnostic_errors import technical_message
 
                 if self.run is not None:
                     self.run._write(
@@ -1360,7 +1360,7 @@ class Operation:
                         },
                     )
             if name.startswith("model.call_"):
-                from .diagnostic_transport import SDKTrace, model_event_metadata
+                from app.diagnostic_transport import SDKTrace, model_event_metadata
 
                 if name == "model.call_start":
                     # Model retries may create several logical dispatches within
@@ -1379,7 +1379,7 @@ class Operation:
                         {**self.metadata, "operation_id": self.id, "model_dispatch": observed},
                     )
             if name in ("session.error", "model.call_failure"):
-                from .diagnostic_errors import sdk_error_evidence
+                from app.diagnostic_errors import sdk_error_evidence
 
                 evidence = sdk_error_evidence(data, event_name=name)
                 message = getattr(

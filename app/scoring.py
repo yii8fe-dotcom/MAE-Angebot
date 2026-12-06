@@ -4,21 +4,21 @@ import math
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .budgeting import BudgetExceededError
-from .document_structure import expand_context, source_units
-from .matrix_models import ScoreReview
-from .processing_issues import note_issue, open_issues, resolve_issue
-from .prompt_registry import SCORE_INSTRUCTION
-from .response_validation import RequiredText
-from .retrieval import normalized
-from .scoring_payload import (
+from app.budgeting import BudgetExceededError
+from app.document_structure import expand_context, source_units
+from app.matrix_models import ScoreReview
+from app.processing_issues import note_issue, open_issues, resolve_issue
+from app.prompt_registry import SCORE_INSTRUCTION
+from app.response_validation import RequiredText
+from app.retrieval import normalized
+from app.scoring_payload import (
     SCORING_PAYLOAD_INSTRUCTION,
     SCORING_PAYLOAD_VERSION,
     pack_scoring_payload,
     unpack_scoring_payload,
 )
-from .structured_tasks import StructuredTaskRunner, TaskValidationError, make_prompt
-from .validation_feedback import invalid_field
+from app.structured_tasks import StructuredTaskRunner, TaskValidationError, make_prompt
+from app.validation_feedback import invalid_field
 
 
 class PointProposal(BaseModel):
@@ -73,7 +73,7 @@ def _review_required(project, store, criterion, reason):
 
 
 def _payload(project, criterion):
-    from .offer_parts import offer_projection
+    from app.offer_parts import offer_projection
 
     batched = project.run.analysis_mode == "catalogue_batched"
     documents = {d.id: d for d in project.documents if d.active}
@@ -525,11 +525,11 @@ async def _propose_scores(project, client, store, runner) -> bool:
 
 
 async def propose_scores(project, client, store) -> bool:
-    from .models import now
-    from .pipeline_stages import run_stage
-    from .prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-    from .scoring_defaults import fill_missing_rubrics
-    from .work_pool import PauseRequested
+    from app.models import now
+    from app.pipeline_stages import run_stage
+    from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
+    from app.scoring_defaults import fill_missing_rubrics
+    from app.work_pool import PauseRequested
 
     matrix = project.matrix
     if matrix is None:
@@ -576,7 +576,7 @@ async def propose_scores(project, client, store) -> bool:
     ]
     try:
         if project.run.analysis_mode == "catalogue_batched":
-            from .criterion_evidence import ensure_criterion_evidence
+            from app.criterion_evidence import ensure_criterion_evidence
 
             await ensure_criterion_evidence(project, runner)
             inputs.append(

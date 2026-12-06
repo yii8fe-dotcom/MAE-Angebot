@@ -9,9 +9,9 @@ from uuid import uuid4
 
 import httpx
 
-from .models import Section
-from .pdf_assets import asset_dir
-from .store import DATA_DIR
+from app.models import Section
+from app.pdf_assets import asset_dir
+from app.store import DATA_DIR
 
 
 def extractor_url():

@@ -3,7 +3,7 @@
 from collections import Counter, OrderedDict, defaultdict
 from threading import RLock
 
-from .diagnostic_transport import summarize_transports
+from app.diagnostic_transport import summarize_transports
 
 OBSERVABILITY = {
     "sdk_events_are_not_network_attempts": True,

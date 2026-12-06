@@ -8,10 +8,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from ..connection_test import connection_test
-from ..connection_trace import recent as recent_connection_checks
-from ..connection_trace import render_text as render_trace
-from ..copilot_adapter import (
+from app.connection_test import connection_test
+from app.connection_trace import recent as recent_connection_checks
+from app.connection_trace import render_text as render_trace
+from app.copilot_adapter import (
     check_connection,
     configured,
     credential_generation,
@@ -183,7 +183,7 @@ async def connection_test_status():
 
 @router.get("/api/extractor/status")
 def extractor_status():
-    from ..extractor_adapter import extractor_url
+    from app.extractor_adapter import extractor_url
 
     try:
         url = extractor_url()

@@ -7,10 +7,10 @@ from uuid import uuid4
 
 import pypdfium2 as pdfium
 
-from .budgeting import BudgetExceededError
-from .document_files import MAX_FILE_BYTES, clean_name
-from .models import Document
-from .store import DATA_DIR
+from app.budgeting import BudgetExceededError
+from app.document_files import MAX_FILE_BYTES, clean_name
+from app.models import Document
+from app.store import DATA_DIR
 
 RENDER_DPI = 200
 MAX_PAGE_PIXELS = 32_000_000

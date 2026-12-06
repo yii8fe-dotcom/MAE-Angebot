@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from uuid import uuid4
 
-from .models import now
+from app.models import now
 
 
 class ChatStore:

@@ -4,11 +4,11 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from sys import maxsize
 
-from .budgeting import BudgetExceededError
-from .evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
-from .pipeline_common import record_coverage
-from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
-from .retrieval import (
+from app.budgeting import BudgetExceededError
+from app.evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
+from app.pipeline_common import record_coverage
+from app.prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
+from app.retrieval import (
     assert_complete_coverage,
     document_fragments,
     fingerprint,
@@ -16,9 +16,9 @@ from .retrieval import (
     fragment_payloads,
     partition_text,
 )
-from .structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
-from .validation_feedback import invalid_field
-from .word_reader import format_fields, word_blocks, word_blocks_for_span
+from app.structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
+from app.validation_feedback import invalid_field
+from app.word_reader import format_fields, word_blocks, word_blocks_for_span
 
 REJECTED_ELEMENT = (
     "Für ein Originalelement wurde keine gültige Strukturierung geliefert; es bleibt als "
@@ -294,7 +294,7 @@ async def structure_document(document, runner, rejections=None):
                 split_incomplete=len(window) > 1,
             )
         except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
-            from .structured_tasks import can_split
+            from app.structured_tasks import can_split
 
             rejected = _rejected_structure(error)
             if not (can_split(error) or rejected):
@@ -381,7 +381,7 @@ async def structure_document(document, runner, rejections=None):
                 )
                 break
             except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
-                from .structured_tasks import can_split
+                from app.structured_tasks import can_split
 
                 if not (can_split(error) or _rejected_structure(error)):
                     raise
@@ -484,7 +484,7 @@ def structure_identity(document, runner):
 
 
 async def structure_and_record(project, runner, document, phase="document_structuring"):
-    from .processing_issues import note_issue, resolve_issue, retryable_failure
+    from app.processing_issues import note_issue, resolve_issue, retryable_failure
 
     runner.check_pause()
     project.analysis.coverage = {

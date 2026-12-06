@@ -2,13 +2,13 @@
 
 from itertools import batched
 
-from .budgeting import BudgetExceededError
-from .evidence_models import CriteriaMappingResponse, MappingRecord
-from .matrix_models import GROUPS
-from .processing_issues import note_issue
-from .prompt_registry import MAP, MAP_CORRECTION
-from .retrieval import fingerprint
-from .structured_tasks import ProviderTaskError, can_split, make_prompt
+from app.budgeting import BudgetExceededError
+from app.evidence_models import CriteriaMappingResponse, MappingRecord
+from app.matrix_models import GROUPS
+from app.processing_issues import note_issue
+from app.prompt_registry import MAP, MAP_CORRECTION
+from app.retrieval import fingerprint
+from app.structured_tasks import ProviderTaskError, can_split, make_prompt
 
 # Requirements per call; the budget may still force smaller packets.
 MAPPING_PACKET_SIZE = 15

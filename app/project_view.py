@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from .processing_issues import open_issues
+from app.processing_issues import open_issues
 
 
 def comparison_diagnostics(project):

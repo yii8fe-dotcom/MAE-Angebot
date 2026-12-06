@@ -1,6 +1,6 @@
 """Project mutations preserve their previous revision and invalidate only dependent work."""
 
-from .models import Requirement, now
+from app.models import Requirement, now
 
 
 def editable(project):
@@ -47,8 +47,8 @@ def _targets(matrix):
 
 def update_matrix_dependencies(project, previous):
     """Invalidate materialized judgments only when their own matrix target changes."""
-    from .catalogue_comparison import pair_key
-    from .evidence_pipeline import MANUAL_SOURCE
+    from app.catalogue_comparison import pair_key
+    from app.evidence_pipeline import MANUAL_SOURCE
 
     matrix = project.matrix
     criteria_changed = matrix.profile_id != previous.profile_id or _criteria(matrix) != _criteria(

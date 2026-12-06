@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import system_proxy
+from app import system_proxy
 
 MAX_TRACES = 10
 _dropped_environment: list[str] = []
@@ -233,7 +233,7 @@ def policy_facts():
 
 
 def _network_reason(exc):
-    from .model_transport import _failure_reason
+    from app.model_transport import _failure_reason
 
     text = str(exc).lower()
     if "407" in text or "proxy authentication" in text:
@@ -512,7 +512,7 @@ class ConnectionTrace:
             "runtime_auth": "Anmeldestatus der Copilot-Komponente",
             "models": "Modelle mit dem Token abrufen",
         }
-        from .diagnostic_errors import error_evidence
+        from app.diagnostic_errors import error_evidence
 
         evidence = error_evidence(exc)
         statuses = {
@@ -977,7 +977,7 @@ def _shown(value):
 
 
 def _store_path():
-    from .store import DATA_DIR
+    from app.store import DATA_DIR
 
     return Path(DATA_DIR) / "diagnostics" / "connection-checks.json"
 

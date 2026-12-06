@@ -7,7 +7,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
 
-from .paths import resource_root
+from app.paths import resource_root
 
 TOKEN_URL = (
     "https://github.com/settings/personal-access-tokens/new?name=MAE-Agent"

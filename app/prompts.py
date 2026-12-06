@@ -1,6 +1,6 @@
 import json
 
-from .models import Project
+from app.models import Project
 
 PROMPT_VERSION = "mea-v2"
 MAX_PROMPT_CHARS = 80_000

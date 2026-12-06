@@ -2,22 +2,22 @@
 
 import json
 
-from .budgeting import BudgetExceededError
-from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
-from .diagnostics import record
-from .document_structure import source_units
-from .evidence_models import (
+from app.budgeting import BudgetExceededError
+from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
+from app.diagnostics import record
+from app.document_structure import source_units
+from app.evidence_models import (
     CriterionEvidenceEntry,
     CriterionEvidenceResponse,
     CriterionEvidenceSheet,
 )
-from .offer_parts import PartBudget, offer_projection, plan_offer
-from .pipeline_common import supplier_documents
-from .processing_issues import note_issue, resolve_issue
-from .prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
-from .response_validation import json_content, response_shape
-from .retrieval import fingerprint, validate_citations
-from .structured_tasks import ProviderTaskError
+from app.offer_parts import PartBudget, offer_projection, plan_offer
+from app.pipeline_common import supplier_documents
+from app.processing_issues import note_issue, resolve_issue
+from app.prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
+from app.response_validation import json_content, response_shape
+from app.retrieval import fingerprint, validate_citations
+from app.structured_tasks import ProviderTaskError
 
 NO_STATEMENT = "Keine Aussage im Angebot"
 PART_SILENT = "Keine Aussage in diesem Teil"

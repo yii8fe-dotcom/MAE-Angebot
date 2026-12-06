@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 
-from .paths import resource_root
+from app.paths import resource_root
 
 
 def source_files(root: Path) -> list[Path]:

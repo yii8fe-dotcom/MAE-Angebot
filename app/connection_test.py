@@ -12,13 +12,13 @@ from datetime import timedelta
 from statistics import median
 from uuid import uuid4
 
-from . import diagnostics
-from .copilot_adapter import new_client, start_client, stop_client
-from .copilot_models import available_models, model_choice, task_timeout, validate_options
-from .diagnostic_errors import safe_technical_identifier, technical_message
-from .model_transport import transport_report
-from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
-from .structured_tasks import isolated_json_call, provider_failure_reason
+from app import diagnostics
+from app.copilot_adapter import new_client, start_client, stop_client
+from app.copilot_models import available_models, model_choice, task_timeout, validate_options
+from app.diagnostic_errors import safe_technical_identifier, technical_message
+from app.model_transport import transport_report
+from app.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
+from app.structured_tasks import isolated_json_call, provider_failure_reason
 
 THRESHOLD = 40
 LABEL = {"http": "HTTP", "websocket": "WebSocket"}

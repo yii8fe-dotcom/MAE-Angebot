@@ -3,12 +3,12 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from ..connection_trace import recent as recent_connection_checks
-from ..demo import create_demo
-from ..diagnostics import export_diagnostics
-from ..evaluation_export import evaluation_workbook
-from ..exports import catalog_workbook, export_workbook, sample_zip
-from ..project_view import comparison_diagnostics
+from app.connection_trace import recent as recent_connection_checks
+from app.demo import create_demo
+from app.diagnostics import export_diagnostics
+from app.evaluation_export import evaluation_workbook
+from app.exports import catalog_workbook, export_workbook, sample_zip
+from app.project_view import comparison_diagnostics
 
 router = APIRouter()
 

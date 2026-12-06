@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
 
-from .evidence_models import CoverageRecord, EvidenceJob
-from .models import Project, now
-from .paths import data_directory, resource_root
+from app.evidence_models import CoverageRecord, EvidenceJob
+from app.models import Project, now
+from app.paths import data_directory, resource_root
 
 ROOT = resource_root()
 DATA_DIR = data_directory()

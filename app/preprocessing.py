@@ -1,17 +1,17 @@
-from .copilot_models import session_options
-from .diagnostics import operation, record
-from .extractor_adapter import (
+from app.copilot_models import session_options
+from app.diagnostics import operation, record
+from app.extractor_adapter import (
     canonical_read_complete,
     extract_document,
     replace_extractor_warnings,
     stored_extraction_current,
 )
-from .models import Section
-from .processing_issues import deferred_unit, note_issue, resolve_issue
-from .retrieval import fingerprint
-from .structured_tasks import StructuredTaskRunner
-from .vision_reader import read_page, read_word_image, word_image_fingerprint
-from .work_pool import PauseRequested
+from app.models import Section
+from app.processing_issues import deferred_unit, note_issue, resolve_issue
+from app.retrieval import fingerprint
+from app.structured_tasks import StructuredTaskRunner
+from app.vision_reader import read_page, read_word_image, word_image_fingerprint
+from app.work_pool import PauseRequested
 
 VISION_CONCURRENCY = 4
 

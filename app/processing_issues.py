@@ -4,8 +4,8 @@ import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from .evidence_models import ProcessingIssue
-from .retrieval import fingerprint
+from app.evidence_models import ProcessingIssue
+from app.retrieval import fingerprint
 
 _deferred = ContextVar("deferred_completion_units", default=None)
 _pending_plan_resolutions = ContextVar("pending_plan_resolutions", default=None)

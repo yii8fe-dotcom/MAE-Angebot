@@ -16,11 +16,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from openpyxl.utils import column_index_from_string, get_column_letter
 
-from .decision import calculate_decision
-from .documents import clean_cell_text
-from .matrix_import import CRITERIA_SHEETS
-from .matrix_models import GROUPS
-from .paths import resource_root
+from app.decision import calculate_decision
+from app.documents import clean_cell_text
+from app.matrix_import import CRITERIA_SHEETS
+from app.matrix_models import GROUPS
+from app.paths import resource_root
 
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 ET.register_namespace("x", NS)

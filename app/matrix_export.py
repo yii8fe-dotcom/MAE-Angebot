@@ -2,10 +2,10 @@
 
 import json
 
-from .decision import calculate_decision
-from .models import LABELS
-from .requirement_order import display_order, results_in_display_order
-from .scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+from app.decision import calculate_decision
+from app.models import LABELS
+from app.requirement_order import display_order, results_in_display_order
+from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
 
 def rubric_label(criterion):
@@ -374,7 +374,7 @@ def append_evidence_sheets(book, project, write, style):
     write(versions, ["Projektversion", project.id, project.revision])
     write(versions, ["Analysepipeline", project.analysis.version, project.analysis.fingerprint])
     if project.run.analysis_mode == "catalogue_batched":
-        from .project_view import comparison_progress
+        from app.project_view import comparison_progress
 
         write(
             versions,
@@ -613,7 +613,7 @@ def append_evidence_sheets(book, project, write, style):
 
 
 def append_pipeline_audit(book, project, write, style):
-    from .report_contract import REPORT_SHA256, REPORT_VERSION, TABLES
+    from app.report_contract import REPORT_SHA256, REPORT_VERSION, TABLES
 
     def new(name):
         sheet = book.create_sheet(name)

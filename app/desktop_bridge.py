@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .desktop_settings import SettingsStore
+from app.desktop_settings import SettingsStore
 
 router = APIRouter()
 
@@ -58,7 +58,7 @@ def desktop_open(key: str, request: Request):
 @router.get("/api/desktop/status")
 def desktop_status(request: Request):
     bridge = getattr(request.app.state, "desktop", None)
-    from .release import release_version
+    from app.release import release_version
 
     return {"desktop": bool(bridge), "version": "0.1.0", "release": release_version()}
 

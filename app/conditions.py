@@ -1,8 +1,8 @@
 """Source-covered condition plans and deterministic AND reduction."""
 
-from .evidence_models import ConditionResult, ConditionSpec
-from .pipeline_common import check_pause
-from .retrieval import unique_citations
+from app.evidence_models import ConditionResult, ConditionSpec
+from app.pipeline_common import check_pause
+from app.retrieval import unique_citations
 
 
 async def plan_conditions(project, runner):

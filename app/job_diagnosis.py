@@ -13,14 +13,14 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from . import diagnostics, evidence_models
-from .diagnostic_capture import CaptureUnavailable, capture_invalid_response, load_capture
-from .diagnostic_runtime import application_build_identity
-from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
-from .prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-from .provider_probe import _save_result, _trace_environment
-from .response_validation import json_content
-from .retrieval import fingerprint
+from app import diagnostics, evidence_models
+from app.diagnostic_capture import CaptureUnavailable, capture_invalid_response, load_capture
+from app.diagnostic_runtime import application_build_identity
+from app.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
+from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
+from app.provider_probe import _save_result, _trace_environment
+from app.response_validation import json_content
+from app.retrieval import fingerprint
 
 MAX_JOB_BYTES = 8 * 1024 * 1024
 _JOB_ID = re.compile(r"[a-z_]{1,48}:[a-f0-9]{64}")
@@ -84,7 +84,7 @@ def read_job(directory, project_id, job_id):
 
 
 def job_contract(job):
-    from .structured_tasks import job_key, prompt_schema
+    from app.structured_tasks import job_key, prompt_schema
 
     if job.reasoning_effort not in {
         None,
@@ -110,7 +110,7 @@ def job_contract(job):
         raise DiagnosisFailure("unsupported_prompt_format")
     schema_hash = fingerprint(body.get("output_schema"))
     models = [getattr(evidence_models, name) for name in _RESPONSES]
-    from .scoring import PointResponse
+    from app.scoring import PointResponse
 
     models.append(PointResponse)
     model = next(
@@ -138,11 +138,11 @@ def job_contract(job):
 
 def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
-    from .claim_pipeline import validate_routes
-    from .criterion_mapping import valid_mapping
-    from .evidence_pipeline import _validate_condition_packet
-    from .positive_safety import validate_safety
-    from .source_extraction import source_evidence, validate_source_response
+    from app.claim_pipeline import validate_routes
+    from app.criterion_mapping import valid_mapping
+    from app.evidence_pipeline import _validate_condition_packet
+    from app.positive_safety import validate_safety
+    from app.source_extraction import source_evidence, validate_source_response
 
     data, kind = body["source_data"], body["task"]
 
@@ -173,7 +173,7 @@ def _semantic(result, body, model):
         kind in {"document_structuring", "document_structure_boundary"}
         and model is evidence_models.DocumentStructureResponse
     ):
-        from .document_structure import validate_structure
+        from app.document_structure import validate_structure
 
         validate_structure(result, data["primary_ids"], [e["id"] for e in data["elements"]])
     elif (kind, model) in {
@@ -199,7 +199,7 @@ def _semantic(result, body, model):
     elif kind == "claim_routing" and model is evidence_models.ClaimRoutingResponse:
         validate_routes(result, data["claims"], data["requirements"])
     elif kind == "criterion_scoring":
-        from .scoring import _validate_proposals
+        from app.scoring import _validate_proposals
 
         _validate_proposals(result, data)
     elif kind in {"comparison", "positive_safety", "comparison_resolution"}:
@@ -209,7 +209,7 @@ def _semantic(result, body, model):
         elif kind == "positive_safety" and model is evidence_models.SafetyResponse:
             validate_safety(result, fragments)
         elif kind == "comparison_resolution" and model is evidence_models.ComparisonResolution:
-            from .comparison_resolution import validate_resolution
+            from app.comparison_resolution import validate_resolution
 
             validate_resolution(result, data, fragments)
         else:
@@ -220,8 +220,8 @@ def _semantic(result, body, model):
 
 
 def validate_response(text, job, body, model, usage=None):
-    from .budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
-    from .diagnostic_errors import safe_validation_details
+    from app.budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
+    from app.diagnostic_errors import safe_validation_details
 
     outcome = {"schema_validation": "not_run", "semantic_validation": "not_run", "valid": False}
     usage = usage or {}
@@ -269,9 +269,9 @@ def validate_response(text, job, body, model, usage=None):
 
 
 async def _replay(directory, project_id, job, body, model):
-    from .copilot_adapter import new_client, start_client, stop_client
-    from .copilot_models import available_models, task_timeout, validate_options
-    from .structured_tasks import isolated_json_call
+    from app.copilot_adapter import new_client, start_client, stop_client
+    from app.copilot_models import available_models, task_timeout, validate_options
+    from app.structured_tasks import isolated_json_call
 
     client = None
     report = {"status": "failed", "application_calls": 0}
@@ -414,7 +414,7 @@ def run_job_diagnosis(profile, output, action, project_id, job_id, capture_id=No
         if action not in {"inspect", "validate", "replay"}:
             raise DiagnosisFailure("unknown_action")
         if action == "replay":
-            from .desktop_runtime import InstanceLock
+            from app.desktop_runtime import InstanceLock
 
             lock = InstanceLock(profile)
             if not lock.acquire():
@@ -450,7 +450,7 @@ def run_job_diagnosis(profile, output, action, project_id, job_id, capture_id=No
         else:
             if job.status != "failed":
                 raise DiagnosisFailure("replay_requires_failed_job")
-            from .desktop_runtime import prepare
+            from app.desktop_runtime import prepare
 
             prepare(profile)
             report.update(asyncio.run(_replay(directory, project_id, job, body, model)))

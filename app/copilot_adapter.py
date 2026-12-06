@@ -14,20 +14,16 @@ from typing import Literal
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from . import connection_trace, diagnostics, system_proxy
-from .connection_trace import ConnectionTrace, clean
-from .copilot_models import available_models, model_choice
-from .diagnostic_errors import error_evidence
-from .diagnostic_runtime import (
-    capture_runtime_identity,
-    runtime_environment,
-    safe_version,
-)
-from .diagnostics import operation
-from .model_transport import ModelTransport
-from .release import release_version
-from .store import DATA_DIR
-from .system_proxy import apply_environment, runtime_proxy_environment
+from app import connection_trace, diagnostics, system_proxy
+from app.connection_trace import ConnectionTrace, clean
+from app.copilot_models import available_models, model_choice
+from app.diagnostic_errors import error_evidence
+from app.diagnostic_runtime import capture_runtime_identity, runtime_environment, safe_version
+from app.diagnostics import operation
+from app.model_transport import ModelTransport
+from app.release import release_version
+from app.store import DATA_DIR
+from app.system_proxy import apply_environment, runtime_proxy_environment
 
 _runtime_clients = WeakKeyDictionary()
 

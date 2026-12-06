@@ -20,10 +20,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from .budgeting import estimate_tokens
-from .chat_changes import ChangeRequest, OutdatedChange, apply_changes, instructed
-from .chat_context import AnalysisContext, source_key
-from .copilot_adapter import (
+from app.budgeting import estimate_tokens
+from app.chat_changes import ChangeRequest, OutdatedChange, apply_changes, instructed
+from app.chat_context import AnalysisContext, source_key
+from app.copilot_adapter import (
     configured,
     credential_stamp,
     friendly_error,
@@ -32,7 +32,7 @@ from .copilot_adapter import (
     start_client,
     stop_client,
 )
-from .copilot_models import (
+from app.copilot_models import (
     available_models,
     model_limits,
     output_budget,
@@ -40,7 +40,7 @@ from .copilot_models import (
     session_options,
     validate_options,
 )
-from .models import now
+from app.models import now
 
 CHAT_SYSTEM = """Du bist der Chat-Assistent der Anwendung MAE für einen technischen
 Angebotsvergleich. Antworte wie ein normaler, hilfreicher Chat-Assistent: auf Deutsch,

@@ -8,11 +8,11 @@ from itertools import batched
 
 from pydantic import ValidationError
 
-from .assessment_validation import verified_evidence
-from .budgeting import BudgetExceededError
-from .comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
-from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
-from .criterion_evidence import (
+from app.assessment_validation import verified_evidence
+from app.budgeting import BudgetExceededError
+from app.comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
+from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
+from app.criterion_evidence import (
     collect_criterion_evidence,
     failed_sheet_plan,
     join_sheets,
@@ -22,9 +22,9 @@ from .criterion_evidence import (
     sheet_task,
     unmapped_criteria,
 )
-from .diagnostics import record
-from .document_structure import source_units
-from .evidence_models import (
+from app.diagnostics import record
+from app.document_structure import source_units
+from app.evidence_models import (
     ComparisonBatchResponse,
     ComparisonPacket,
     ComparisonPlan,
@@ -36,11 +36,11 @@ from .evidence_models import (
     StoredPartRow,
     SupplierPartition,
 )
-from .models import Evidence, Result
-from .offer_parts import PartBudget, offer_projection, plan_offer
-from .pipeline_common import supplier_documents, validate_packet
-from .processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
-from .prompt_registry import (
+from app.models import Evidence, Result
+from app.offer_parts import PartBudget, offer_projection, plan_offer
+from app.pipeline_common import supplier_documents, validate_packet
+from app.processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
+from app.prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
     COMPARE_PART,
@@ -48,9 +48,9 @@ from .prompt_registry import (
     SYSTEM,
     prompt_version,
 )
-from .response_validation import json_content, response_shape, validation_feedback
-from .retrieval import fingerprint, review_source_fingerprint
-from .structured_tasks import ProviderTaskError, TaskValidationError, can_split
+from app.response_validation import json_content, response_shape, validation_feedback
+from app.retrieval import fingerprint, review_source_fingerprint
+from app.structured_tasks import ProviderTaskError, TaskValidationError, can_split
 
 
 def requirement_payload(requirement):

@@ -8,7 +8,7 @@ No binary template is required for the local renderer or Windows package.
 from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
-from .retrieval import fingerprint
+from app.retrieval import fingerprint
 
 REPORT_VERSION = "mae-report-v5"
 # (sheet, stable Excel table, exact ordered headers, matrix-only)

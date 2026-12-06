@@ -10,7 +10,7 @@ from functools import cache
 @cache
 def release_version():
     try:
-        from ._release import VERSION
+        from app._release import VERSION
     except ImportError:
         return None
     return VERSION if isinstance(VERSION, str) and VERSION.strip() else None

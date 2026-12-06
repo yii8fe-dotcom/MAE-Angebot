@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from typing import Any
 
-from .budgeting import DEFAULT_BUDGET_STRATEGY, BudgetStrategy, estimate_tokens
+from app.budgeting import DEFAULT_BUDGET_STRATEGY, BudgetStrategy, estimate_tokens
 
 SCORING_PAYLOAD_VERSION = "lossless-shared-values-v1"
 SCORING_PAYLOAD_INSTRUCTION = """The source_data is a lossless shared-value representation.

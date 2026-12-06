@@ -13,12 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from . import diagnostics
-from .copilot_models import available_models, task_timeout, validate_options
-from .diagnostic_runtime import application_build_identity
-from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, ProbeFailure, deadline
-from .structured_tasks import isolated_json_call
-from .work_pool import bounded_map
+from app import diagnostics
+from app.copilot_models import available_models, task_timeout, validate_options
+from app.diagnostic_runtime import application_build_identity
+from app.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, ProbeFailure, deadline
+from app.structured_tasks import isolated_json_call
+from app.work_pool import bounded_map
 
 SESSION_CLEANUP_SECONDS = 10
 FIXTURE_ID = "mae-provider-probe-v1"
@@ -99,7 +99,7 @@ def _trace_environment(seconds):
 async def _execute(options, directory, project_id):
     # desktop_runtime.prepare must apply the chosen profile before the adapter imports
     # store.DATA_DIR. No ProjectStore or document loader is instantiated here.
-    from .copilot_adapter import new_client, start_client, stop_client
+    from app.copilot_adapter import new_client, start_client, stop_client
 
     client = None
     result = {"status": "failed", "calls": [], "issue": None}
@@ -239,7 +239,7 @@ def _save_result(path, report):
 
 def run_probe(profile, output, options):
     """Use only the existing local profile login; never load a project store."""
-    from .desktop_runtime import InstanceLock, prepare
+    from app.desktop_runtime import InstanceLock, prepare
 
     profile = Path(profile).resolve()
     lock = InstanceLock(profile)

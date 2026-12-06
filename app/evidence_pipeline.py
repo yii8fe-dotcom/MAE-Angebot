@@ -1,13 +1,13 @@
 """Complete, resumable source passes followed by bounded supplier comparisons."""
 
-from .budgeting import BudgetExceededError
-from .catalogue_comparison import run_catalogue_comparison
-from .claim_pipeline import extract_claims, route_batches, route_claims
-from .comparison_resolution import resolve_comparison
-from .conditions import aggregate_conditions, plan_conditions
-from .criterion_mapping import map_requirements
-from .diagnostics import diagnostic_context, operation, record
-from .document_structure import (
+from app.budgeting import BudgetExceededError
+from app.catalogue_comparison import run_catalogue_comparison
+from app.claim_pipeline import extract_claims, route_batches, route_claims
+from app.comparison_resolution import resolve_comparison
+from app.conditions import aggregate_conditions, plan_conditions
+from app.criterion_mapping import map_requirements
+from app.diagnostics import diagnostic_context, operation, record
+from app.document_structure import (
     SourceBundle,
     document_bundles,
     expand_context,
@@ -16,7 +16,7 @@ from .document_structure import (
     split_bundle,
     structure_documents,
 )
-from .evidence_models import (
+from app.evidence_models import (
     CitationCorrectionResponse,
     ComparisonResolution,
     ConditionPacket,
@@ -25,7 +25,7 @@ from .evidence_models import (
     RequirementDeduplicationResponse,
     SafetyResponse,
 )
-from .pipeline_common import (
+from app.pipeline_common import (
     check_pause,
     is_active,
     record_coverage,
@@ -33,16 +33,16 @@ from .pipeline_common import (
     supplier_documents,
     validate_packet,
 )
-from .positive_safety import GUARD, high_risk, scan_remaining
-from .processing_issues import (
+from app.positive_safety import GUARD, high_risk, scan_remaining
+from app.processing_issues import (
     note_issue,
     open_issues,
     resolve_issue,
     resolve_issues_after_planning,
 )
-from .prompt_registry import CITATION_CORRECTION, COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
-from .requirement_deduplication import DEDUPLICATE, deduplicate_requirements
-from .retrieval import (
+from app.prompt_registry import CITATION_CORRECTION, COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
+from app.requirement_deduplication import DEDUPLICATE, deduplicate_requirements
+from app.retrieval import (
     assert_complete_coverage,
     fingerprint,
     fragment_payloads,
@@ -51,15 +51,15 @@ from .retrieval import (
     review_source_fingerprint,
     unique_citations,
 )
-from .source_extraction import as_bundles, bundle_source_task, extract_bundle, note_partial_failures
-from .structured_tasks import (
-    IncompleteTaskError,
-    StructuredTaskRunner,
-    can_split,
-    make_prompt,
+from app.source_extraction import (
+    as_bundles,
+    bundle_source_task,
+    extract_bundle,
+    note_partial_failures,
 )
-from .validation_feedback import invalid_field, prefix_feedback
-from .work_pool import PauseRequested
+from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, can_split, make_prompt
+from app.validation_feedback import invalid_field, prefix_feedback
+from app.work_pool import PauseRequested
 
 EVIDENCE_VERSION = "mae-evidence-v13-catalogue-batched"
 
@@ -214,7 +214,7 @@ async def _reference_pass(project, runner, fragments):
 
 
 async def _map_requirements(project, runner):
-    from .models import Evidence, Requirement
+    from app.models import Evidence, Requirement
 
     project.run.stage = "mapping"
     matrix = getattr(project, "matrix", None)
@@ -549,7 +549,7 @@ def selected_bundles(project, fragments):
 
 
 async def _comparison_pass(project, runner, reference_fragments, suppliers):
-    from .models import Result
+    from app.models import Result
 
     def reviewed(requirement, supplier):
         return any(
@@ -875,14 +875,14 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             runner.budget.output_tokens,
         ]
     )
-    from .claim_pipeline import CLAIMS, ROUTE
-    from .evidence_models import (
+    from app.claim_pipeline import CLAIMS, ROUTE
+    from app.evidence_models import (
         ClaimExtractionResponse,
         ClaimRoutingResponse,
         CriteriaMappingResponse,
     )
-    from .pipeline_stages import run_stage as checkpoint_stage
-    from .prompt_registry import MAP, MAP_CORRECTION
+    from app.pipeline_stages import run_stage as checkpoint_stage
+    from app.prompt_registry import MAP, MAP_CORRECTION
 
     async def run_stage(*args, **kwargs):
         stage = args[2]
@@ -921,8 +921,8 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
     def coverage(phase):
         return [c.model_dump() for c in project.analysis.coverage.values() if c.phase == phase]
 
-    from .evidence_models import DocumentStructureResponse
-    from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
+    from app.evidence_models import DocumentStructureResponse
+    from app.prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 
     if not await run_stage(
         project,
