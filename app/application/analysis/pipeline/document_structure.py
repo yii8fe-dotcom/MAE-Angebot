@@ -4,11 +4,6 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from sys import maxsize
 
-from app.adapters.outbound.documents.word_reader import (
-    format_fields,
-    word_blocks,
-    word_blocks_for_span,
-)
 from app.application.analysis.pipeline.pipeline_common import record_coverage
 from app.application.analysis.prompts.prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 from app.application.analysis.retrieval import (
@@ -28,6 +23,7 @@ from app.domain.evidence_models import (
     DocumentStructurePlan,
     DocumentStructureResponse,
 )
+from app.domain.word_blocks import format_fields, word_blocks, word_blocks_for_span
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field

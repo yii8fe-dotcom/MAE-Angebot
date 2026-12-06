@@ -4,11 +4,6 @@ import json
 from dataclasses import dataclass
 from functools import cached_property
 
-from app.adapters.outbound.documents.word_reader import (
-    format_fields,
-    word_blocks,
-    word_blocks_for_span,
-)
 from app.application.analysis.pipeline.document_structure import (
     document_bundles,
     structure_and_record,
@@ -26,6 +21,7 @@ from app.application.analysis.retrieval import (
 )
 from app.application.analysis.tasks.comparison_sessions import SupplierConversation, encoded
 from app.domain.evidence_models import OfferPartPlan, OfferSubdivision
+from app.domain.word_blocks import format_fields, word_blocks, word_blocks_for_span
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field

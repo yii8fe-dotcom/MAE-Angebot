@@ -48,14 +48,6 @@ LAYERS = {
 KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
     # Use cases read documents and storage directly; DocumentReader and the repository port.
     (
-        "app.application.analysis.pipeline.document_structure",
-        "app.adapters.outbound.documents.word_reader",
-    ),
-    (
-        "app.application.analysis.pipeline.offer_parts",
-        "app.adapters.outbound.documents.word_reader",
-    ),
-    (
         "app.application.ingestion.preprocessing",
         "app.adapters.outbound.documents.extractor_adapter",
     ),

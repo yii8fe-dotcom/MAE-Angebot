@@ -282,7 +282,8 @@ def read_document(
             for i, t in enumerate(blocks)
         ]
     elif suffix == ".docx":
-        from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION, read_word
+        from app.adapters.outbound.documents.word_reader import read_word
+        from app.domain.word_blocks import WORD_IMPORT_VERSION
 
         sections, images, unprocessed = read_word(data)
         if not any(s.text.strip() for s in sections) and not images and not unprocessed:

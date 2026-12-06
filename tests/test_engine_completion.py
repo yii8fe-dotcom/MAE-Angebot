@@ -13,7 +13,6 @@ from test_scoring import project_fixture as scoring_project
 from test_vision import FakeClient as VisionClient
 
 from app.adapters.outbound.documents.pdf_assets import PageRenderError
-from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.tasks.structured_tasks import TaskValidationError
 from app.application.ingestion.preprocessing import prepare_documents
@@ -21,6 +20,7 @@ from app.application.ports import model_provider
 from app.application.workflow.engine import Engine
 from app.domain.models import Section, StartRequest
 from app.domain.processing_issues import note_issue, open_issues
+from app.domain.word_blocks import WORD_IMPORT_VERSION
 
 
 class Client(CatalogueClient, VisionClient):

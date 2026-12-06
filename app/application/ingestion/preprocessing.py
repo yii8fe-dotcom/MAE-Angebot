@@ -1,7 +1,5 @@
 from app.adapters.outbound.documents.extractor_adapter import (
-    canonical_read_complete,
     extract_document,
-    replace_extractor_warnings,
     stored_extraction_current,
 )
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
@@ -12,6 +10,7 @@ from app.application.ingestion.vision_reader import (
 )
 from app.domain.model_policy import session_options
 from app.domain.models import Section
+from app.domain.pdf_extraction import canonical_read_complete, replace_extractor_warnings
 from app.domain.processing_issues import deferred_unit, note_issue, resolve_issue
 from app.infrastructure.diagnostics.diagnostics import operation, record
 from app.infrastructure.fingerprint import fingerprint

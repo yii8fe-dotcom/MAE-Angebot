@@ -88,7 +88,7 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
 
 
 def word_reimports(project: Project, pipeline_changed: bool):
-    from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
+    from app.domain.word_blocks import WORD_IMPORT_VERSION
 
     return [
         document

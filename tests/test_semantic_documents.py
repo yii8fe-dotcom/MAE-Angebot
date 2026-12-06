@@ -11,7 +11,6 @@ from pydantic import ValidationError
 
 from app.adapters.inbound.api.projects import preserve_original
 from app.adapters.outbound.documents.documents import read_document
-from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.document_structure import (
     REJECTED_ELEMENT,
@@ -34,6 +33,7 @@ from app.application.ingestion.preprocessing import prepare_documents
 from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
 from app.domain.model_policy import resolve_budgets, task_timeout
 from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
+from app.domain.word_blocks import WORD_IMPORT_VERSION
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
