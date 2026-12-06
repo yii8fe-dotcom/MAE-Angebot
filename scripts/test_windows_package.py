@@ -125,7 +125,10 @@ def package_diagnosis_job():
 
 def verify_job_diagnosis(executable, profile):
     """Exercise frozen imports, real DPAPI and read-only validation without a model call."""
-    from app.diagnostic_capture import CAPTURE_ENV, capture_invalid_response
+    from app.infrastructure.diagnostics.diagnostic_capture import (
+        CAPTURE_ENV,
+        capture_invalid_response,
+    )
 
     directory = profile / "data"
     directory.mkdir(parents=True)

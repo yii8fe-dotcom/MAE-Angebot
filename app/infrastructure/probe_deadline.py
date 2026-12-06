@@ -5,7 +5,7 @@ Shared by the connection test, the provider probe and the job diagnosis.
 
 import asyncio
 
-from app import diagnostics
+from app.infrastructure.diagnostics import diagnostics
 
 STARTUP_SECONDS = 45
 CLEANUP_SECONDS = 20

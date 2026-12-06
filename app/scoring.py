@@ -4,12 +4,13 @@ import math
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.budgeting import BudgetExceededError
 from app.document_structure import expand_context, source_units
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.response_validation import RequiredText
+from app.infrastructure.validation_feedback import invalid_field
 from app.matrix_models import ScoreReview
 from app.processing_issues import note_issue, open_issues, resolve_issue
 from app.prompt_registry import SCORE_INSTRUCTION
-from app.response_validation import RequiredText
 from app.retrieval import normalized
 from app.scoring_payload import (
     SCORING_PAYLOAD_INSTRUCTION,
@@ -18,7 +19,6 @@ from app.scoring_payload import (
     unpack_scoring_payload,
 )
 from app.structured_tasks import StructuredTaskRunner, TaskValidationError, make_prompt
-from app.validation_feedback import invalid_field
 
 
 class PointProposal(BaseModel):
@@ -525,11 +525,11 @@ async def _propose_scores(project, client, store, runner) -> bool:
 
 
 async def propose_scores(project, client, store) -> bool:
+    from app.infrastructure.work_pool import PauseRequested
     from app.models import now
     from app.pipeline_stages import run_stage
     from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
     from app.scoring_defaults import fill_missing_rubrics
-    from app.work_pool import PauseRequested
 
     matrix = project.matrix
     if matrix is None:

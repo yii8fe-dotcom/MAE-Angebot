@@ -5,10 +5,10 @@ import json
 import zipfile
 from types import SimpleNamespace
 
-from app.budgeting import MAX_CALL_INPUT_BYTES
 from app.document_structure import _windows, source_units, structure_payload
 from app.documents import read_document
 from app.evidence_models import DocumentStructureResponse
+from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 from app.prompt_registry import STRUCTURE, SYSTEM
 from app.retrieval import fragment_payloads
 from app.structured_tasks import TaskBudget, make_prompt

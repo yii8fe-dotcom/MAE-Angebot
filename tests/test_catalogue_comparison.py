@@ -15,6 +15,7 @@ from app.copilot_models import resolve_budgets
 from app.document_structure import SourceBundle, source_units, structure_payload
 from app.evidence_models import SourceCitation
 from app.evidence_pipeline import run_evidence_pipeline
+from app.infrastructure.work_pool import PauseRequested
 from app.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
 from app.offer_parts import offer_projection
 from app.pipeline_stages import run_stage
@@ -22,7 +23,6 @@ from app.processing_issues import open_issues
 from app.retrieval import validate_citations
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
-from app.work_pool import PauseRequested
 
 
 def project_fixture(count=100, suppliers=1):

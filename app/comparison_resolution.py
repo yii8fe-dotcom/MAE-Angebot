@@ -1,10 +1,10 @@
 """Join model judgments using their originals, never a hardcoded semantic vote."""
 
 from app.evidence_models import ComparisonResolution, ConditionResult, ResolutionBatch
+from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 from app.pipeline_common import validate_packet
 from app.prompt_registry import RESOLVE, RESOLVE_PARTS
 from app.retrieval import citation_texts, fingerprint, fragment_payloads, validate_citations
-from app.validation_feedback import invalid_field, prefix_feedback
 
 
 def validate_comparison_row(row, fragments):

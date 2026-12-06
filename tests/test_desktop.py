@@ -109,7 +109,7 @@ def test_single_instance_lock_can_be_reacquired_after_exit(tmp_path):
 
 
 def test_packaged_resources_and_user_data_are_separate(tmp_path, monkeypatch):
-    from app.paths import desktop_profile, resource_root
+    from app.infrastructure.paths import desktop_profile, resource_root
 
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "user"))
@@ -118,7 +118,7 @@ def test_packaged_resources_and_user_data_are_separate(tmp_path, monkeypatch):
 
 
 def test_existing_profile_keeps_projects_and_settings_after_rename(tmp_path, monkeypatch):
-    from app.paths import desktop_profile
+    from app.infrastructure.paths import desktop_profile
 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     legacy = tmp_path / "MEA-Agent"
@@ -135,7 +135,7 @@ def test_existing_profile_keeps_projects_and_settings_after_rename(tmp_path, mon
 
 
 def test_data_directory_supports_existing_configuration_and_prefers_mae(tmp_path, monkeypatch):
-    from app.paths import data_directory
+    from app.infrastructure.paths import data_directory
 
     monkeypatch.delenv("MAE_DATA_DIR", raising=False)
     monkeypatch.setenv("MEA_DATA_DIR", str(tmp_path / "existing"))

@@ -2,13 +2,13 @@
 
 from collections import Counter
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import SafetyResponse
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 from app.pipeline_common import record_coverage
 from app.prompt_registry import GUARD
 from app.retrieval import fingerprint, fragment_payloads, partition_text, validate_citations
 from app.structured_tasks import IncompleteTaskError, can_split
-from app.validation_feedback import invalid_field, prefix_feedback
 
 
 def validate_safety(response, fragments):

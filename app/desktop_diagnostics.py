@@ -8,7 +8,7 @@ import os
 import sys
 import tempfile
 
-from app.paths import resource_root
+from app.infrastructure.paths import resource_root
 
 
 async def runtime_smoke(directory):

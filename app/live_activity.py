@@ -16,7 +16,7 @@ from collections import Counter, OrderedDict, deque
 from contextlib import contextmanager, suppress
 from uuid import uuid4
 
-from app import diagnostics
+from app.infrastructure.diagnostics import diagnostics
 
 MAX_EVENTS = 400
 MAX_FEEDS = 8
@@ -111,7 +111,7 @@ def _safe_text(value):
     Raw SDK and HTTP error texts can contain headers or tokens; the live view
     never shows them verbatim.
     """
-    from app.diagnostic_errors import technical_message
+    from app.infrastructure.diagnostics.diagnostic_errors import technical_message
 
     text = technical_message(value).get("text") if isinstance(value, str) else None
     return _clip(text, MESSAGE_LIMIT) if text else None
@@ -119,7 +119,7 @@ def _safe_text(value):
 
 def _error_text(error):
     """Application messages are ours; anything else is reduced to safe phrases."""
-    from app.budgeting import BudgetExceededError
+    from app.infrastructure.budgeting import BudgetExceededError
     from app.structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
 
     own = (TaskValidationError, IncompleteTaskError, BudgetExceededError, ProviderTaskError)
@@ -266,7 +266,7 @@ class LiveCall:
 
     def failed(self, error):
         with suppress(Exception):
-            from app.work_pool import PauseRequested
+            from app.infrastructure.work_pool import PauseRequested
 
             if isinstance(error, (asyncio.CancelledError, PauseRequested)):
                 self.feed.add("info", "Modellaufruf abgebrochen", call=self)
@@ -510,9 +510,9 @@ class LiveFeed:
             self.add("warning", "WebSocket-Verbindung unerwartet getrennt", reason)
 
     def _job_error(self, error, label, target):
-        from app.budgeting import BudgetExceededError
+        from app.infrastructure.budgeting import BudgetExceededError
+        from app.infrastructure.work_pool import PauseRequested
         from app.structured_tasks import IncompleteTaskError, ProviderTaskError, TaskValidationError
-        from app.work_pool import PauseRequested
 
         if error is None or isinstance(error, (asyncio.CancelledError, PauseRequested)):
             return

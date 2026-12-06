@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.diagnostic_errors import (
+from app.infrastructure.diagnostics.diagnostic_errors import (
     MAX_EDGES,
     MAX_FRAGMENTS,
     MAX_NODES,

@@ -1,12 +1,10 @@
 """Complete, resumable source passes followed by bounded supplier comparisons."""
 
-from app.budgeting import BudgetExceededError
 from app.catalogue_comparison import run_catalogue_comparison
 from app.claim_pipeline import extract_claims, route_batches, route_claims
 from app.comparison_resolution import resolve_comparison
 from app.conditions import aggregate_conditions, plan_conditions
 from app.criterion_mapping import map_requirements
-from app.diagnostics import diagnostic_context, operation, record
 from app.document_structure import (
     SourceBundle,
     document_bundles,
@@ -25,6 +23,10 @@ from app.evidence_models import (
     RequirementDeduplicationResponse,
     SafetyResponse,
 )
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.diagnostics.diagnostics import diagnostic_context, operation, record
+from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
+from app.infrastructure.work_pool import PauseRequested
 from app.pipeline_common import (
     check_pause,
     is_active,
@@ -58,8 +60,6 @@ from app.source_extraction import (
     note_partial_failures,
 )
 from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, can_split, make_prompt
-from app.validation_feedback import invalid_field, prefix_feedback
-from app.work_pool import PauseRequested
 
 EVIDENCE_VERSION = "mae-evidence-v13-catalogue-batched"
 

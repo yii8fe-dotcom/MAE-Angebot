@@ -242,7 +242,7 @@ def test_corrective_feedback_is_english_and_targeted(tmp_path):
 
 @pytest.mark.parametrize("needs_correction", [False, True])
 def test_diagnostic_jobs_end_after_row_validation(tmp_path, needs_correction):
-    from app.diagnostics import diagnostic_run, export_diagnostics
+    from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
 
     async def behavior(session, request, response):
         if needs_correction and len(session.owner.calls) == 1:

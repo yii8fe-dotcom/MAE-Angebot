@@ -7,15 +7,15 @@ import weakref
 import pytest
 from test_scoring import project_fixture
 
-from app.budgeting import BudgetExceededError
 from app.document_structure import SourceBundle, project_bundles, source_units
 from app.evidence_models import DocumentGroup, DocumentStructurePlan
 from app.evidence_pipeline import _reference_pass, compare_bundle, compare_bundles
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.work_pool import PauseRequested, bounded_map
 from app.models import Section
 from app.retrieval import fingerprint
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
-from app.work_pool import PauseRequested, bounded_map
 
 
 @pytest.mark.parametrize("scope", ["local", "global", "uncertain"])

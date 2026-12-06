@@ -2,20 +2,20 @@
 
 import json
 
-from app.budgeting import BudgetExceededError
 from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
-from app.diagnostics import record
 from app.document_structure import source_units
 from app.evidence_models import (
     CriterionEvidenceEntry,
     CriterionEvidenceResponse,
     CriterionEvidenceSheet,
 )
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.response_validation import json_content, response_shape
 from app.offer_parts import PartBudget, offer_projection, plan_offer
 from app.pipeline_common import supplier_documents
 from app.processing_issues import note_issue, resolve_issue
 from app.prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
-from app.response_validation import json_content, response_shape
 from app.retrieval import fingerprint, validate_citations
 from app.structured_tasks import ProviderTaskError
 

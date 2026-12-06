@@ -4,7 +4,6 @@ Shared by the reference extraction in evidence_pipeline and the offer claim extr
 in claim_pipeline.
 """
 
-from app.budgeting import BudgetExceededError
 from app.document_structure import SourceBundle, split_bundle
 from app.evidence_models import (
     AtomicRequirementRecord,
@@ -15,11 +14,12 @@ from app.evidence_models import (
     ReferenceResponse,
     SourceCitation,
 )
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.validation_feedback import combine_errors, invalid_field
 from app.processing_issues import note_issue, retryable_failure
 from app.prompt_registry import CITATION_CORRECTION
 from app.retrieval import normalized, unique_citations, validate_citations
 from app.structured_tasks import IncompleteTaskError, TaskValidationError, can_split
-from app.validation_feedback import combine_errors, invalid_field
 
 
 def source_evidence(evidence, fragments, primary):

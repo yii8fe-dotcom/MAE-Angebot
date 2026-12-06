@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import timedelta
 from enum import Enum
 
-from app.diagnostic_errors import _inspect_field, _safe_id
+from app.infrastructure.diagnostics.diagnostic_errors import _inspect_field, _safe_id
 
 MODEL_EVENTS = ("model.call_start", "model.call_failure", "model.call_finished")
 

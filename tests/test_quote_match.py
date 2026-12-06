@@ -20,8 +20,8 @@ from app.evidence_models import (
     SourceCitation,
     SourceFragment,
 )
-from app.quote_match import anchor, locate
-from app.response_validation import json_content, response_shape
+from app.infrastructure.quote_match import anchor, locate
+from app.infrastructure.response_validation import json_content, response_shape
 from app.retrieval import validate_citations
 from app.source_extraction import correct_citations, source_evidence
 

@@ -8,9 +8,10 @@ from uuid import uuid4
 import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
-from app import diagnostics
 from app.evidence_models import CriteriaMappingResponse
 from app.evidence_pipeline import run_evidence_pipeline
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.work_pool import IncompletePoolError, PauseRequested, bounded_map
 from app.store import ProjectStore
 from app.structured_tasks import (
     ProviderTaskError,
@@ -18,7 +19,6 @@ from app.structured_tasks import (
     StructuredTaskRunner,
     TaskValidationError,
 )
-from app.work_pool import IncompletePoolError, PauseRequested, bounded_map
 
 GOOD = {"complete": True, "rows": []}
 
@@ -56,7 +56,9 @@ def test_rejected_item_runs_existing_fallbacks_then_drains_independent_work(
         captures.append((job.id, failure_stage))
         return {"status": "disabled"}
 
-    monkeypatch.setattr("app.diagnostic_capture.capture_invalid_response", capture)
+    monkeypatch.setattr(
+        "app.infrastructure.diagnostics.diagnostic_capture.capture_invalid_response", capture
+    )
 
     def validate(result):
         if result.rows:
@@ -319,7 +321,10 @@ def test_completed_cache_corruption_stays_fatal_without_new_calls_or_capture(
         if corruption != "validator":
             result = {"complete": True} if corruption == "schema" else {**GOOD, "complete": False}
             runner.publish_job(project.analysis.jobs[key].model_copy(update={"result": result}))
-        monkeypatch.setattr("app.diagnostic_capture.capture_invalid_response", never_capture)
+        monkeypatch.setattr(
+            "app.infrastructure.diagnostics.diagnostic_capture.capture_invalid_response",
+            never_capture,
+        )
         with (
             diagnostics.diagnostic_run(tmp_path, project.id, str(uuid4())),
             pytest.raises(ValueError) as caught,

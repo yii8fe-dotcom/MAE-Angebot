@@ -11,7 +11,10 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 from app import model_transport
-from app.diagnostic_transport import empty_transport, summarize_transports
+from app.infrastructure.diagnostics.diagnostic_transport import (
+    empty_transport,
+    summarize_transports,
+)
 from app.model_transport import ModelTransport
 
 

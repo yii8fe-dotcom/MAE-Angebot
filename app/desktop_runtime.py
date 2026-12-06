@@ -17,7 +17,7 @@ from pathlib import Path
 from app.desktop_bridge import DesktopBridge, active_work
 from app.desktop_browser import DesktopBrowser
 from app.desktop_settings import SettingsStore
-from app.paths import resource_root
+from app.infrastructure.paths import resource_root
 
 # Settings a Windows account may carry for other GitHub tools. The Copilot
 # runtime reads some of them (GH_HOST/COPILOT_GH_HOST next to its token check),

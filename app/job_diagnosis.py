@@ -13,13 +13,18 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from app import diagnostics, evidence_models
-from app.diagnostic_capture import CaptureUnavailable, capture_invalid_response, load_capture
-from app.diagnostic_runtime import application_build_identity
-from app.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
+from app import evidence_models
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.diagnostics.diagnostic_capture import (
+    CaptureUnavailable,
+    capture_invalid_response,
+    load_capture,
+)
+from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
+from app.infrastructure.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
+from app.infrastructure.response_validation import json_content
 from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
 from app.provider_probe import _save_result, _trace_environment
-from app.response_validation import json_content
 from app.retrieval import fingerprint
 
 MAX_JOB_BYTES = 8 * 1024 * 1024
@@ -220,8 +225,8 @@ def _semantic(result, body, model):
 
 
 def validate_response(text, job, body, model, usage=None):
-    from app.budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
-    from app.diagnostic_errors import safe_validation_details
+    from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
+    from app.infrastructure.diagnostics.diagnostic_errors import safe_validation_details
 
     outcome = {"schema_validation": "not_run", "semantic_validation": "not_run", "valid": False}
     usage = usage or {}

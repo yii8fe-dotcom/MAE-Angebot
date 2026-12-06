@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from app.dpapi import protect
+from app.infrastructure.dpapi import protect
 
 CAPTURE_ENV = "MAE_DIAGNOSTICS_CAPTURE_INVALID_RESPONSES"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024

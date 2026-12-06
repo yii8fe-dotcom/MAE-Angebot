@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 
 from app import connection_test as probe
-from app import diagnostics
+from app.infrastructure.diagnostics import diagnostics
 from app.routes import connection, downloads
 
 OPTIONS = {"reasoning_effort": "high", "context_tier": "default"}

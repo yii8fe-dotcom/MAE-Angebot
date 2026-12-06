@@ -176,7 +176,7 @@ def runtime_capabilities():
         pinned = safe_version(CLI_VERSION)
     except Exception:
         pinned = "unknown"
-    from app.diagnostic_transport import MODEL_EVENTS, trace_options
+    from app.infrastructure.diagnostics.diagnostic_transport import MODEL_EVENTS, trace_options
 
     return {
         "sdk_version": sdk,

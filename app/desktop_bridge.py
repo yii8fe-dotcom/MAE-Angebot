@@ -58,7 +58,7 @@ def desktop_open(key: str, request: Request):
 @router.get("/api/desktop/status")
 def desktop_status(request: Request):
     bridge = getattr(request.app.state, "desktop", None)
-    from app.release import release_version
+    from app.infrastructure.release import release_version
 
     return {"desktop": bool(bridge), "version": "0.1.0", "release": release_version()}
 

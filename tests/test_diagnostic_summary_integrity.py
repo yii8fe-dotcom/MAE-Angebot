@@ -2,7 +2,7 @@
 
 import json
 
-from app.diagnostic_summary import SummaryAccumulator, summarize_run
+from app.infrastructure.diagnostics.diagnostic_summary import SummaryAccumulator, summarize_run
 
 
 def event(kind, **fields):
@@ -428,7 +428,7 @@ def test_ambiguous_sdk_sources_stay_incomplete_through_bridge_and_detail_fallbac
     from types import SimpleNamespace
     from uuid import uuid4
 
-    from app import diagnostics
+    from app.infrastructure.diagnostics import diagnostics
 
     monkeypatch.setenv("MAE_DIAGNOSTICS_RESOURCES", "0")
     project = str(uuid4())

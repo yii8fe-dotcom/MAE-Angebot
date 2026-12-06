@@ -12,7 +12,8 @@ from app.copilot_models import (
     validate_options,
 )
 from app.demo import demo_assessment
-from app.diagnostics import (
+from app.evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
+from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
     diagnostic_run,
     link_failure,
@@ -21,7 +22,7 @@ from app.diagnostics import (
     preserve_failure,
     record,
 )
-from app.evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
+from app.infrastructure.work_pool import PauseRequested
 from app.live_activity import attach_client, live_run
 from app.models import Project, Result, StartRequest, now
 from app.preprocessing import prepare_documents
@@ -29,7 +30,6 @@ from app.processing_issues import completion_retry, open_issues
 from app.prompt_registry import prompt_version
 from app.scoring import propose_scores
 from app.structured_tasks import ProviderTaskError
-from app.work_pool import PauseRequested
 
 
 def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:

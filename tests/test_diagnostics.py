@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from app import diagnostics as diagnostic
+from app.infrastructure.diagnostics import diagnostics as diagnostic
 
 
 @pytest.mark.parametrize(

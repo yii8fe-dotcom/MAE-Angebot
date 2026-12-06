@@ -1,6 +1,6 @@
 """Repeated runtime failures are observations, not independent failed jobs."""
 
-from app.diagnostic_summary import summarize_run
+from app.infrastructure.diagnostics.diagnostic_summary import summarize_run
 
 
 def item(name, **fields):

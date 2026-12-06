@@ -6,8 +6,8 @@ import json
 import pytest
 from test_evidence_pipeline import fixture_project
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import CriteriaMappingResponse
+from app.infrastructure.budgeting import BudgetExceededError
 from app.store import ProjectStore
 from app.structured_tasks import (
     ProviderTaskError,

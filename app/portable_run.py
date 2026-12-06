@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
-from app.paths import data_directory, resource_root
+from app.infrastructure.paths import data_directory, resource_root
 
 ROOT = resource_root()
 # No recorded comparison ships with the application; a bundle is only loaded when

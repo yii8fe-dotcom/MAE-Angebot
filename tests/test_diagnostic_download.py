@@ -3,7 +3,7 @@ import json
 from uuid import uuid4
 
 from app.copilot_adapter import stop_client
-from app.diagnostics import diagnostic_run, export_diagnostics, operation
+from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics, operation
 
 
 def test_diagnostic_download_is_separate_from_project_content(client):

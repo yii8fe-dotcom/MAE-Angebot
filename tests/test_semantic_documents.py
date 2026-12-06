@@ -749,7 +749,7 @@ def test_large_structure_uses_bounded_windows_and_original_boundary_text(tmp_pat
             if kind == "document_structure_boundary":
                 attempted_boundaries.append(payload["primary_ids"])
                 if repair_overflow and len(attempted_boundaries) == 1:
-                    from app.budgeting import BudgetExceededError
+                    from app.infrastructure.budgeting import BudgetExceededError
 
                     raise BudgetExceededError("Correction prompt exceeds actual input limit")
             return await original_run(kind, instruction, payload, *args, **kwargs)

@@ -300,7 +300,7 @@ def _build_package(output, work, inputs, inventory, release):
     shutil.make_archive(
         str(output / "MAE-Agent-Portable"), "zip", root_dir=output, base_dir="MAE-Agent"
     )
-    from app.diagnostic_runtime import application_build_identity
+    from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
 
     receipt = {
         "version": version,

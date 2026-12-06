@@ -1,18 +1,18 @@
 """Requirement-independent claim extraction and lossless claim-to-requirement routing."""
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import (
     ClaimExtractionResponse,
     ClaimRouteRecord,
     ClaimRoutingResponse,
     OfferClaim,
 )
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.validation_feedback import invalid_field
 from app.pipeline_common import check_pause, record_coverage, requirement_facts
 from app.prompt_registry import CLAIMS, ROUTE
 from app.retrieval import fingerprint, normalized
 from app.source_extraction import as_bundles, extract_bundle, note_partial_failures
 from app.structured_tasks import IncompleteTaskError, can_split, make_prompt
-from app.validation_feedback import invalid_field
 
 
 def claim_payload(claim):

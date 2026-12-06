@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import release
+from app.infrastructure import release
 from scripts import build_windows
 
 

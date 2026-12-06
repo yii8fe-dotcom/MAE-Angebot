@@ -5,7 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.diagnostic_errors import error_evidence, sdk_error_evidence, technical_message
+from app.infrastructure.diagnostics.diagnostic_errors import (
+    error_evidence,
+    sdk_error_evidence,
+    technical_message,
+)
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_SECRET"
 

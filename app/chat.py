@@ -20,7 +20,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.budgeting import estimate_tokens
 from app.chat_changes import ChangeRequest, OutdatedChange, apply_changes, instructed
 from app.chat_context import AnalysisContext, source_key
 from app.copilot_adapter import (
@@ -40,6 +39,7 @@ from app.copilot_models import (
     session_options,
     validate_options,
 )
+from app.infrastructure.budgeting import estimate_tokens
 from app.models import now
 
 CHAT_SYSTEM = """Du bist der Chat-Assistent der Anwendung MAE für einen technischen

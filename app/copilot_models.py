@@ -2,7 +2,7 @@
 
 import os
 
-from app.budgeting import DEFAULT_BUDGET_STRATEGY, capped_input_tokens
+from app.infrastructure.budgeting import DEFAULT_BUDGET_STRATEGY, capped_input_tokens
 
 
 def positive(value):

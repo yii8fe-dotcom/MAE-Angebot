@@ -5,8 +5,8 @@ import time
 from dataclasses import dataclass
 from uuid import uuid4
 
-from app.budgeting import BudgetExceededError
-from app.diagnostics import (
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
     diagnostic_context,
     link_failure,

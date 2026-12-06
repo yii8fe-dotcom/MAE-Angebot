@@ -2,8 +2,8 @@
 
 from itertools import batched
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import CriteriaMappingResponse, MappingRecord
+from app.infrastructure.budgeting import BudgetExceededError
 from app.matrix_models import GROUPS
 from app.processing_issues import note_issue
 from app.prompt_registry import MAP, MAP_CORRECTION

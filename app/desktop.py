@@ -7,7 +7,7 @@ import queue
 import time
 from pathlib import Path
 
-from app.paths import desktop_profile, resource_root
+from app.infrastructure.paths import desktop_profile, resource_root
 
 
 def older_instance_notice(running: str | None, own: str | None) -> str | None:
@@ -100,7 +100,7 @@ def main():
                 lock.open_existing()
             else:
                 lock.existing_url()
-            from app.release import release_version
+            from app.infrastructure.release import release_version
 
             notice = older_instance_notice(lock.existing_release, release_version())
             if notice and not args.headless:

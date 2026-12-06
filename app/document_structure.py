@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from sys import maxsize
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.validation_feedback import invalid_field
 from app.pipeline_common import record_coverage
 from app.prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 from app.retrieval import (
@@ -17,7 +18,6 @@ from app.retrieval import (
     partition_text,
 )
 from app.structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
-from app.validation_feedback import invalid_field
 from app.word_reader import format_fields, word_blocks, word_blocks_for_span
 
 REJECTED_ELEMENT = (

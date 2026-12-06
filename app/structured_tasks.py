@@ -13,7 +13,10 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.budgeting import (
+from app.copilot_adapter import session_transport_options
+from app.copilot_models import session_options, task_timeout
+from app.evidence_models import CitationRepairPlan, EvidenceJob
+from app.infrastructure.budgeting import (
     DEFAULT_BUDGET_STRATEGY,
     OUTPUT_BUDGET_POLICY,
     PROVIDER_OUTPUT_POLICY,
@@ -24,10 +27,8 @@ from app.budgeting import (
     estimate_tokens_for_bytes,
     output_exceeds_budget,
 )
-from app.copilot_adapter import session_transport_options
-from app.copilot_models import session_options, task_timeout
-from app.diagnostic_errors import attach_validation_details
-from app.diagnostics import (
+from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details
+from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
     diagnostic_context,
     job_scope,
@@ -37,14 +38,13 @@ from app.diagnostics import (
     record,
     record_failure,
 )
-from app.evidence_models import CitationRepairPlan, EvidenceJob
+from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
+from app.infrastructure.work_pool import PauseRequested, bounded_map
 from app.live_activity import live_call
 from app.models import Run
 from app.processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from app.prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
-from app.response_validation import json_content, response_shape, validation_feedback
 from app.retrieval import fingerprint, token_upper_bound
-from app.work_pool import PauseRequested, bounded_map
 
 TASK_VERSION = "mea-structured-v2"
 VALIDATION_RETRY = """\nThe previous response failed schema, ID or source validation. Address
@@ -1470,7 +1470,9 @@ class StructuredTaskRunner:
                 pass
             capture_stage = _RESPONSE_CAPTURE_STAGES.get(job.response_failure_reason)
             if capture_stage:
-                from app.diagnostic_capture import capture_invalid_response
+                from app.infrastructure.diagnostics.diagnostic_capture import (
+                    capture_invalid_response,
+                )
 
                 error._response_job_id = job.id
                 self._rejected_answers[job.id] = text

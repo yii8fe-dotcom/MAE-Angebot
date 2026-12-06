@@ -8,10 +8,11 @@ import time
 from contextlib import suppress
 from uuid import uuid4
 
-from app.budgeting import BudgetExceededError
 from app.copilot_adapter import friendly_error, session_transport_options
-from app.diagnostics import job_scope, operation, record, record_failure
 from app.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.diagnostics.diagnostics import job_scope, operation, record, record_failure
+from app.infrastructure.work_pool import PauseRequested
 from app.live_activity import live_call
 from app.prompt_registry import (
     COMPARE_BATCH,
@@ -30,7 +31,6 @@ from app.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
-from app.work_pool import PauseRequested
 
 
 def encoded(value):

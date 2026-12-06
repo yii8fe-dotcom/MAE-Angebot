@@ -5,9 +5,9 @@ from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.evidence_models import CriteriaMappingResponse
 from app.evidence_pipeline import run_evidence_pipeline
+from app.infrastructure.work_pool import bounded_map
 from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
-from app.work_pool import bounded_map
 
 
 def test_pool_limit_and_order():
@@ -214,7 +214,7 @@ def test_pause_interrupts_provider_cooldown_without_retrying(tmp_path):
             raise Error("429 temporary throttle")
 
     async def scenario():
-        from app.work_pool import PauseRequested
+        from app.infrastructure.work_pool import PauseRequested
 
         nonlocal project
         project = fixture_project()

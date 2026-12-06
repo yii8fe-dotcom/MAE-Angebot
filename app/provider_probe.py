@@ -13,12 +13,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from app import diagnostics
 from app.copilot_models import available_models, task_timeout, validate_options
-from app.diagnostic_runtime import application_build_identity
-from app.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, ProbeFailure, deadline
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
+from app.infrastructure.probe_deadline import (
+    CLEANUP_SECONDS,
+    STARTUP_SECONDS,
+    ProbeFailure,
+    deadline,
+)
+from app.infrastructure.work_pool import bounded_map
 from app.structured_tasks import isolated_json_call
-from app.work_pool import bounded_map
 
 SESSION_CLEANUP_SECONDS = 10
 FIXTURE_ID = "mae-provider-probe-v1"

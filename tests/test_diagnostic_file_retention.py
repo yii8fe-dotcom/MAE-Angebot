@@ -9,8 +9,8 @@ from uuid import uuid4
 
 import pytest
 
-from app import diagnostic_storage as storage
-from app import diagnostics as diagnostic
+from app.infrastructure.diagnostics import diagnostic_storage as storage
+from app.infrastructure.diagnostics import diagnostics as diagnostic
 
 
 @pytest.fixture(autouse=True)

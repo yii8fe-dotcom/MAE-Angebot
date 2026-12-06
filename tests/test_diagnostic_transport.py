@@ -6,8 +6,12 @@ from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from app import diagnostics
-from app.diagnostic_transport import SDKTrace, model_event_metadata, trace_options
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.diagnostics.diagnostic_transport import (
+    SDKTrace,
+    model_event_metadata,
+    trace_options,
+)
 
 
 def test_configuration_has_hard_limits_and_defaults_to_disabled():

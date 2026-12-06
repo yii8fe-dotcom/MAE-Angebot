@@ -24,8 +24,12 @@ from copilot.generated.rpc import (
 )
 from websockets.asyncio.server import serve
 
-from app import copilot_adapter, diagnostics, model_transport
-from app.diagnostic_transport import empty_transport, summarize_transports
+from app import copilot_adapter, model_transport
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.diagnostics.diagnostic_transport import (
+    empty_transport,
+    summarize_transports,
+)
 from app.model_transport import ModelTransport, current_transport_status, transport_report
 from app.structured_tasks import provider_failure_reason
 

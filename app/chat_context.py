@@ -13,8 +13,8 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
-from app.budgeting import estimate_tokens
 from app.decision import calculate_decision
+from app.infrastructure.budgeting import estimate_tokens
 from app.requirement_order import display_order, find_requirements, short_references
 from app.retrieval import document_fragments, fingerprint, partition_text
 

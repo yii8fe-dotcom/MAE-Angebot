@@ -9,7 +9,6 @@ from itertools import batched
 from pydantic import ValidationError
 
 from app.assessment_validation import verified_evidence
-from app.budgeting import BudgetExceededError
 from app.comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
 from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
 from app.criterion_evidence import (
@@ -22,7 +21,6 @@ from app.criterion_evidence import (
     sheet_task,
     unmapped_criteria,
 )
-from app.diagnostics import record
 from app.document_structure import source_units
 from app.evidence_models import (
     ComparisonBatchResponse,
@@ -36,6 +34,9 @@ from app.evidence_models import (
     StoredPartRow,
     SupplierPartition,
 )
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
 from app.models import Evidence, Result
 from app.offer_parts import PartBudget, offer_projection, plan_offer
 from app.pipeline_common import supplier_documents, validate_packet
@@ -48,7 +49,6 @@ from app.prompt_registry import (
     SYSTEM,
     prompt_version,
 )
-from app.response_validation import json_content, response_shape, validation_feedback
 from app.retrieval import fingerprint, review_source_fingerprint
 from app.structured_tasks import ProviderTaskError, TaskValidationError, can_split
 

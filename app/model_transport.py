@@ -31,8 +31,9 @@ from websockets.exceptions import (
 )
 from websockets.frames import Frame
 
-from app import diagnostics, system_proxy
-from app.diagnostic_transport import empty_transport, transport_verdict
+from app import system_proxy
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.diagnostics.diagnostic_transport import empty_transport, transport_verdict
 
 TransportMode = Literal["auto", "websocket", "http"]
 _WS_LOG = logging.getLogger("mae.model_websocket")

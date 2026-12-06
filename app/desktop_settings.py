@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from app.dpapi import protect
+from app.infrastructure.dpapi import protect
 
 
 def validate_token(token: str) -> str:

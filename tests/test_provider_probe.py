@@ -12,9 +12,9 @@ import pytest
 
 from app import copilot_adapter as adapter
 from app import desktop, desktop_runtime
-from app import diagnostic_runtime as runtime
-from app import diagnostic_storage as storage
 from app import provider_probe as probe
+from app.infrastructure.diagnostics import diagnostic_runtime as runtime
+from app.infrastructure.diagnostics import diagnostic_storage as storage
 
 
 class FakeClient:

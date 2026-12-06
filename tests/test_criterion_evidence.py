@@ -7,10 +7,10 @@ import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 from test_scoring import project_fixture as scoring_project
 
+from app.infrastructure.work_pool import PauseRequested
 from app.processing_issues import note_issue, open_issues
 from app.scoring import _payload, propose_scores
 from app.store import ProjectStore
-from app.work_pool import PauseRequested
 
 
 def project_with_criteria(suppliers=1):

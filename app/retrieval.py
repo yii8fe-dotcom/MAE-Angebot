@@ -5,10 +5,10 @@ import json
 import re
 from itertools import pairwise
 
-from app import quote_match
-from app.diagnostics import record
 from app.evidence_models import SourceCitation, SourceFragment
-from app.validation_feedback import combine_errors, invalid_field
+from app.infrastructure import quote_match
+from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.validation_feedback import combine_errors, invalid_field
 
 
 def fingerprint(value) -> str:

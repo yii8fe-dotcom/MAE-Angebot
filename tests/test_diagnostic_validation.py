@@ -6,12 +6,12 @@ import pytest
 from pydantic import ValidationError, create_model
 from pydantic_core import PydanticCustomError
 
-from app.diagnostic_errors import (
+from app.evidence_models import ReferenceResponse
+from app.infrastructure.diagnostics.diagnostic_errors import (
     attach_validation_details,
     error_evidence,
     safe_validation_details,
 )
-from app.evidence_models import ReferenceResponse
 
 PRIVATE = "PRIVATE_DOCUMENT_GITHUB_TOKEN_123"
 

@@ -512,7 +512,7 @@ class ConnectionTrace:
             "runtime_auth": "Anmeldestatus der Copilot-Komponente",
             "models": "Modelle mit dem Token abrufen",
         }
-        from app.diagnostic_errors import error_evidence
+        from app.infrastructure.diagnostics.diagnostic_errors import error_evidence
 
         evidence = error_evidence(exc)
         statuses = {

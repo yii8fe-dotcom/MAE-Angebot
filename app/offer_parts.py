@@ -4,13 +4,13 @@ import json
 from dataclasses import dataclass
 from functools import cached_property
 
-from app.budgeting import BudgetExceededError
 from app.comparison_sessions import SupplierConversation, encoded
 from app.document_structure import document_bundles, structure_and_record, structure_identity
 from app.evidence_models import OfferPartPlan, OfferSubdivision
+from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.validation_feedback import invalid_field
 from app.prompt_registry import PLAN_OFFER, SUBDIVIDE_OFFER, prompt_version
 from app.retrieval import assert_complete_coverage, fingerprint, model_source_fields, table_rows_for
-from app.validation_feedback import invalid_field
 from app.word_reader import format_fields, word_blocks, word_blocks_for_span
 
 

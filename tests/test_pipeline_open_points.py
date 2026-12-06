@@ -24,9 +24,9 @@ from app.evidence_models import (
     SafetyResponse,
     SourceCitation,
 )
+from app.infrastructure.response_validation import json_content
 from app.models import Run, Section
 from app.processing_issues import open_issues
-from app.response_validation import json_content
 from app.retrieval import fingerprint
 from app.scoring import PointResponse, _payload, propose_scores
 from app.store import ProjectStore

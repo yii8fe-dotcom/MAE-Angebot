@@ -10,16 +10,23 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 from app.copilot_adapter import session_transport_options
 from app.copilot_models import task_timeout
-from app.diagnostic_errors import attach_validation_details
-from app.diagnostics import link_failure, operation, preserve_failure, record, record_failure
+from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
+from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details
+from app.infrastructure.diagnostics.diagnostics import (
+    link_failure,
+    operation,
+    preserve_failure,
+    record,
+    record_failure,
+)
+from app.infrastructure.response_validation import json_content, validation_feedback
+from app.infrastructure.validation_feedback import invalid_field
 from app.live_activity import live_call
 from app.models import Section
 from app.pdf_assets import render_page
 from app.prompt_registry import VISION_SYSTEM, WORD_IMAGE_SYSTEM, prompt_version
-from app.response_validation import json_content, validation_feedback
 from app.retrieval import fingerprint
 from app.store import DATA_DIR
 from app.structured_tasks import (
@@ -31,7 +38,6 @@ from app.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
-from app.validation_feedback import invalid_field
 
 
 class PageReading(BaseModel):

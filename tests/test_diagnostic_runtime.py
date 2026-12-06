@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import copilot_adapter as adapter
-from app import diagnostic_runtime as runtime
+from app.infrastructure.diagnostics import diagnostic_runtime as runtime
 
 
 def test_environment_distinguishes_presence_from_unknown_usage_without_secrets():

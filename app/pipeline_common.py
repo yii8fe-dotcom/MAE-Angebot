@@ -5,8 +5,8 @@ which tied every stage into one import cycle with the coordinator.
 """
 
 from app.evidence_models import CoverageRecord
+from app.infrastructure.validation_feedback import invalid_field
 from app.retrieval import fingerprint, unique_citations, validate_citations
-from app.validation_feedback import invalid_field
 
 
 def is_active(document):

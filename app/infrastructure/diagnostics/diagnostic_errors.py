@@ -816,14 +816,14 @@ _TRUSTED_MODULES = {
     "app.engine",
     "app.vision_reader",
     "app.structured_tasks",
-    "app.work_pool",
+    "app.infrastructure.work_pool",
     "app.preprocessing",
     "app.copilot_adapter",
-    "app.budgeting",
+    "app.infrastructure.budgeting",
     "app.chat",
     "app.extractor_adapter",
-    "app.diagnostics",
-    "app.diagnostic_errors",
+    "app.infrastructure.diagnostics.diagnostics",
+    "app.infrastructure.diagnostics.diagnostic_errors",
 }
 _PHRASES = {
     "connection reset by peer": "connection_reset",

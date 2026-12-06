@@ -13,8 +13,8 @@ from uuid import uuid4
 
 import pytest
 
-from app import diagnostic_storage as storage
-from app import diagnostics as diagnostic
+from app.infrastructure.diagnostics import diagnostic_storage as storage
+from app.infrastructure.diagnostics import diagnostics as diagnostic
 
 PRIVATE = "private_document_content_never_export"
 
@@ -259,8 +259,8 @@ def test_hard_process_exit_keeps_committed_timeline_as_unfinished(tmp_path):
 import os
 import sys
 from pathlib import Path
-from app import diagnostics as diagnostic
-from app import diagnostic_storage as storage
+from app.infrastructure.diagnostics import diagnostics as diagnostic
+from app.infrastructure.diagnostics import diagnostic_storage as storage
 with diagnostic.diagnostic_run(Path(sys.argv[1]), sys.argv[2], 'hard-exit'):
     with diagnostic.operation('send_and_wait', timeout_seconds=600):
         diagnostic.record('checkpoint', count=7)

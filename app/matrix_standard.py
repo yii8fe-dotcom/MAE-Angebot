@@ -6,9 +6,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.decision import validate_weights
+from app.infrastructure.paths import resource_root
 from app.matrix_import import create_configuration
 from app.matrix_models import MatrixTemplate, ProfileAdditions, StandardSnapshot
-from app.paths import resource_root
 from app.scoring_defaults import fill_missing_rubrics, normalize_rubric_provenance
 
 STANDARD_FILE = resource_root() / "config" / "standard-matrix.json"

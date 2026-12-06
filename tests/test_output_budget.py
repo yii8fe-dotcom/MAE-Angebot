@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.budgeting import BudgetExceededError
 from app.evidence_models import CriteriaMappingResponse, ReferenceResponse
+from app.infrastructure.budgeting import BudgetExceededError
 from app.models import Project, Run
 from app.prompt_registry import PROMPTS
 from app.store import ProjectStore
