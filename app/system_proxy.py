@@ -286,10 +286,20 @@ def foreign_answer(status, header_names):
     return status < 500 and GITHUB_ANSWER_HEADER not in {name.lower() for name in header_names}
 
 
-def _tls_context():
-    from .model_transport import _tls_context as shared
+_TLS = None
 
-    return shared()
+
+def tls_context():
+    """The platform trust store (Windows certificate store), not certifi alone.
+
+    A proxy that inspects TLS presents a company certificate that is installed in
+    the system store; the native runtime and the user's proxy test trust it. Every
+    MAE connection to GitHub shares this one context.
+    """
+    global _TLS
+    if _TLS is None:
+        _TLS = ssl.create_default_context()
+    return _TLS
 
 
 def _response_head(head):
@@ -340,7 +350,7 @@ def _direct_problem(raw, host, end):
     """
     try:
         _limit(raw, end)
-        tls = _tls_context().wrap_socket(raw, server_hostname=host)
+        tls = tls_context().wrap_socket(raw, server_hostname=host)
     except ssl.SSLCertVerificationError:
         return "Verbindung steht, aber das Zertifikat der Gegenstelle wird nicht anerkannt"
     except TimeoutError:

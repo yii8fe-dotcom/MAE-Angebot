@@ -155,8 +155,12 @@ MAE-Angebotsvergleich/
    tek yerde toplanacak.
 2. **Prompt metinleri ve sürüm sabitleri birebir aynı kalır** (`PROMPT_VERSION = "mea-v2"`,
    `SYSTEM_POLICY_VERSION`, `PROMPTS`). Hash'leri önbellekteki işleri bağlar.
-3. `diagnostic_errors._validation_schema` içindeki sabit modül adları
-   (`app.evidence_models`, `app.scoring`, `app.vision_reader`) taşımayla birlikte güncellenir.
+3. `diagnostic_errors` içinde sabit modül adları var, taşımayla birlikte güncellenmeli:
+   - `_validation_schema`: `app.evidence_models`, `app.scoring`, `app.vision_reader`
+   - **`_TRUSTED_MODULES` (gizlilik izin listesi):** buradaki modüllerin hata mesajları ve stack
+     frame'leri (dosya/fonksiyon adı) teşhis çıktısında görünür, diğerleri `external`/`redacted`
+     olur. Listedeki bir modül taşınır ya da bir sınıf/fonksiyon listedeki modülden dışarı
+     çıkarılırsa teşhis çıktısı değişir. Aşama 2'de her taşımada bu liste birebir güncellenir.
 4. Eski isim uyumluluğu korunur: `MEA_DATA_DIR`, eski `MEA-Agent` profil klasörü.
 5. PyInstaller spec (`packaging/MAE-Agent.spec`): `web`, `public`, `config` yolları ve `app._release`.
 6. Frontend build: `scripts/build_frontend.py` `src/main.tsx` yolunu ve lock dosyalarını kullanıyor;
@@ -191,7 +195,13 @@ MAE-Angebotsvergleich/
 - [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `prompts`/`store` import etmez
 - [ ] `job_diagnosis`/`provider_probe` → `desktop` bağımlılığı parametre ile verilir
 - [ ] `diagnostic_capture` → `desktop_settings` bağımlılığı tersine çevrilir
-- [ ] `diagnostics → live_activity` bağımlılığı tersine çevrilir (11'li kümenin kök nedeni)
+- [x] 11'li altyapı döngüsü kırıldı:
+      - `diagnostics` artık `live_activity`'yi import etmiyor; `live_activity` kendini
+        `diagnostics.set_live_view(active, observe)` ile kaydediyor (dependency inversion)
+      - Paylaşılan TLS bağlamı `model_transport._tls_context` → `system_proxy.tls_context`
+      - Kalan: `live_activity ↔ structured_tasks` (hata sınıfları). Sınıfları taşımak
+        `_TRUSTED_MODULES` yüzünden teşhis çıktısını değiştirir; Aşama 6'da `structured_tasks`
+        bölünürken çözülecek
 - [ ] `desktop`/`main` ile `routes` arasındaki döngü çözülür
 - [ ] `documents ↔ pdf_assets` döngüsü çözülür
 - [ ] Mimari testindeki izin listesi küçülür

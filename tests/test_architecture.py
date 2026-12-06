@@ -11,22 +11,10 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1] / "app"
 
 KNOWN_CYCLES: set[frozenset[str]] = {
-    # Diagnostics reach live activity, which reaches the Copilot adapter and back.
-    frozenset(
-        {
-            "app.connection_trace",
-            "app.copilot_adapter",
-            "app.copilot_models",
-            "app.diagnostics",
-            "app.live_activity",
-            "app.model_transport",
-            "app.processing_issues",
-            "app.retrieval",
-            "app.structured_tasks",
-            "app.system_proxy",
-            "app.work_pool",
-        }
-    ),
+    # The live view describes task errors by their classes; tasks report to the live view.
+    # Moving the error classes would change their module in diagnostic output (see the
+    # trusted modules in diagnostic_errors), so this waits for the structured_tasks split.
+    frozenset({"app.live_activity", "app.structured_tasks"}),
     # Support tools start the desktop runtime, which starts the server and its routes.
     frozenset(
         {

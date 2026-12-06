@@ -300,11 +300,9 @@ async def github_probes(token, proxy):
     """Ask GitHub directly, over ``proxy``: reachable? token accepted? Copilot enabled?"""
     import httpx
 
-    from .model_transport import _tls_context
-
     async with httpx.AsyncClient(
         proxy=proxy,
-        verify=_tls_context(),
+        verify=system_proxy.tls_context(),
         trust_env=False,
         follow_redirects=False,
         timeout=httpx.Timeout(12.0, connect=8.0),

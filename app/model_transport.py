@@ -106,21 +106,6 @@ def _route_failed(url, proxy):
             system_proxy.report_failure(url, proxy)
 
 
-_TLS = None
-
-
-def _tls_context():
-    """The platform trust store (Windows certificate store), not certifi alone.
-
-    A proxy that inspects TLS presents a company certificate that is installed in
-    the system store; the native runtime and the user's proxy test trust it.
-    """
-    global _TLS
-    if _TLS is None:
-        _TLS = ssl.create_default_context()
-    return _TLS
-
-
 def _failure_reason(exc):
     # httpx wraps httpcore, which in turn wraps the platform TLS/socket error.
     reason = "connection_error"
@@ -456,7 +441,7 @@ class ModelTransport(CopilotRequestHandler):
             pool = self.http_pools.get(proxy)
             if pool is None:
                 pool = self.http_pools[proxy] = httpx.AsyncHTTPTransport(
-                    proxy=proxy, verify=_tls_context()
+                    proxy=proxy, verify=system_proxy.tls_context()
                 )
             # The outer task deadline covers model processing. No shorter read deadline.
             request.extensions["timeout"] = httpx.Timeout(None, connect=15).as_dict()

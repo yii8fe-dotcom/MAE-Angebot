@@ -27,7 +27,6 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from . import diagnostic_storage as storage
-from . import live_activity
 from .diagnostic_runtime import application_build_identity
 from .diagnostic_summary import OBSERVABILITY, compact_summary, summarize_run
 from .diagnostic_transport import empty_transport, summarize_transports
@@ -41,6 +40,9 @@ _TERMINAL_RESERVE = 32 * 1024
 _current_run = contextvars.ContextVar("diagnostic_run", default=None)
 _current_operation = contextvars.ContextVar("diagnostic_operation", default=None)
 _current_metadata = contextvars.ContextVar("diagnostic_metadata", default=None)
+# (active, observe) of the live progress view. It registers itself through set_live_view,
+# so diagnostics never imports the view and the view's dependencies.
+_live_view = None
 _task_cancellations = weakref.WeakKeyDictionary()
 _task_parents = weakref.WeakKeyDictionary()
 _task_contexts = weakref.WeakKeyDictionary()
@@ -1182,11 +1184,24 @@ def record_failure(error, **metadata):
         return None
 
 
+def set_live_view(active, observe):
+    """Forward recorded events to the live view while ``active()`` is true."""
+    global _live_view
+    _live_view = (active, observe)
+
+
+def _live_observe():
+    """The live view's observe function while it follows the current run, else None."""
+    if _live_view is not None and _live_view[0]():
+        return _live_view[1]
+    return None
+
+
 def runtime_event(name, payload):
     """Internal boundary for sanitized runtime and model-transport payloads."""
-    if name.startswith("transport.") and live_activity.active():
+    if name.startswith("transport.") and (observe := _live_observe()):
         with suppress(Exception):
-            live_activity.observe(name, payload)
+            observe(name, payload)
     run = _current_run.get()
     if run is not None:
         try:
@@ -1606,8 +1621,8 @@ def context_metadata():
 
 
 def record(event, **metadata):
-    if live_activity.active():
-        live_activity.observe(event, {**(_current_metadata.get() or {}), **metadata})
+    if observe := _live_observe():
+        observe(event, {**(_current_metadata.get() or {}), **metadata})
     run = _current_run.get()
     if run is not None:
         try:

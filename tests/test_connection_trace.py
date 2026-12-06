@@ -133,7 +133,7 @@ def direct_route(monkeypatch, outcome, host="api.github.com", port=443):
         "create_connection",
         lambda *a, **k: contextlib.nullcontext(FakeTls(b"")),
     )
-    monkeypatch.setattr(system_proxy, "_tls_context", Context)
+    monkeypatch.setattr(system_proxy, "tls_context", Context)
     return REAL_DIRECT_REACHABLE(host, port), wrapped
 
 
@@ -193,7 +193,7 @@ def test_blocked_direct_route_makes_mae_use_the_proxy_script(monkeypatch):
         lambda *a, **k: contextlib.nullcontext(FakeTls(b"")),
     )
     monkeypatch.setattr(
-        system_proxy, "_tls_context", lambda: SimpleNamespace(wrap_socket=block_page_socket)
+        system_proxy, "tls_context", lambda: SimpleNamespace(wrap_socket=block_page_socket)
     )
     monkeypatch.setattr(system_proxy, "direct_reachable", REAL_DIRECT_REACHABLE)
     assert system_proxy.resolve("https://api.github.com/") == ("http://pac-proxy:80", "pac")
@@ -239,7 +239,7 @@ def through_proxy(monkeypatch, tunnel, behind=GITHUB_HEAD, proxy="http://old-pro
     monkeypatch.setattr(system_proxy.socket, "create_connection", connect)
     monkeypatch.setattr(
         system_proxy,
-        "_tls_context",
+        "tls_context",
         lambda: SimpleNamespace(wrap_socket=lambda raw, server_hostname: FakeTls(behind)),
     )
     return REAL_PROXY_REACHES(proxy, "api.github.com"), opened, sockets
@@ -569,7 +569,7 @@ def test_a_failed_connection_makes_the_next_request_test_the_route_again(monkeyp
     monkeypatch.setattr(system_proxy.socket, "create_connection", connect)
     monkeypatch.setattr(
         system_proxy,
-        "_tls_context",
+        "tls_context",
         lambda: SimpleNamespace(wrap_socket=lambda raw, server_hostname: FakeTls(GITHUB_HEAD)),
     )
     proxy = "http://old-proxy:8080"

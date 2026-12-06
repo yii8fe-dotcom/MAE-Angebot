@@ -16,6 +16,8 @@ from collections import Counter, OrderedDict, deque
 from contextlib import contextmanager, suppress
 from uuid import uuid4
 
+from . import diagnostics
+
 MAX_EVENTS = 400
 MAX_FEEDS = 8
 TEXT_LIMIT = 6000
@@ -625,9 +627,9 @@ def live_call(kind, metadata=None, *, input_bytes=None):
         yield NO_CALL
         return
     try:
-        from .diagnostics import context_metadata
-
-        call = feed.start_call(kind, {**context_metadata(), **(metadata or {})}, input_bytes)
+        call = feed.start_call(
+            kind, {**diagnostics.context_metadata(), **(metadata or {})}, input_bytes
+        )
     except Exception:  # noqa: BLE001
         yield NO_CALL
         return
@@ -666,3 +668,6 @@ def snapshot(project_id, after=0):
             "counters": {},
         }
     return feed.snapshot(after)
+
+
+diagnostics.set_live_view(active, observe)
