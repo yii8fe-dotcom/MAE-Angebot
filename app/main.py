@@ -24,7 +24,10 @@ from app.adapters.outbound.persistence.store import ROOT
 from app.application.chat.chat import AnalysisChat
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
+from app.bootstrap import wire
 from app.infrastructure.diagnostics.diagnostics import flush_diagnostics
+
+wire()
 
 
 @asynccontextmanager

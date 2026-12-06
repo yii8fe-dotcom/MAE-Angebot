@@ -10,7 +10,6 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.adapters.outbound.copilot.copilot_adapter import session_transport_options
 from app.adapters.outbound.documents.pdf_assets import render_page
 from app.adapters.outbound.persistence.store import DATA_DIR
 from app.application.analysis.prompts.prompt_registry import (
@@ -29,6 +28,7 @@ from app.application.analysis.tasks.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
+from app.application.ports import model_provider
 from app.domain.model_policy import task_timeout
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
@@ -281,7 +281,7 @@ async def read_visual(client, image_bytes, model, system, prompt, **options):
             return await _read_visual_once(client, image_bytes, model, system, prompt, **options)
         except Exception as error:  # noqa: BLE001 -- sanitize SDK failures at this boundary
             if attempt == 2 or not transient_error(error, ambient=ambient):
-                from app.adapters.outbound.copilot.copilot_adapter import friendly_error
+                from app.application.ports import model_provider
 
                 reason = provider_failure_reason(error, ambient=ambient)
                 exhaustion = (
@@ -292,7 +292,7 @@ async def read_visual(client, image_bytes, model, system, prompt, **options):
                     else "not_observed"
                 )
                 failure = ProviderTaskError(
-                    friendly_error(error),
+                    model_provider().friendly_error(error),
                     recoverable_for_item=True,
                     provider_failure_reason=reason,
                     retry_exhaustion=exhaustion,
@@ -355,7 +355,7 @@ async def _read_visual_once(
             with operation("session.create"):
                 session = await client.create_session(
                     model=model,
-                    **session_transport_options(client, model),
+                    **model_provider().session_transport_options(client, model),
                     reasoning_effort=reasoning_effort,
                     context_tier=context_tier,
                     available_tools=[],

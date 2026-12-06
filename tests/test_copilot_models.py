@@ -13,6 +13,7 @@ from app.adapters.outbound.copilot.copilot_models import (
 )
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.tasks.structured_tasks import isolated_json_call
+from app.application.ports import model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.models import StartRequest
@@ -344,7 +345,7 @@ def test_settings_change_versions_and_only_rereads_affected_pdfs(
         original_sections = list(document.sections)
         store.save(project)
         client = CatalogueClient([model_fixture()])
-        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+        monkeypatch.setattr(model_provider(), "new_client", lambda: client)
 
         async def pause(current, *_):
             current.run.status = "paused"
@@ -380,7 +381,7 @@ def test_settings_change_versions_and_only_rereads_affected_pdfs(
 def test_invalid_effort_stops_before_any_document_is_sent(tmp_path, monkeypatch):
     async def scenario():
         client = CatalogueClient([model_fixture()])
-        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+        monkeypatch.setattr(model_provider(), "new_client", lambda: client)
 
         async def forbidden(*_):
             pytest.fail("Documents must not be sent with invalid model options")

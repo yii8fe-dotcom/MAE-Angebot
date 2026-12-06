@@ -145,7 +145,7 @@ def test_corrupt_archive_never_publishes_a_partial_data_directory(tmp_path):
 def test_normal_application_start_loads_archive_without_model_calls(tmp_path, monkeypatch):
     from app import main
     from app.adapters.outbound.persistence import portable_run
-    from app.application.workflow import engine
+    from app.application.ports import model_provider
 
     bundle, expected = recorded_bundle(tmp_path)
     data = tmp_path / "data"
@@ -155,7 +155,7 @@ def test_normal_application_start_loads_archive_without_model_calls(tmp_path, mo
     def forbidden_client():
         raise AssertionError("Opening a recorded project must never request inference")
 
-    monkeypatch.setattr(engine, "new_client", forbidden_client)
+    monkeypatch.setattr(model_provider(), "new_client", forbidden_client)
     with TestClient(main.app, base_url="http://127.0.0.1") as client:
         listed = client.get("/api/projects").json()
         assert len(listed) == 1 and listed[0]["id"] == expected.id

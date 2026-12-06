@@ -25,6 +25,7 @@ from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.criterion_mapping import map_requirements
 from app.application.analysis.retrieval import fingerprint
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.bootstrap import wire
 from app.domain.evidence_models import AtomicRequirementRecord
 from app.domain.models import Project, Run
 
@@ -258,6 +259,7 @@ async def live_evaluation(args, fixtures):
 
 
 def main():
+    wire()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
     parser.add_argument("--predictions", type=Path)

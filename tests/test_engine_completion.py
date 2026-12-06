@@ -18,6 +18,7 @@ from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.processing_issues import note_issue, open_issues
 from app.application.analysis.tasks.structured_tasks import TaskValidationError
 from app.application.ingestion.preprocessing import prepare_documents
+from app.application.ports import model_provider
 from app.application.workflow.engine import Engine
 from app.domain.models import Section, StartRequest
 
@@ -81,7 +82,7 @@ def test_rejected_page_recovers_once_and_other_supplier_results_are_reused(
         return Section(id="p1", label="Seite 1", text="Yes.", page_number=page), []
 
     client = Client(None)
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     monkeypatch.setattr("app.application.ingestion.preprocessing.read_page", read_page)
     asyncio.run(run_project(project, ProjectStore(tmp_path)))
     expected = {(first.id, 1): 2, (second.id, 1): 1}
@@ -128,7 +129,7 @@ def test_completion_retries_only_unanswered_pairs_once(case, tmp_path, monkeypat
         return response
 
     client, store = Client(compare), ProjectStore(tmp_path)
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     preparation = AsyncMock(wraps=prepare_documents)
     monkeypatch.setattr("app.application.workflow.engine.prepare_documents", preparation)
 
@@ -194,7 +195,7 @@ def test_scoring_completion_reuses_accepted_scores_and_defers_actual_output_over
         return {"complete": True, "scores": rows}
 
     client.run_structured_task = answer
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     asyncio.run(
         run_project(
             project, ProjectStore(tmp_path), output_tokens=4096, budget_strategy="utf8-bound"
@@ -231,7 +232,7 @@ def test_interrupted_run_leaves_recovery_to_resume(tmp_path, monkeypatch, stop):
         return response
 
     client = Client(interrupt)
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     prepare = AsyncMock(wraps=prepare_documents)
     monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)
 
@@ -254,7 +255,7 @@ def test_resume_clears_retired_source_unit_and_settled_review_entries(tmp_path, 
     for doc in project.documents:
         doc.name = doc.id + ".txt"
     client, store = Client(None), ProjectStore(tmp_path)
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     asyncio.run(run_project(project, store))
     assert project.run.status == "completed"
     old = note_issue(

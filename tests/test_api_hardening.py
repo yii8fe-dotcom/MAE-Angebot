@@ -15,6 +15,7 @@ from app.adapters.inbound.api.project_view import (
 )
 from app.adapters.inbound.desktop.desktop_settings import SettingsStore
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.ports import model_provider
 from app.application.workflow import engine as engine_module
 from app.application.workflow.demo import create_demo, demo_assessment
 from app.application.workflow.engine import Engine
@@ -89,10 +90,10 @@ def closing_copilot_run(monkeypatch, stop_seconds):
         "available_models": models,
         "validate_options": lambda *_args: None,
         "model_limits": lambda *_args: {},
-        "resolve_budgets": lambda *_args, **_kwargs: {},
-        "prepare_documents": prepare,
     }.items():
-        monkeypatch.setattr(engine_module, name, value)
+        monkeypatch.setattr(model_provider(), name, value)
+    monkeypatch.setattr(engine_module, "resolve_budgets", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(engine_module, "prepare_documents", prepare)
 
 
 async def paused_while_closing(store):

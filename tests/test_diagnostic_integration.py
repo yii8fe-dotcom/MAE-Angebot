@@ -13,6 +13,7 @@ from app.application.analysis.tasks.structured_tasks import (
     isolated_json_call,
 )
 from app.application.ingestion.vision_reader import read_page
+from app.application.ports import model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse
@@ -242,7 +243,7 @@ def test_engine_records_swallowed_outcome_after_client_cleanup(tmp_path, monkeyp
             self.stopped = True
 
     client = Client()
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
 
     async def catalogue(_):
         return {"fixture": SimpleNamespace()}
@@ -256,10 +257,11 @@ def test_engine_records_swallowed_outcome_after_client_cleanup(tmp_path, monkeyp
     async def complete(*_):
         return True
 
-    monkeypatch.setattr("app.application.workflow.engine.available_models", catalogue)
-    monkeypatch.setattr("app.application.workflow.engine.validate_options", lambda *_: None)
+    monkeypatch.setattr(model_provider(), "available_models", catalogue)
+    monkeypatch.setattr(model_provider(), "validate_options", lambda *_: None)
     monkeypatch.setattr(
-        "app.application.workflow.engine.model_limits",
+        model_provider(),
+        "model_limits",
         lambda *_: {"context_tokens": 32_000, "max_output_tokens": 8192, "max_prompt_tokens": None},
     )
     monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)

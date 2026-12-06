@@ -42,31 +42,10 @@ LAYERS = {
     "app.adapters.inbound": None,
     "app.support": None,
     "app.main": None,
+    "app.bootstrap": None,
 }
 
 KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
-    # Use cases call the Copilot SDK adapter directly; the ModelProvider port removes these.
-    (
-        "app.application.analysis.tasks.comparison_sessions",
-        "app.adapters.outbound.copilot.copilot_adapter",
-    ),
-    (
-        "app.application.analysis.tasks.live_activity",
-        "app.adapters.outbound.copilot.copilot_adapter",
-    ),
-    (
-        "app.application.analysis.tasks.live_activity",
-        "app.adapters.outbound.copilot.model_transport",
-    ),
-    (
-        "app.application.analysis.tasks.structured_tasks",
-        "app.adapters.outbound.copilot.copilot_adapter",
-    ),
-    ("app.application.chat.chat", "app.adapters.outbound.copilot.copilot_adapter"),
-    ("app.application.chat.chat", "app.adapters.outbound.copilot.copilot_models"),
-    ("app.application.ingestion.vision_reader", "app.adapters.outbound.copilot.copilot_adapter"),
-    ("app.application.workflow.engine", "app.adapters.outbound.copilot.copilot_adapter"),
-    ("app.application.workflow.engine", "app.adapters.outbound.copilot.copilot_models"),
     # Use cases read documents and storage directly; DocumentReader and the repository port.
     (
         "app.application.analysis.pipeline.document_structure",
@@ -258,4 +237,30 @@ def test_known_cycles_are_exact():
     assert not stale, (
         "These listed cycles shrank or disappeared; update KNOWN_CYCLES to the current "
         f"cycles so they cannot grow back:\n{describe(stale)}"
+    )
+
+
+def test_entry_points_wire_the_model_provider():
+    """conftest wires every test process, so a missing wire() would only fail in production."""
+    import subprocess
+    import sys
+
+    program = (
+        "import app.main\n"
+        "from app.application.ports import model_provider\n"
+        "print(type(model_provider()).__name__)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", program], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    assert done.stdout.strip() == "CopilotModelProvider", done.stderr
+    desktop = APP / "adapters" / "inbound" / "desktop" / "desktop.py"
+    main = next(
+        node
+        for node in ast.parse(desktop.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.FunctionDef) and node.name == "main"
+    )
+    first = main.body[0]
+    assert isinstance(first, ast.Expr) and ast.unparse(first) == "wire()", (
+        "desktop.main must wire the adapters before anything else"
     )

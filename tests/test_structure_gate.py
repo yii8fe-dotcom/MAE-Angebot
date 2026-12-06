@@ -17,6 +17,7 @@ from app.application.analysis.pipeline.evidence_pipeline import MANUAL_SOURCE
 from app.application.analysis.processing_issues import open_issues
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
+from app.application.ports import model_provider
 
 
 class StructureClient(Client):
@@ -39,7 +40,7 @@ class StructureClient(Client):
 @pytest.fixture
 def model(monkeypatch):
     client = StructureClient()
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: client)
     return client
 
 

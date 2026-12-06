@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–2 tamamlandı; sıradaki: port'lar veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–2 ve `ModelProvider` portu tamamlandı; sıradaki: kalan 11 katman ihlali veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -199,9 +199,19 @@ MAE-Angebotsvergleich/
       `assessment_validation.py`'ye taşındı
 - [x] Hiç çağrılmayan `CopilotEvaluator` ve `parse_assessment` silindi; `copilot_adapter` artık
       `prompts` import etmiyor
-- [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `store` import etmez
-      (`store.DATA_DIR` import anında bir kez okunuyor ve `pdf_assets`, `vision_reader`,
-      `extractor_adapter`, `connection_trace` de kullanıyor; port tasarımıyla birlikte ele alınacak)
+- [x] `ModelProvider` portu (Aşama 2'den sonra yapıldı):
+      - MAE'nin kendi bütçe/zaman aşımı kuralları (`positive`, `session_options`, `task_timeout`,
+        `output_budget`, `resolve_budgets`) → `app/domain/model_policy.py`
+      - `app/application/ports.py`: `ModelProvider` protokolü, mevcut oturum biçimi için
+        `ModelClient`/`ModelSession` tipleri, `use_model_provider()`/`model_provider()`
+      - `app/adapters/outbound/copilot/provider.py`: `CopilotModelProvider`; adapter modüllerini
+        metot içinde yükler, böylece bağlamak `store.DATA_DIR`'ı erken sabitlemez
+      - `app/bootstrap.py`: `wire()`; `app.main`, `desktop.main()`, `conftest` ve
+        `scripts/evaluate_mapping.py` çağırıyor. Bir test, giriş noktalarının bağladığını denetliyor
+      - Uygulama katmanı artık hiçbir Copilot modülünü import etmiyor. Oturum çağrıları
+        (`create_session` → `send_and_wait`) ve teşhis işlem adları aynen kaldı
+- [ ] `copilot_adapter → store.DATA_DIR`: `pdf_assets`, `vision_reader`, `extractor_adapter`,
+      `connection_trace` de kullanıyor; `ProjectRepository` portuyla birlikte ele alınacak
 - [x] 8'li masaüstü döngüsü kırıldı:
       - Yeni `probe_deadline.py`: `STARTUP_SECONDS`, `CLEANUP_SECONDS`, `ProbeFailure`, `deadline`;
         API yolundaki `connection_test` artık destek aracı `provider_probe`'a bağlı değil
@@ -238,9 +248,9 @@ MAE-Angebotsvergleich/
       - `app`, `tests`, `scripts` ve `desktop_entry.py`'deki her `app` import'u (fonksiyon içi dahil) çözülmeli
       - koddaki string'lerde geçen her `app.…` modül adı (ör. `_TRUSTED_MODULES`) gerçekten var olmalı
 
-Kalan katman ihlalleri (23):
-- 20 adet `application → adapters/outbound`: Copilot'a doğrudan çağrılar (`ModelProvider` portu),
-  `word_reader`/`documents`/`pdf_assets`/`extractor_adapter` (`DocumentReader`) ve `store` (`ProjectRepository`)
+Kalan katman ihlalleri (başta 23, `ModelProvider` portundan sonra 11):
+- 8 adet `application → adapters/outbound`: `word_reader`/`documents`/`pdf_assets`/`extractor_adapter`
+  (`DocumentReader`) ve `store` (`ProjectRepository`)
 - 3 yanlış yerleşim: `connection_test → structured_tasks`, `report_contract → retrieval`,
   `matrix_export → project_view` (outbound → inbound, en kötü yön)
 

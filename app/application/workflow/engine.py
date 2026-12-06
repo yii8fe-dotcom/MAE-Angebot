@@ -2,17 +2,6 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
-from app.adapters.outbound.copilot.copilot_adapter import (
-    friendly_error,
-    new_client,
-    start_client,
-    stop_client,
-)
-from app.adapters.outbound.copilot.copilot_models import (
-    available_models,
-    model_limits,
-    validate_options,
-)
 from app.application.analysis.pipeline.evidence_pipeline import (
     EVIDENCE_VERSION,
     explicit_catalogue,
@@ -24,6 +13,7 @@ from app.application.analysis.tasks.live_activity import attach_client, live_run
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
+from app.application.ports import model_provider
 from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
 from app.domain.model_policy import resolve_budgets, session_options
@@ -370,15 +360,19 @@ class Engine:
         try:
             if project.run.mode == "copilot":
                 with operation("client.initialize"):
-                    client = new_client()
+                    client = model_provider().new_client()
                 attach_client(client)
                 try:
                     with operation("client.start", timeout_seconds=45):
-                        await asyncio.wait_for(start_client(client), 45)
+                        await asyncio.wait_for(model_provider().start_client(client), 45)
                     with operation("models.list", timeout_seconds=30):
-                        allowed = await asyncio.wait_for(available_models(client), 30)
+                        allowed = await asyncio.wait_for(
+                            model_provider().available_models(client), 30
+                        )
                 except Exception as error:  # noqa: BLE001 — sanitize external SDK failures at the boundary
-                    raise link_failure(ProviderTaskError(friendly_error(error)), error) from None
+                    raise link_failure(
+                        ProviderTaskError(model_provider().friendly_error(error)), error
+                    ) from None
                 if project.run.model not in allowed:
                     raise ValueError(
                         "Das ausgewählte Modell ist für diesen Copilot-Zugang nicht freigegeben."
@@ -403,12 +397,16 @@ class Engine:
                     raise ValueError(
                         "Für das visuelle Lesen der Dokumentbilder bitte ein Copilot-Modell mit Bildverständnis auswählen."
                     )
-                validate_options(allowed[project.run.model], session_options(project.run))
+                model_provider().validate_options(
+                    allowed[project.run.model], session_options(project.run)
+                )
                 if needs_vision:
-                    validate_options(
+                    model_provider().validate_options(
                         allowed[reader_model], session_options(project.run, reader=True)
                     )
-                limits = model_limits(allowed[project.run.model], project.run.context_tier)
+                limits = model_provider().model_limits(
+                    allowed[project.run.model], project.run.context_tier
+                )
                 for key, value in resolve_budgets(
                     limits,
                     project.run.requested_input_tokens,
@@ -436,14 +434,16 @@ class Engine:
                         raise ValueError(
                             "Das Zuordnungsmodell ist für diesen Copilot-Zugang nicht freigegeben."
                         )
-                    validate_options(
+                    model_provider().validate_options(
                         mapping_model,
                         {
                             "reasoning_effort": project.run.mapping_reasoning_effort,
                             "context_tier": project.run.mapping_context_tier,
                         },
                     )
-                    mapping_limits = model_limits(mapping_model, project.run.mapping_context_tier)
+                    mapping_limits = model_provider().model_limits(
+                        mapping_model, project.run.mapping_context_tier
+                    )
                     mapping_budget = resolve_budgets(
                         mapping_limits,
                         project.run.requested_input_tokens,
@@ -519,11 +519,11 @@ class Engine:
             pending_error = exc
             record("run.error", error=exc, stage=project.run.stage)
             project.run.status = "failed"
-            project.run.error = friendly_error(exc)
+            project.run.error = model_provider().friendly_error(exc)
         finally:
             if client:
                 with operation("client.cleanup"), preserve_failure(pending_error):
-                    await stop_client(client)
+                    await model_provider().stop_client(client)
             # A paused run can be reviewed while its SDK connection is closing.
             # The finished task must never overwrite that newer project object.
             with self.store.lock:

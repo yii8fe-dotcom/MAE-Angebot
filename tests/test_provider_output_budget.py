@@ -15,6 +15,7 @@ from app.application.analysis.tasks.structured_tasks import (
     TaskValidationError,
     make_prompt,
 )
+from app.application.ports import model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse
@@ -205,7 +206,7 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             ),
         ]
         client = CatalogueClient(models)
-        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
+        monkeypatch.setattr(model_provider(), "new_client", lambda: client)
         prepared = []
 
         async def pause(project, *_):

@@ -13,7 +13,6 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.adapters.outbound.copilot.copilot_adapter import session_transport_options
 from app.application.analysis.processing_issues import (
     deferred_response,
     issue_key,
@@ -23,6 +22,7 @@ from app.application.analysis.processing_issues import (
 from app.application.analysis.prompts.prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
 from app.application.analysis.retrieval import fingerprint, token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
+from app.application.ports import model_provider
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
 from app.domain.model_policy import session_options, task_timeout
 from app.domain.models import Run
@@ -590,7 +590,7 @@ async def isolated_json_call(
             with operation("session.create"):
                 session = await client.create_session(
                     model=model,
-                    **session_transport_options(client, model),
+                    **model_provider().session_transport_options(client, model),
                     reasoning_effort=reasoning_effort,
                     context_tier=context_tier,
                     available_tools=[],
@@ -1307,7 +1307,7 @@ class StructuredTaskRunner:
                         )
                         job = job.model_copy(update={"provider_error_category": category})
                         if attempt == 2 or not transient_error(error, ambient=ambient):
-                            from app.adapters.outbound.copilot.copilot_adapter import friendly_error
+                            from app.application.ports import model_provider
 
                             reason = provider_failure_reason(error, ambient=ambient)
                             exhaustion = (
@@ -1318,7 +1318,7 @@ class StructuredTaskRunner:
                                 else "not_observed"
                             )
                             provider_error = ProviderTaskError(
-                                friendly_error(error),
+                                model_provider().friendly_error(error),
                                 recoverable_for_item=True,
                                 provider_failure_reason=reason,
                                 retry_exhaustion=exhaustion,

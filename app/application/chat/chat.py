@@ -20,20 +20,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.adapters.outbound.copilot.copilot_adapter import (
-    configured,
-    credential_stamp,
-    friendly_error,
-    new_client,
-    session_transport_options,
-    start_client,
-    stop_client,
-)
-from app.adapters.outbound.copilot.copilot_models import (
-    available_models,
-    model_limits,
-    validate_options,
-)
 from app.application.chat.chat_changes import (
     ChangeRequest,
     OutdatedChange,
@@ -41,6 +27,7 @@ from app.application.chat.chat_changes import (
     instructed,
 )
 from app.application.chat.chat_context import AnalysisContext, source_key
+from app.application.ports import model_provider
 from app.domain.model_policy import output_budget, positive, session_options
 from app.domain.models import now
 from app.infrastructure.budgeting import estimate_tokens
@@ -259,7 +246,7 @@ class AnalysisChat:
                     "Diese Anfragekennung wurde bereits für eine andere Frage verwendet."
                 )
             return prior
-        if not configured():
+        if not model_provider().configured():
             raise ValueError(NOT_CONNECTED)
         if any(
             not task.done()
@@ -305,21 +292,21 @@ class AnalysisChat:
         """A Copilot session for this conversation, with the briefing as its first prompt."""
         from copilot.generated.rpc import PermissionDecisionReject
 
-        client = new_client()
+        client = model_provider().new_client()
         try:
             live.set_activity("Copilot verbindet …")
-            await _startup_step(start_client(client), 45)
-            models = await _startup_step(available_models(client), 30)
+            await _startup_step(model_provider().start_client(client), 45)
+            models = await _startup_step(model_provider().available_models(client), 30)
             model = models.get(message["model"])
             if not model:
                 raise ChatError(
                     "Das Chatmodell ist für diesen Copilot-Zugang nicht verfügbar. Bitte die Verbindung prüfen und ein verfügbares Modell wählen."
                 )
             try:
-                validate_options(model, message)
+                model_provider().validate_options(model, message)
             except ValueError as error:
                 raise ChatError(str(error)) from error
-            limits = model_limits(model, message["context_tier"])
+            limits = model_provider().model_limits(model, message["context_tier"])
             try:
                 output_limit = output_budget(limits)
             except ValueError as error:
@@ -348,7 +335,7 @@ class AnalysisChat:
                 client.create_session(
                     model=message["model"],
                     streaming=True,
-                    **session_transport_options(client, message["model"]),
+                    **model_provider().session_transport_options(client, message["model"]),
                     reasoning_effort=message["reasoning_effort"],
                     context_tier=message["context_tier"],
                     tools=[
@@ -379,7 +366,7 @@ class AnalysisChat:
             )
         except BaseException:
             with suppress(Exception):
-                await stop_client(client)
+                await model_provider().stop_client(client)
             raise
         chat = ChatSession(
             key,
@@ -479,11 +466,11 @@ class AnalysisChat:
             message["model"],
             message["reasoning_effort"],
             message["context_tier"],
-            credential_stamp(),
+            model_provider().credential_stamp(),
         )
         chat = None
         try:
-            if not configured():
+            if not model_provider().configured():
                 await self._close(conversation_id)
                 raise ChatError(NOT_CONNECTED)
             chat = self.sessions.get(conversation_id)
@@ -532,7 +519,7 @@ class AnalysisChat:
         except ChatError as error:
             message.update(status="failed", error=str(error))
         except Exception as error:  # noqa: BLE001 — do not expose provider credentials
-            message.update(status="failed", error=friendly_error(error))
+            message.update(status="failed", error=model_provider().friendly_error(error))
             await self._close(conversation_id, abort=True)
         finally:
             if chat is not None:
@@ -554,7 +541,7 @@ class AnalysisChat:
         with suppress(Exception):
             await asyncio.wait_for(chat.session.disconnect(), 5)
         with suppress(Exception):
-            await stop_client(chat.client)
+            await model_provider().stop_client(chat.client)
 
     def _close_idle(self):
         limit = time.monotonic() - IDLE_SECONDS

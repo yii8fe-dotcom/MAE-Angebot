@@ -7,6 +7,7 @@ import queue
 import time
 from pathlib import Path
 
+from app.bootstrap import wire
 from app.infrastructure.paths import desktop_profile, resource_root
 
 
@@ -22,6 +23,7 @@ def older_instance_notice(running: str | None, own: str | None) -> str | None:
 
 
 def main():
+    wire()
     parser = argparse.ArgumentParser(description="MAE Agent für Windows")
     parser.add_argument("--profile-dir", type=Path, default=desktop_profile())
     parser.add_argument("--no-browser", action="store_true")

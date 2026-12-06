@@ -5,6 +5,7 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.prompts.prompt_registry import prompt_version
+from app.application.ports import model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine, start_impact
 from app.application.workflow.project_changes import record_change
@@ -221,9 +222,10 @@ def test_sdk_shutdown_cannot_overwrite_review_after_pause(tmp_path, monkeypatch)
             closing.set()
             await release.wait()
 
-        monkeypatch.setattr("app.application.workflow.engine.new_client", Client)
+        monkeypatch.setattr(model_provider(), "new_client", Client)
         monkeypatch.setattr(
-            "app.application.workflow.engine.model_limits",
+            model_provider(),
+            "model_limits",
             lambda *_: {
                 "context_tokens": 32000,
                 "max_prompt_tokens": None,
@@ -231,7 +233,7 @@ def test_sdk_shutdown_cannot_overwrite_review_after_pause(tmp_path, monkeypatch)
             },
         )
         monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)
-        monkeypatch.setattr("app.application.workflow.engine.stop_client", close)
+        monkeypatch.setattr(model_provider(), "stop_client", close)
         engine = Engine(store)
         engine.start(project, StartRequest(mode="copilot", model="test-model", consent=True))
         await closing.wait()

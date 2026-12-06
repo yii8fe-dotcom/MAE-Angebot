@@ -9,6 +9,7 @@ from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.pdf_assets import render_page
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.ingestion.vision_reader import parse_page_reading, read_page
+from app.application.ports import model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.models import Evidence, Result, StartRequest
@@ -250,7 +251,7 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
     project.documents = [project.documents[0], reference, offer]
     project.suppliers[0].document_id = offer.id
     fake = FakeClient()
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: fake)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: fake)
 
     async def pause_after_page(*args, **kwargs):
         result = await read_page(*args, **kwargs)
@@ -308,7 +309,7 @@ def test_nonvision_model_stops_before_pdf_call(scan_pdf, tmp_path, monkeypatch):
     project = create_demo()
     project.documents[1] = read_document("R.pdf", scan_pdf, "reference", root=tmp_path)
     fake = FakeClient(vision=False)
-    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: fake)
+    monkeypatch.setattr(model_provider(), "new_client", lambda: fake)
 
     async def scenario():
         engine = Engine(ProjectStore(tmp_path))

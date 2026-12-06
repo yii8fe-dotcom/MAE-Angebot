@@ -8,7 +8,6 @@ import time
 from contextlib import suppress
 from uuid import uuid4
 
-from app.adapters.outbound.copilot.copilot_adapter import friendly_error, session_transport_options
 from app.application.analysis.prompts.prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
@@ -27,6 +26,7 @@ from app.application.analysis.tasks.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
+from app.application.ports import model_provider
 from app.domain.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import job_scope, operation, record, record_failure
@@ -234,7 +234,7 @@ class SupplierConversation:
 
         options = dict(
             model=self.runner.model,
-            **session_transport_options(self.runner.client, self.runner.model),
+            **model_provider().session_transport_options(self.runner.client, self.runner.model),
             **self.runner.options,
             available_tools=[],
             tools=[],
@@ -362,7 +362,7 @@ class SupplierConversation:
                         continue
                     reason = provider_failure_reason(error, ambient=ambient)
                     raise ProviderTaskError(
-                        friendly_error(error),
+                        model_provider().friendly_error(error),
                         recoverable_for_item=True,
                         provider_failure_reason=reason,
                         retry_exhaustion="sdk_reported_exhausted"
