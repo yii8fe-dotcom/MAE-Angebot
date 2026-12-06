@@ -28,7 +28,7 @@ class DesktopWindow:
         self.root.geometry("520x355")
         self.root.minsize(490, 345)
         self.root.configure(bg="#f5f8fb")
-        icon = resource_root() / "public" / "mae-agent.ico"
+        icon = resource_root() / "web" / "mae-agent.ico"
         if icon.is_file():
             self.root.iconbitmap(str(icon))
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -152,7 +152,7 @@ class DesktopWindow:
         window.minsize(min(540, width), min(380, height))
         if self.root.state() != "withdrawn":
             window.transient(self.root)
-        icon = resource_root() / "public" / "mae-agent.ico"
+        icon = resource_root() / "web" / "mae-agent.ico"
         if icon.is_file():
             window.iconbitmap(str(icon))
         window.lift()

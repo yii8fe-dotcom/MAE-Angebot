@@ -7,17 +7,21 @@ from pathlib import Path, PurePosixPath
 
 from app.infrastructure.paths import resource_root
 
+# Browser sources live in their own folder of the checkout.
+FRONTEND = "frontend"
+
 
 def source_files(root: Path) -> list[Path]:
+    frontend = root / FRONTEND
     files = [
-        root / "index.html",
-        root / "tsconfig.json",
+        frontend / "index.html",
+        frontend / "tsconfig.json",
         root / "config/frontend-build.lock.json",
         root / "scripts/build_frontend.py",
     ]
     files.extend(
         path
-        for path in (root / "src").rglob("*")
+        for path in (frontend / "src").rglob("*")
         if path.is_file()
         and "__tests__" not in path.parts
         and ".test." not in path.name

@@ -34,10 +34,10 @@ def test_unsupported_platform_fails_without_fallback(monkeypatch):
 @pytest.fixture
 def check_project(tmp_path, monkeypatch):
     root = tmp_path / "project"
-    (root / "src").mkdir(parents=True)
-    (root / "src/main.tsx").write_text("const value: string = 'ok';", encoding="utf-8")
-    (root / "src/example.test.ts").write_text("import 'node:test';", encoding="utf-8")
-    (root / "tsconfig.json").write_text('{"include":["src"]}', encoding="utf-8")
+    (root / "frontend/src").mkdir(parents=True)
+    (root / "frontend/src/main.tsx").write_text("const value: string = 'ok';", encoding="utf-8")
+    (root / "frontend/src/example.test.ts").write_text("import 'node:test';", encoding="utf-8")
+    (root / "frontend/tsconfig.json").write_text('{"include":["src"]}', encoding="utf-8")
     (root / "config").mkdir()
     lock = {
         "schema_version": 1,

@@ -141,7 +141,7 @@ app.mount("/assets", StaticFiles(directory=web / "assets", check_dir=False), nam
 
 @app.get("/favicon.svg")
 def favicon():
-    return FileResponse(ROOT / "public" / "favicon.svg", media_type="image/svg+xml")
+    return FileResponse(web / "favicon.svg", media_type="image/svg+xml")
 
 
 @app.get("/")

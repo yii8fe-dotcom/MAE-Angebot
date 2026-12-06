@@ -7,7 +7,6 @@ root = Path(SPECPATH).parent
 inputs = Path(os.environ["MAE_PACKAGE_INPUT"])
 data = [
     (str(root / "web"), "web"),
-    (str(root / "public"), "public"),
     (str(root / "config" / "standard-matrix.json"), "config"),
     (str(root / "config" / "evaluation-template"), "config/evaluation-template"),
     (str(inputs / "copilot-runtime"), "copilot-runtime"),
@@ -36,6 +35,6 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="MAE-Agent", debug=False,
     strip=False, upx=False, console=False, disable_windowed_traceback=True,
-    icon=str(root / "public" / "mae-agent.ico"),
+    icon=str(root / "frontend" / "public" / "mae-agent.ico"),
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="MAE-Agent")

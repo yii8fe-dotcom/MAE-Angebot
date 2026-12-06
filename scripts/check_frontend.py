@@ -44,9 +44,14 @@ def native_platform() -> str:
     return key
 
 
+# Browser sources live in their own folder of the checkout.
+FRONTEND = "frontend"
+
+
 def source_files(root: Path) -> list[Path]:
-    files = [root / "tsconfig.json", root / "config/frontend-check.lock.json"]
-    for path in (root / "src").rglob("*"):
+    frontend = root / FRONTEND
+    files = [frontend / "tsconfig.json", root / "config/frontend-check.lock.json"]
+    for path in (frontend / "src").rglob("*"):
         if path.is_symlink():
             raise FrontendCheckError(
                 "unsafe_source", "Frontend sources must not be symbolic links."
@@ -99,10 +104,9 @@ def check(root: Path = ROOT) -> dict:
         project = work / "project"
         project.mkdir()
         for source in source_files(root):
-            relative = source.relative_to(root)
-            if relative.parts[0] == "config":
-                continue
-            target = project / relative
+            if not source.is_relative_to(root / FRONTEND):
+                continue  # the lock file is read in place
+            target = project / source.relative_to(root / FRONTEND)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         packages = set()
@@ -166,7 +170,7 @@ def check(root: Path = ROOT) -> dict:
             message = "\n".join(diagnostics) + result.stderr
             raise FrontendCheckError(
                 "type_errors",
-                message.replace(str(project), str(root)).strip()
+                message.replace(str(project), str(root / FRONTEND)).strip()
                 or f"Native compiler exited with code {result.returncode}.",
             )
         if not any(p.is_relative_to(project / "src") for p in checked):

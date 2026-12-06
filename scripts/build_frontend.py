@@ -202,7 +202,9 @@ def publish(stage: Path, target: Path) -> None:
 def build(root: Path = ROOT) -> Path:
     root = root.resolve()
     sys.path.insert(0, str(ROOT))
-    from app.adapters.inbound.desktop.frontend_assets import source_digest
+    from app.adapters.inbound.desktop.frontend_assets import FRONTEND, source_digest
+
+    frontend = root / FRONTEND
 
     before = source_digest(root)
     lock = json.loads((root / "config/frontend-build.lock.json").read_text(encoding="utf-8"))
@@ -263,7 +265,7 @@ def build(root: Path = ROOT) -> Path:
                 f"--metafile={metafile}",
                 *[f"--alias:{name}={folder}" for name, folder in packages.items()],
             ]
-            subprocess.run(command, cwd=root, check=True, env=environment)
+            subprocess.run(command, cwd=frontend, check=True, env=environment)
             metadata = json.loads(metafile.read_text(encoding="utf-8"))
             entries = [
                 (Path(name), info)
@@ -273,9 +275,9 @@ def build(root: Path = ROOT) -> Path:
             if len(entries) != 1:
                 raise ValueError("Expected exactly one browser JavaScript entrypoint.")
             script, info = entries[0]
-            script = (root / script).resolve().relative_to(stage.resolve()).as_posix()
-            css = (root / info["cssBundle"]).resolve().relative_to(stage.resolve()).as_posix()
-            html = (root / "index.html").read_text(encoding="utf-8")
+            script = (frontend / script).resolve().relative_to(stage.resolve()).as_posix()
+            css = (frontend / info["cssBundle"]).resolve().relative_to(stage.resolve()).as_posix()
+            html = (frontend / "index.html").read_text(encoding="utf-8")
             html, count = re.subn(
                 r'<script\b[^>]*\bsrc=["\']/src/main\.tsx["\'][^>]*>\s*</script>',
                 f'<script type="module" src="/{script}"></script>',
@@ -287,11 +289,11 @@ def build(root: Path = ROOT) -> Path:
                 "</head>", f'    <link rel="stylesheet" href="/{css}" />\n  </head>'
             )
             (stage / "index.html").write_text(html, encoding="utf-8", newline="\n")
-            for source in (root / "public").rglob("*"):
+            for source in (frontend / "public").rglob("*"):
                 if source.is_symlink():
                     raise ValueError("Public assets must not be symbolic links.")
                 if source.is_file():
-                    destination = stage / source.relative_to(root / "public")
+                    destination = stage / source.relative_to(frontend / "public")
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, destination)
             licenses = stage / "licenses"

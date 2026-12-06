@@ -277,7 +277,13 @@ Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış 
 - [x] Toplanan 1425 testin listesi taşımadan öncekiyle birebir aynı
 
 ### Aşama 4 – Frontend
-- [ ] `src/`, `public/`, `index.html`, `tsconfig.json` → `frontend/`
+- [x] `src/`, `public/`, `index.html`, `tsconfig.json` → `frontend/` (4a)
+      - `build_frontend`, `check_frontend`, `test_frontend`, `frontend_assets`, `build_windows`, spec
+        ve `.gitattributes` yeni yolları kullanıyor; tarayıcı testleri artık alt klasörleri de buluyor
+      - Çalışma zamanı (`/favicon.svg`, pencere ikonu) artık `web/`'den okuyor: dosyalar `public/` ile
+        birebir aynıydı. Exe paketi `public/`'i artık taşımıyor; çalışma zamanı frontend kaynağına bağlı değil
+      - `web/` yeniden derlendi: JavaScript kendi dosya adı dışında birebir aynı, CSS değişmedi
+      - TypeScript 121 dosya, 55 tarayıcı testi, Python testleri: başlangıçla aynı
 - [ ] Feature klasörleri; tipler `api/` altında toplanır; testler ilgili feature'ın yanına
 - [ ] Build script'leri ve lock dosyaları güncellenir, `web/` yeniden üretilir
 

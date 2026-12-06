@@ -188,15 +188,23 @@ def run_tests(browser: Path | None = None) -> dict:
     cache.mkdir(parents=True, exist_ok=True)
     lock = json.loads((ROOT / "config/frontend-build.lock.json").read_text(encoding="utf-8"))
     native = lock["esbuild"]["platforms"][native_platform()]
-    test_sources = sorted((ROOT / "src").glob("*.test.*"))
+    sources = ROOT / "frontend/src"
+    test_sources = sorted(
+        sources.rglob("*.test.*"), key=lambda p: p.relative_to(sources).as_posix()
+    )
     expected_count = sum(
         len(re.findall(r"^test\(", source.read_text(encoding="utf-8"), re.MULTILINE))
         for source in test_sources
     )
     entry = target / "entry.js"
+
+    def relative(path: Path) -> str:
+        return Path(os.path.relpath(path, target)).as_posix()
+
     entry.write_text(
-        "".join(f'import "../../src/{source.name}";\n' for source in test_sources)
-        + 'import { finish } from "../../src/browserTestHarness.test.ts";\nvoid finish();\n',
+        "".join(f'import "{relative(source)}";\n' for source in test_sources)
+        + f'import {{ finish }} from "{relative(sources / "browserTestHarness.test.ts")}";\n'
+        + "void finish();\n",
         encoding="utf-8",
     )
     environment = os.environ.copy()

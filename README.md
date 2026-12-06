@@ -109,7 +109,7 @@ uv run python -m app.adapters.inbound.desktop.frontend_assets
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. `app.adapters.inbound.desktop.frontend_assets` prüft, ob das mitgelieferte Oberflächenpaket zum Quellcode passt. Nach Änderungen in `src/` meldet es einen Fehler; dann zuerst `uv run python scripts/build_frontend.py` ausführen. Ein anderer Port ist mit `--port 8002` möglich.
+Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. `app.adapters.inbound.desktop.frontend_assets` prüft, ob das mitgelieferte Oberflächenpaket zum Quellcode passt. Nach Änderungen in `frontend/` meldet es einen Fehler; dann zuerst `uv run python scripts/build_frontend.py` ausführen. Ein anderer Port ist mit `--port 8002` möglich.
 
 Lokale Einstellungen können in einer `.env` im Projektordner stehen und werden mit `--env-file .env` an Uvicorn übergeben. `.env` ist von Git ausgeschlossen. Unterstützte Einträge, alle optional außer dem Token:
 

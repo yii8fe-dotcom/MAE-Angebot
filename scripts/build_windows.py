@@ -107,7 +107,7 @@ def make_icon():
         joint="curve",
     )
     image.save(
-        ROOT / "public/mae-agent.ico",
+        ROOT / "frontend/public/mae-agent.ico",
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
     image.close()
@@ -278,7 +278,7 @@ def _build_package(output, work, inputs, inventory, release):
             f"/DPACKAGE_DIR={package}",
             f"/DOUTPUT_FILE={installer}",
             f"/DAPP_VERSION={installer_version(release, version)}",
-            f"/DAPP_ICON={ROOT / 'public/mae-agent.ico'}",
+            f"/DAPP_ICON={ROOT / 'frontend/public/mae-agent.ico'}",
             f"/DUNINSTALL_FILES={uninstall}",
             str(ROOT / "packaging/installer.nsi"),
         ],

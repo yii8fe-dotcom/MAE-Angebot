@@ -1,6 +1,6 @@
 # Preserve hashes of the shipped browser bundle on every checkout platform.
 web/** -text
-public/** -text
+frontend/public/** -text
 
 # Original Excel XML and media are verified byte-for-byte by their manifest.
 # Trailing spaces inside native XML cell text belong to the source workbook.
