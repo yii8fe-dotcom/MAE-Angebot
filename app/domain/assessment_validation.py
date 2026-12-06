@@ -3,7 +3,7 @@
 Checks a judgment from any origin: a person's review, a chat change or a demo result.
 """
 
-from app.models import Assessment, Project
+from app.domain.models import Assessment, Project
 
 
 def normalized(text: str) -> str:

@@ -6,9 +6,9 @@ import pytest
 from test_matrix_api import import_project, seed_evidence
 from test_scoring import Client, Store, project_fixture
 
-from app.matrix_models import ScoreReview
+from app.domain.matrix_models import ScoreReview
+from app.domain.scoring_defaults import DEFAULT_SCORING_RUBRIC
 from app.scoring import propose_scores
-from app.scoring_defaults import DEFAULT_SCORING_RUBRIC
 
 
 @pytest.mark.parametrize("best", [8, 10])

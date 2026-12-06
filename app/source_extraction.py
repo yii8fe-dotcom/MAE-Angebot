@@ -5,7 +5,7 @@ in claim_pipeline.
 """
 
 from app.document_structure import SourceBundle, split_bundle
-from app.evidence_models import (
+from app.domain.evidence_models import (
     AtomicRequirementRecord,
     CitationCorrectionResponse,
     CitationRepairPlan,

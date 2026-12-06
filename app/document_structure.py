@@ -4,7 +4,11 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from sys import maxsize
 
-from app.evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
+from app.domain.evidence_models import (
+    DocumentGroup,
+    DocumentStructurePlan,
+    DocumentStructureResponse,
+)
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.validation_feedback import invalid_field
 from app.pipeline_common import record_coverage

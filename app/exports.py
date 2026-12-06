@@ -8,8 +8,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from app.models import LABELS
-from app.requirement_order import display_order, results_in_display_order
+from app.domain.models import LABELS
+from app.domain.requirement_order import display_order, results_in_display_order
 
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
 

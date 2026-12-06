@@ -11,7 +11,7 @@ import zipfile
 import zlib
 from xml.etree import ElementTree as ET
 
-from app.models import DocumentImage, Section
+from app.domain.models import DocumentImage, Section
 
 # v4 binds run formatting to exact source spans and retains referenced list/style dependencies.
 WORD_IMPORT_VERSION = "word-ooxml-v4"

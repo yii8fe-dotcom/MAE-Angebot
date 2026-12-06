@@ -7,15 +7,15 @@ import pytest
 
 from app.demo import create_demo
 from app.documents import read_document
+from app.domain.models import Evidence, Result, StartRequest
 from app.engine import Engine
-from app.models import Evidence, Result, StartRequest
 from app.pdf_assets import render_page
 from app.store import ProjectStore
 from app.vision_reader import parse_page_reading, read_page
 
 
 def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, monkeypatch):
-    from app.models import Run
+    from app.domain.models import Run
     from app.processing_issues import open_issues
     from app.structured_tasks import StructuredTaskRunner
     from app.vision_reader import read_visual
@@ -329,7 +329,7 @@ def test_provider_vision_value_error_is_sanitized(scan_pdf, tmp_path):
 def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypatch):
     from test_evidence_pipeline import fixture_project
 
-    from app.models import Section
+    from app.domain.models import Section
     from app.pdf_assets import PageRenderError
     from app.preprocessing import prepare_documents
     from app.processing_issues import open_issues

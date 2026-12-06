@@ -9,11 +9,11 @@ from test_output_budget import UsageClient, project
 
 from app.copilot_models import resolve_budgets
 from app.demo import create_demo
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.domain.models import Run, StartRequest
 from app.engine import Engine
-from app.evidence_models import CriteriaMappingResponse
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY
 from app.job_diagnosis import validate_response
-from app.models import Run, StartRequest
 from app.store import ProjectStore
 from app.structured_tasks import (
     IncompleteTaskError,

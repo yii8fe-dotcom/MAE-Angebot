@@ -15,10 +15,10 @@ from test_semantic_documents import image_word
 
 from app.document_files import clean_name
 from app.documents import read_catalog, read_document
+from app.domain.evidence_models import SourceCitation
+from app.domain.models import Project, Run
 from app.evaluation_export import evaluation_workbook
-from app.evidence_models import SourceCitation
 from app.extractor_adapter import canonical_sections
-from app.models import Project, Run
 from app.pdf_assets import asset_dir
 from app.preprocessing import prepare_documents
 from app.processing_issues import issue_key
@@ -279,7 +279,7 @@ def test_word_images_are_read_even_for_a_previously_shortened_name(tmp_path, mon
 
 
 def test_saved_vision_document_only_projects_page_and_import_notices():
-    from app.models import Document
+    from app.domain.models import Document
     from app.offer_parts import offer_projection
 
     warnings = ["Seite 2: Einheit in Zeile 3 unleserlich.", "Import mit Ersatzschrift."]

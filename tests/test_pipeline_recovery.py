@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app.evidence_models import CriteriaMappingResponse
+from app.domain.evidence_models import CriteriaMappingResponse
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
@@ -15,9 +15,9 @@ def test_process_crash_reuses_completed_job_and_retries_uncommitted_job(tmp_path
         """
 import asyncio, os, sys
 from pathlib import Path
-from app.evidence_models import CriteriaMappingResponse
+from app.domain.evidence_models import CriteriaMappingResponse
 from app.copilot_models import resolve_budgets
-from app.models import Project, Run
+from app.domain.models import Project, Run
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 class Model:

@@ -7,8 +7,8 @@ import pytest
 
 from app.copilot_models import resolve_budgets
 from app.demo import create_demo
+from app.domain.evidence_models import CriteriaMappingResponse
 from app.engine import Engine
-from app.evidence_models import CriteriaMappingResponse
 from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
 from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner

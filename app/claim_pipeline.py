@@ -1,6 +1,6 @@
 """Requirement-independent claim extraction and lossless claim-to-requirement routing."""
 
-from app.evidence_models import (
+from app.domain.evidence_models import (
     ClaimExtractionResponse,
     ClaimRouteRecord,
     ClaimRoutingResponse,

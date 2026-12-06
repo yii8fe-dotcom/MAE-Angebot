@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from app.evidence_models import SafetyResponse
+from app.domain.evidence_models import SafetyResponse
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 from app.pipeline_common import record_coverage

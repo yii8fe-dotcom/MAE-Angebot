@@ -15,7 +15,8 @@ from pydantic import ValidationError
 
 from app.copilot_adapter import session_transport_options
 from app.copilot_models import session_options, task_timeout
-from app.evidence_models import CitationRepairPlan, EvidenceJob
+from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
+from app.domain.models import Run
 from app.infrastructure.budgeting import (
     DEFAULT_BUDGET_STRATEGY,
     OUTPUT_BUDGET_POLICY,
@@ -41,7 +42,6 @@ from app.infrastructure.diagnostics.diagnostics import (
 from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
 from app.infrastructure.work_pool import PauseRequested, bounded_map
 from app.live_activity import live_call
-from app.models import Run
 from app.processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from app.prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
 from app.retrieval import fingerprint, token_upper_bound

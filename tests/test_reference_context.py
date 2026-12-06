@@ -3,19 +3,19 @@ import asyncio
 import pytest
 from test_evidence_pipeline import fixture_project
 
-from app.evidence_models import (
+from app.domain.evidence_models import (
     DocumentGroup,
     DocumentStructurePlan,
     MappingRecord,
     PacketAssessment,
     SourceCitation,
 )
+from app.domain.models import Section
 from app.evidence_pipeline import (
     _map_requirements,
     _reference_context,
     _reference_pass,
 )
-from app.models import Section
 from app.pipeline_common import validate_packet
 from app.retrieval import document_fragments, fingerprint
 from app.store import ProjectStore

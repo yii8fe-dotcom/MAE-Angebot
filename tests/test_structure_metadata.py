@@ -16,7 +16,7 @@ from app.document_structure import (
     structure_payload,
 )
 from app.documents import read_document
-from app.evidence_models import OfferPartPlan
+from app.domain.evidence_models import OfferPartPlan
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 from app.offer_parts import OfferBlocks, offer_projection
 from app.processing_issues import open_issues

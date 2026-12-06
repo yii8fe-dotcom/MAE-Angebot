@@ -6,7 +6,7 @@ from functools import cached_property
 
 from app.comparison_sessions import SupplierConversation, encoded
 from app.document_structure import document_bundles, structure_and_record, structure_identity
-from app.evidence_models import OfferPartPlan, OfferSubdivision
+from app.domain.evidence_models import OfferPartPlan, OfferSubdivision
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.validation_feedback import invalid_field
 from app.prompt_registry import PLAN_OFFER, SUBDIVIDE_OFFER, prompt_version

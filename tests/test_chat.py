@@ -12,7 +12,7 @@ from app.chat import AnalysisChat, ChatRequest
 from app.chat_context import AnalysisContext, ReadRequest, SearchRequest, source_key
 from app.chat_store import ChatStore
 from app.demo import create_demo
-from app.models import Result
+from app.domain.models import Result
 from app.store import ProjectStore
 
 NEWLINE = chr(10)

@@ -1,6 +1,6 @@
 """Project mutations preserve their previous revision and invalidate only dependent work."""
 
-from app.models import Requirement, now
+from app.domain.models import Requirement, now
 
 
 def editable(project):

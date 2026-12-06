@@ -14,7 +14,7 @@ from app.document_structure import (
     split_bundle,
     structure_documents,
 )
-from app.evidence_models import (
+from app.domain.evidence_models import (
     CitationCorrectionResponse,
     ComparisonResolution,
     ConditionPacket,
@@ -214,7 +214,7 @@ async def _reference_pass(project, runner, fragments):
 
 
 async def _map_requirements(project, runner):
-    from app.models import Evidence, Requirement
+    from app.domain.models import Evidence, Requirement
 
     project.run.stage = "mapping"
     matrix = getattr(project, "matrix", None)
@@ -549,7 +549,7 @@ def selected_bundles(project, fragments):
 
 
 async def _comparison_pass(project, runner, reference_fragments, suppliers):
-    from app.models import Result
+    from app.domain.models import Result
 
     def reviewed(requirement, supplier):
         return any(
@@ -876,7 +876,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
         ]
     )
     from app.claim_pipeline import CLAIMS, ROUTE
-    from app.evidence_models import (
+    from app.domain.evidence_models import (
         ClaimExtractionResponse,
         ClaimRoutingResponse,
         CriteriaMappingResponse,
@@ -921,7 +921,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
     def coverage(phase):
         return [c.model_dump() for c in project.analysis.coverage.values() if c.phase == phase]
 
-    from app.evidence_models import DocumentStructureResponse
+    from app.domain.evidence_models import DocumentStructureResponse
     from app.prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 
     if not await run_stage(

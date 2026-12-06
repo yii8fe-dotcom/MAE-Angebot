@@ -14,8 +14,8 @@ from types import SimpleNamespace
 import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
-from app.assessment_validation import validate_assessment
-from app.models import Evidence, Result, now
+from app.domain.assessment_validation import validate_assessment
+from app.domain.models import Evidence, Result, now
 from app.processing_issues import open_issues
 from app.retrieval import review_source_fingerprint
 from app.store import ProjectStore

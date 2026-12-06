@@ -2,8 +2,8 @@ from itertools import pairwise
 
 import pytest
 
-from app.evidence_models import SourceCitation
-from app.models import Document, Section
+from app.domain.evidence_models import SourceCitation
+from app.domain.models import Document, Section
 from app.retrieval import (
     assert_complete_coverage,
     document_fragments,

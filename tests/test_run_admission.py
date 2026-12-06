@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.connection_test import connection_test
-from app.models import StartRequest
+from app.domain.models import StartRequest
 from app.routes import analysis
 
 

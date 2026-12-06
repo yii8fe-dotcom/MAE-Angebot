@@ -8,13 +8,13 @@ import pytest
 from pydantic import ValidationError
 from test_evidence_pipeline import FakeModel, fixture_project
 
-from app.evidence_models import (
+from app.domain.evidence_models import (
     AtomicRequirementRecord,
     EvidenceState,
     RequirementDeduplicationResponse,
 )
+from app.domain.models import Result, Section
 from app.evidence_pipeline import run_evidence_pipeline
-from app.models import Result, Section
 from app.processing_issues import note_issue, open_issues
 from app.project_view import project_view
 from app.requirement_deduplication import (

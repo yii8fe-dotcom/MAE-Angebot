@@ -2,9 +2,9 @@
 
 from itertools import batched
 
-from app.evidence_models import CriteriaMappingResponse, MappingRecord
+from app.domain.evidence_models import CriteriaMappingResponse, MappingRecord
+from app.domain.matrix_models import GROUPS
 from app.infrastructure.budgeting import BudgetExceededError
-from app.matrix_models import GROUPS
 from app.processing_issues import note_issue
 from app.prompt_registry import MAP, MAP_CORRECTION
 from app.retrieval import fingerprint

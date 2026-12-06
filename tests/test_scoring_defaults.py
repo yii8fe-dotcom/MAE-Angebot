@@ -1,19 +1,19 @@
 import pytest
 
-from app.matrix_import import create_configuration
-from app.matrix_models import (
+from app.domain.matrix_models import (
     ManualRequirement,
     MatrixConfiguration,
     ProfileAdditions,
     StandardSnapshot,
 )
-from app.matrix_standard import MatrixStandardStore, bundled_template, standard_configuration
-from app.scoring_defaults import (
+from app.domain.scoring_defaults import (
     DEFAULT_RUBRIC_VERSION,
     DEFAULT_SCORING_RUBRIC,
     fill_missing_rubrics,
     normalize_rubric_provenance,
 )
+from app.matrix_import import create_configuration
+from app.matrix_standard import MatrixStandardStore, bundled_template, standard_configuration
 
 
 @pytest.mark.parametrize("profile_id", [f"cgp-{index:02d}" for index in range(1, 14)])

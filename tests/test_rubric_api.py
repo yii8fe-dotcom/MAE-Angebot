@@ -2,7 +2,7 @@ from copy import deepcopy
 
 from test_matrix_api import import_project, seed_evidence
 
-from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
 
 def test_default_rubric_preview_does_not_modify_project_or_scores(client):

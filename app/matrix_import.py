@@ -11,8 +11,12 @@ from zipfile import BadZipFile, ZipFile
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from app.decision import calculate_pairwise_weights, main_weights_from_pairwise, validate_weights
-from app.matrix_models import (
+from app.domain.decision import (
+    calculate_pairwise_weights,
+    main_weights_from_pairwise,
+    validate_weights,
+)
+from app.domain.matrix_models import (
     GROUPS,
     CellSource,
     Criterion,
@@ -23,7 +27,7 @@ from app.matrix_models import (
     WeightRules,
     WeightScenario,
 )
-from app.scoring_defaults import fill_missing_rubrics, normalize_rubric_provenance
+from app.domain.scoring_defaults import fill_missing_rubrics, normalize_rubric_provenance
 
 CRITERIA_SHEETS = (
     "02_Criterion_Quality",

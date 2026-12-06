@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.demo import create_demo
+from app.domain.models import StartRequest
 from app.engine import Engine, start_impact
-from app.models import StartRequest
 from app.project_changes import record_change
 from app.prompt_registry import prompt_version
 from app.store import ProjectStore
@@ -47,8 +47,8 @@ def test_pipeline_upgrade_archives_old_results_once_and_preserves_source_bound_r
 ):
     from test_evidence_pipeline import fixture_project
 
+    from app.domain.models import Result
     from app.evidence_pipeline import EVIDENCE_VERSION
-    from app.models import Result
     from app.retrieval import review_source_fingerprint
 
     async def scenario():
@@ -136,7 +136,7 @@ def test_start_matches_preview_for_comparison_and_reader_settings(
 ):
     from test_scoring import project_fixture
 
-    from app.evidence_models import ComparisonReceipt
+    from app.domain.evidence_models import ComparisonReceipt
 
     async def pause(self, current):
         current.run.status = "paused"

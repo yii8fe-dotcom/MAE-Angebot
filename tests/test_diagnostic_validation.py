@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError, create_model
 from pydantic_core import PydanticCustomError
 
-from app.evidence_models import ReferenceResponse
+from app.domain.evidence_models import ReferenceResponse
 from app.infrastructure.diagnostics.diagnostic_errors import (
     attach_validation_details,
     error_evidence,
@@ -86,7 +86,9 @@ def test_unexpected_field_names_and_custom_schema_names_are_not_exported():
         unknown_schema.model_validate({})
     except ValidationError as custom:
         assert PRIVATE not in json.dumps(safe_validation_details(custom, unknown_schema))
-    spoofed = create_model(PRIVATE, __module__="app.evidence_models", **{PRIVATE: (int, ...)})
+    spoofed = create_model(
+        PRIVATE, __module__="app.domain.evidence_models", **{PRIVATE: (int, ...)}
+    )
     try:
         spoofed.model_validate({})
     except ValidationError as custom:

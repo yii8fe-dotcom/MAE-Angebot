@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.catalogue_comparison import validate_rows
-from app.evidence_models import (
+from app.domain.evidence_models import (
     AtomicRequirementRecord,
     CitationRepairPlan,
     ReferenceResponse,

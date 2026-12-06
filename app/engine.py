@@ -2,7 +2,6 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
-from app.assessment_validation import validate_assessment
 from app.copilot_adapter import friendly_error, new_client, start_client, stop_client
 from app.copilot_models import (
     available_models,
@@ -12,6 +11,8 @@ from app.copilot_models import (
     validate_options,
 )
 from app.demo import demo_assessment
+from app.domain.assessment_validation import validate_assessment
+from app.domain.models import Project, Result, StartRequest, now
 from app.evidence_pipeline import EVIDENCE_VERSION, explicit_catalogue, run_evidence_pipeline
 from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
@@ -24,7 +25,6 @@ from app.infrastructure.diagnostics.diagnostics import (
 )
 from app.infrastructure.work_pool import PauseRequested
 from app.live_activity import attach_client, live_run
-from app.models import Project, Result, StartRequest, now
 from app.preprocessing import prepare_documents
 from app.processing_issues import completion_retry, open_issues
 from app.prompt_registry import prompt_version

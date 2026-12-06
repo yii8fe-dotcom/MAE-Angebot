@@ -5,15 +5,15 @@ import io
 from openpyxl import load_workbook
 from test_scoring import project_fixture
 
-from app.exports import catalog_workbook
-from app.models import Evidence, Requirement, Section
-from app.requirement_order import (
+from app.domain.models import Evidence, Requirement, Section
+from app.domain.requirement_order import (
     display_order,
     find_requirements,
     results_in_display_order,
     short_references,
     source_locations,
 )
+from app.exports import catalog_workbook
 
 
 def requirement(identifier, *quotes):

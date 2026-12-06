@@ -5,9 +5,9 @@ import pytest
 from openpyxl import load_workbook
 from test_matrix_import import matrix_bytes
 
-from app.evidence_models import EvidenceJob
-from app.matrix_models import ScoreReview
-from app.models import Evidence, Requirement, Result
+from app.domain.evidence_models import EvidenceJob
+from app.domain.matrix_models import ScoreReview
+from app.domain.models import Evidence, Requirement, Result
 
 
 def import_project(client, offers=2, profile_id="", change=None):
@@ -203,8 +203,8 @@ def test_profile_change_preserves_comparisons_and_resets_mapping_and_scores(clie
 @pytest.mark.parametrize("edit", ["add", "text", "remove", "mapping"])
 def test_manual_edit_only_invalidates_its_own_judgments_and_dependent_points(client, edit):
     from app.catalogue_comparison import pair_key
-    from app.evidence_models import ComparisonReceipt
-    from app.matrix_models import ManualRequirement
+    from app.domain.evidence_models import ComparisonReceipt
+    from app.domain.matrix_models import ManualRequirement
 
     project = seed_evidence(client, import_project(client))
     first, second = project.matrix.criteria[:2]

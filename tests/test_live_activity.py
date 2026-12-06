@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 
 from app import live_activity
-from app.evidence_models import CriteriaMappingResponse
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.domain.models import Document, Project, Run, Supplier
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, record
-from app.models import Document, Project, Run, Supplier
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner, TaskValidationError, isolated_json_call
 

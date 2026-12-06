@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 
 from app.demo import create_demo
-from app.evidence_models import CoverageRecord, EvidenceJob
+from app.domain.evidence_models import CoverageRecord, EvidenceJob
 from app.project_view import project_view
 from app.store import ProjectStore
 

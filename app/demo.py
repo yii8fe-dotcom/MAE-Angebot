@@ -2,7 +2,15 @@
 
 import hashlib
 
-from app.models import Assessment, Document, Evidence, Project, Requirement, Section, Supplier
+from app.domain.models import (
+    Assessment,
+    Document,
+    Evidence,
+    Project,
+    Requirement,
+    Section,
+    Supplier,
+)
 
 SPEC = [
     (

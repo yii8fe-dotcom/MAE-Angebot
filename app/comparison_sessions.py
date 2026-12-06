@@ -9,7 +9,7 @@ from contextlib import suppress
 from uuid import uuid4
 
 from app.copilot_adapter import friendly_error, session_transport_options
-from app.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
+from app.domain.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import job_scope, operation, record, record_failure
 from app.infrastructure.work_pool import PauseRequested

@@ -5,7 +5,7 @@ import pytest
 from test_evidence_pipeline import FakeModel, RoutingModel, fixture_project
 
 from app.conditions import aggregate_conditions
-from app.evidence_models import ConditionPacket
+from app.domain.evidence_models import ConditionPacket
 from app.evidence_pipeline import run_evidence_pipeline
 from app.store import ProjectStore
 

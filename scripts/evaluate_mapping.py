@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.copilot_adapter import friendly_error, new_client, stop_client
 from app.copilot_models import available_models, model_limits, validate_options
 from app.criterion_mapping import map_requirements
-from app.evidence_models import AtomicRequirementRecord
-from app.models import Project, Run
+from app.domain.evidence_models import AtomicRequirementRecord
+from app.domain.models import Project, Run
 from app.retrieval import fingerprint
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.copilot_adapter import session_transport_options
 from app.copilot_models import task_timeout
+from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details
 from app.infrastructure.diagnostics.diagnostics import (
@@ -24,7 +25,6 @@ from app.infrastructure.diagnostics.diagnostics import (
 from app.infrastructure.response_validation import json_content, validation_feedback
 from app.infrastructure.validation_feedback import invalid_field
 from app.live_activity import live_call
-from app.models import Section
 from app.pdf_assets import render_page
 from app.prompt_registry import VISION_SYSTEM, WORD_IMAGE_SYSTEM, prompt_version
 from app.retrieval import fingerprint

@@ -4,7 +4,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
-from app.matrix_models import (
+from app.domain.matrix_models import (
     GROUPS,
     Criterion,
     CriterionContribution,

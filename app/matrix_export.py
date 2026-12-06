@@ -2,10 +2,10 @@
 
 import json
 
-from app.decision import calculate_decision
-from app.models import LABELS
-from app.requirement_order import display_order, results_in_display_order
-from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+from app.domain.decision import calculate_decision
+from app.domain.models import LABELS
+from app.domain.requirement_order import display_order, results_in_display_order
+from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
 
 def rubric_label(criterion):

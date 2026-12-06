@@ -4,8 +4,8 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.copilot_models import resolve_budgets
+from app.domain.models import Run, StartRequest
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY, estimate_tokens
-from app.models import Run, StartRequest
 from app.retrieval import assert_complete_coverage, document_fragments
 from app.structured_tasks import TaskBudget
 

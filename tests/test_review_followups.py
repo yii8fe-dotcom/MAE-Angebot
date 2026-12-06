@@ -10,8 +10,8 @@ from app.catalogue_comparison import current_human_review
 from app.demo import create_demo
 from app.document_structure import UNCHECKED_SEAM, structure_documents
 from app.documents import read_catalog, read_document
+from app.domain.models import Evidence, Result, Section
 from app.extractor_adapter import block_text
-from app.models import Evidence, Result, Section
 from app.preprocessing import prepare_documents
 from app.processing_issues import open_issues
 from app.retrieval import review_source_fingerprint

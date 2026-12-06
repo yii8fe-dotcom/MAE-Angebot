@@ -39,8 +39,8 @@ from app.copilot_models import (
     session_options,
     validate_options,
 )
+from app.domain.models import now
 from app.infrastructure.budgeting import estimate_tokens
-from app.models import now
 
 CHAT_SYSTEM = """Du bist der Chat-Assistent der Anwendung MAE für einen technischen
 Angebotsvergleich. Antworte wie ein normaler, hilfreicher Chat-Assistent: auf Deutsch,

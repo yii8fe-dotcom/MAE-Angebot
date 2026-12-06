@@ -12,7 +12,7 @@ import pytest
 
 from app import desktop, desktop_runtime
 from app import job_diagnosis as diagnosis
-from app.evidence_models import CriteriaMappingResponse, EvidenceJob
+from app.domain.evidence_models import CriteriaMappingResponse, EvidenceJob
 from app.infrastructure.diagnostics import diagnostic_capture as captures
 from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
 from app.retrieval import fingerprint

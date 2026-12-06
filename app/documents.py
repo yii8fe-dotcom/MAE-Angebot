@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import range_boundaries
 
 from app.document_files import MAX_FILE_BYTES, clean_name
-from app.models import Document, Requirement, Section
+from app.domain.models import Document, Requirement, Section
 
 MAX_TEXT_CHARS = 5_000_000
 MAX_REQUIREMENTS = 250

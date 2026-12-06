@@ -7,11 +7,11 @@ import pytest
 from openpyxl import load_workbook
 
 from app.demo import create_demo
+from app.domain.matrix_models import GROUPS, MandatoryReview, ScoreReview
+from app.domain.models import Supplier
 from app.evaluation_export import HEADERS, NS, _template_parts, evaluation_workbook
 from app.matrix_import import REQUIRED_SHEETS, create_configuration
-from app.matrix_models import GROUPS, MandatoryReview, ScoreReview
 from app.matrix_standard import bundled_template
-from app.models import Supplier
 
 
 def evaluated_project(profile="cgp-01", supplier_count=3):
@@ -193,7 +193,7 @@ def test_score_warnings_are_exported_alongside_numeric_points():
 
 
 def test_analysis_must_results_fill_the_template_without_a_manual_release():
-    from app.models import Result
+    from app.domain.models import Result
 
     project = evaluated_project()
     project.matrix.mandatory_reviews.clear()
@@ -286,11 +286,11 @@ def test_default_download_returns_original_layout_and_report_remains_available(c
 
 
 def test_report_names_long_criterion_texts_once_and_skips_restated_conditions():
-    from app.evidence_models import ConditionResult
+    from app.domain.evidence_models import ConditionResult
+    from app.domain.models import Result
+    from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
     from app.exports import export_workbook
     from app.matrix_export import repeats_result
-    from app.models import Result
-    from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
     project = evaluated_project()
     report = read(export_workbook(project))

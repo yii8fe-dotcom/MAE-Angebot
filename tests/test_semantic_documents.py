@@ -21,9 +21,9 @@ from app.document_structure import (
     validate_structure,
 )
 from app.documents import read_document
-from app.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
+from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
+from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
 from app.evidence_pipeline import run_evidence_pipeline
-from app.models import Project, Requirement, Run, Section, StartRequest, Supplier
 from app.preprocessing import prepare_documents
 from app.retrieval import (
     assert_complete_coverage,
@@ -260,7 +260,7 @@ def test_short_quote_accepted_empty_or_invented_quote_rejected():
     [("document_id", "foreign"), ("quote", "Erfundene Aussage")],
 )
 def test_invalid_evidence_identifies_nested_response_field(field, value):
-    from app.evidence_models import ConditionPacket
+    from app.domain.evidence_models import ConditionPacket
     from app.evidence_pipeline import _validate_condition_packet
 
     doc = read_document("a.txt", b"Montage enthalten", "offer")
@@ -630,7 +630,7 @@ def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_stat
     tmp_path, kind
 ):
     from app.document_structure import SourceBundle
-    from app.evidence_models import ClaimExtractionResponse
+    from app.domain.evidence_models import ClaimExtractionResponse
     from app.prompt_registry import CLAIMS, EXTRACT
     from app.source_extraction import bundle_source_task, validate_source_response
 

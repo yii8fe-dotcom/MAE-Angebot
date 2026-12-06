@@ -4,7 +4,7 @@ Stages used to import these back from evidence_pipeline inside their functions,
 which tied every stage into one import cycle with the coordinator.
 """
 
-from app.evidence_models import CoverageRecord
+from app.domain.evidence_models import CoverageRecord
 from app.infrastructure.validation_feedback import invalid_field
 from app.retrieval import fingerprint, unique_citations, validate_citations
 

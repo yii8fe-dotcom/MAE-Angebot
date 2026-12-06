@@ -11,9 +11,9 @@ from app import engine as engine_module
 from app.demo import create_demo, demo_assessment
 from app.desktop_bridge import DesktopBridge
 from app.desktop_settings import SettingsStore
+from app.domain.evidence_models import EvidenceJob
+from app.domain.models import StartRequest
 from app.engine import Engine
-from app.evidence_models import EvidenceJob
-from app.models import StartRequest
 from app.project_changes import record_change
 from app.project_view import comparison_diagnostics, comparison_progress, project_view
 from app.store import ProjectStore

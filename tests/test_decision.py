@@ -1,7 +1,7 @@
 import pytest
 
-from app.decision import calculate_decision, validate_weights, weights_from_pairwise
-from app.matrix_models import (
+from app.domain.decision import calculate_decision, validate_weights, weights_from_pairwise
+from app.domain.matrix_models import (
     GROUPS,
     Criterion,
     MandatoryCriterion,
@@ -182,7 +182,7 @@ def test_many_must_notes_are_aggregated_into_one_line_per_supplier():
 
 
 def test_saved_manual_must_requirement_keeps_decision_open_before_reanalysis():
-    from app.matrix_models import ManualRequirement
+    from app.domain.matrix_models import ManualRequirement
 
     matrix = configuration()
     suppliers = populate(matrix, (10,))

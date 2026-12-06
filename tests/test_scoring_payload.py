@@ -7,8 +7,8 @@ from copy import deepcopy
 import pytest
 from test_scoring import Client, Store, project_fixture
 
+from app.domain.models import Evidence, Section
 from app.infrastructure.budgeting import BudgetExceededError
-from app.models import Evidence, Section
 from app.prompt_registry import SCORE_INSTRUCTION
 from app.scoring import PointResponse, _payload, _scoring_input, propose_scores
 from app.scoring_payload import (

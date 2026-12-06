@@ -5,16 +5,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.evidence_models import CriteriaMappingResponse
-from app.evidence_pipeline import _routing_batches, run_evidence_pipeline
-from app.matrix_models import (
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.domain.matrix_models import (
     Criterion,
     MandatoryCriterion,
     MatrixConfiguration,
     MatrixTemplate,
     WeightScenario,
 )
-from app.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
+from app.domain.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
+from app.evidence_pipeline import _routing_batches, run_evidence_pipeline
 from app.retrieval import document_fragments, review_source_fingerprint
 from app.store import ProjectStore
 from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, isolated_json_call

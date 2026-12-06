@@ -5,8 +5,8 @@ import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
-from app.evidence_models import EvidenceJob
-from app.models import Document, Project, Section
+from app.domain.evidence_models import EvidenceJob
+from app.domain.models import Document, Project, Section
 from app.portable_run import digest, hydrate_empty_data, open_store
 from app.store import ProjectStore
 

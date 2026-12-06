@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import httpx
 
-from app.models import Section
+from app.domain.models import Section
 from app.pdf_assets import asset_dir
 from app.store import DATA_DIR
 

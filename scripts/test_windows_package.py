@@ -95,7 +95,7 @@ def wait_project(app, identifier, predicate, timeout=35):
 
 
 def package_diagnosis_job():
-    from app.evidence_models import EvidenceJob, ReferenceResponse
+    from app.domain.evidence_models import EvidenceJob, ReferenceResponse
     from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
     from app.retrieval import fingerprint
     from app.structured_tasks import TaskBudget, job_key, make_prompt, prompt_schema

@@ -10,9 +10,9 @@ import asyncio
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.document_structure import REJECTED_ELEMENT, UNCHECKED_SEAM, structure_documents
-from app.evidence_models import AtomicRequirementRecord, SourceCitation
+from app.domain.evidence_models import AtomicRequirementRecord, SourceCitation
+from app.domain.models import Result, Section
 from app.evidence_pipeline import _map_requirements, explicit_catalogue
-from app.models import Result, Section
 from app.requirement_deduplication import deduplicate_requirements
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner

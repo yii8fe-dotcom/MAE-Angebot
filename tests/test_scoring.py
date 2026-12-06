@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from app.copilot_models import resolve_budgets
-from app.matrix_models import (
+from app.domain.matrix_models import (
     Criterion,
     MaterialProfile,
     MatrixConfiguration,
@@ -12,12 +12,12 @@ from app.matrix_models import (
     ScoreReview,
     WeightScenario,
 )
-from app.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
+from app.domain.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
 from app.scoring import propose_scores
 
 
 def test_missing_atomic_condition_is_marked_without_blocking_a_numeric_proposal():
-    from app.evidence_models import ConditionResult
+    from app.domain.evidence_models import ConditionResult
     from app.scoring import PointResponse, _payload, _validate_proposals
 
     project = project_fixture()
@@ -168,7 +168,7 @@ def project_fixture():
 
 
 def test_missing_rubric_is_filled_during_scoring_without_skipping_the_criterion():
-    from app.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
+    from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
 
     project, client = project_fixture(), Client()
     project.matrix.criteria[0].rubric = ""
@@ -353,7 +353,7 @@ def test_changed_source_rejects_stale_citation_without_stopping_another_criterio
 
 
 def test_batched_prompt_contains_only_cited_offer_sections_once_including_condition_sources():
-    from app.evidence_models import ConditionResult, SourceCitation
+    from app.domain.evidence_models import ConditionResult, SourceCitation
     from app.prompt_registry import SCORE_INSTRUCTION
     from app.scoring import PointResponse, _payload
     from app.structured_tasks import TaskBudget, make_prompt

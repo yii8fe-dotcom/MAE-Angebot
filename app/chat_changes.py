@@ -15,12 +15,12 @@ Points stay on the 0–10 scale that the Excel template adds up to 1000.
 
 from pydantic import BaseModel, Field
 
-from app.assessment_validation import verified_evidence
 from app.catalogue_comparison import output_receipt, pair_key
-from app.matrix_models import ScoreReview
-from app.models import LABELS, Evidence, Result, now
+from app.domain.assessment_validation import verified_evidence
+from app.domain.matrix_models import ScoreReview
+from app.domain.models import LABELS, Evidence, Result, now
+from app.domain.requirement_order import find_requirements, short_references
 from app.project_changes import editable, record_change
-from app.requirement_order import find_requirements, short_references
 from app.retrieval import normalized, review_source_fingerprint
 
 REVIEWER = "Analyse-Chat"

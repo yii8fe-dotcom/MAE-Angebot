@@ -13,7 +13,7 @@ from test_scoring import Client, project_fixture
 from app.comparison_resolution import resolve_comparison, validate_resolution
 from app.copilot_models import resolve_budgets
 from app.document_structure import SourceBundle, source_units
-from app.evidence_models import (
+from app.domain.evidence_models import (
     AtomicRequirementRecord,
     ClaimDraft,
     ComparisonResolution,
@@ -24,8 +24,8 @@ from app.evidence_models import (
     SafetyResponse,
     SourceCitation,
 )
+from app.domain.models import Run, Section
 from app.infrastructure.response_validation import json_content
-from app.models import Run, Section
 from app.processing_issues import open_issues
 from app.retrieval import fingerprint
 from app.scoring import PointResponse, _payload, propose_scores
@@ -37,7 +37,7 @@ from app.structured_tasks import StructuredTaskRunner, TaskBudget, make_prompt
 def test_reference_context_combines_sources_and_keeps_only_relevant_context(
     tmp_path, split_for_budget
 ):
-    from app.evidence_models import ReferenceContextResponse
+    from app.domain.evidence_models import ReferenceContextResponse
     from app.evidence_pipeline import (
         _reference_context,
         reference_context_bundles,

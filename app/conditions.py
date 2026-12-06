@@ -1,6 +1,6 @@
 """Source-covered condition plans and deterministic AND reduction."""
 
-from app.evidence_models import ConditionResult, ConditionSpec
+from app.domain.evidence_models import ConditionResult, ConditionSpec
 from app.pipeline_common import check_pause
 from app.retrieval import unique_citations
 

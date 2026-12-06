@@ -4,7 +4,7 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.criterion_mapping import map_requirements, mapping_batches
-from app.evidence_models import AtomicRequirementRecord
+from app.domain.evidence_models import AtomicRequirementRecord
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 

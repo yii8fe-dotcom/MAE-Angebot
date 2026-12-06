@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from test_output_budget import project
 
-from app.evidence_models import CriteriaMappingResponse, PacketAssessment, SourceFragment
+from app.domain.evidence_models import CriteriaMappingResponse, PacketAssessment, SourceFragment
 from app.retrieval import validate_citations
 from app.store import ProjectStore
 from app.structured_tasks import (

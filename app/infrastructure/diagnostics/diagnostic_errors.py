@@ -170,7 +170,7 @@ def _validation_schema(response_model):
     # or a model response. A replay must resolve its model from that same registry.
     module = getattr(response_model, "__module__", None)
     if (
-        module not in {"app.evidence_models", "app.scoring", "app.vision_reader"}
+        module not in {"app.domain.evidence_models", "app.scoring", "app.vision_reader"}
         or getattr(sys.modules.get(module), getattr(response_model, "__name__", ""), None)
         is not response_model
     ):

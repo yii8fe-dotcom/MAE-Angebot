@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.evidence_models import SafetyResponse
+from app.domain.evidence_models import SafetyResponse
 from app.positive_safety import scan_remaining, validate_safety
 
 

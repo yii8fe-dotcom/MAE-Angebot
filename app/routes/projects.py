@@ -9,13 +9,13 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from pydantic import TypeAdapter
 
 from app import live_activity
-from app.decision import validate_weights
 from app.demo import create_demo
 from app.document_files import MAX_FILE_BYTES, clean_name
 from app.documents import make_doc, read_catalog, read_document
+from app.domain.decision import validate_weights
+from app.domain.matrix_models import ManualRequirement, WeightScenario
+from app.domain.models import Project, Section, Supplier
 from app.matrix_import import create_configuration, import_matrix
-from app.matrix_models import ManualRequirement, WeightScenario
-from app.models import Project, Section, Supplier
 from app.project_view import progress_view, project_view
 
 router = APIRouter()
@@ -137,7 +137,7 @@ async def import_project(
         raise ValueError("Manuelle Ergänzungen benötigen eine Bewertungsmatrix.")
     if matrix:
         matrix.manual_requirements.extend(additions)
-        from app.matrix_validation import validate_manual_requirements
+        from app.domain.matrix_validation import validate_manual_requirements
 
         validate_manual_requirements(matrix)
     if weights is not None:

@@ -6,8 +6,8 @@ from threading import Barrier
 import pytest
 from test_matrix_api import import_project, seed_evidence
 
-from app.matrix_models import MandatoryReview
-from app.models import Project
+from app.domain.matrix_models import MandatoryReview
+from app.domain.models import Project
 from app.project_changes import record_change
 from app.store import ProjectStore
 

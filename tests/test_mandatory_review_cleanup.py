@@ -1,6 +1,6 @@
 from test_matrix_api import import_project, seed_evidence
 
-from app.matrix_models import MandatoryReview
+from app.domain.matrix_models import MandatoryReview
 
 
 def test_review_of_criterion_that_gained_requirements_is_dropped_not_rejected(client):

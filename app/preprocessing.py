@@ -1,4 +1,5 @@
 from app.copilot_models import session_options
+from app.domain.models import Section
 from app.extractor_adapter import (
     canonical_read_complete,
     extract_document,
@@ -7,7 +8,6 @@ from app.extractor_adapter import (
 )
 from app.infrastructure.diagnostics.diagnostics import operation, record
 from app.infrastructure.work_pool import PauseRequested
-from app.models import Section
 from app.processing_issues import deferred_unit, note_issue, resolve_issue
 from app.retrieval import fingerprint
 from app.structured_tasks import StructuredTaskRunner

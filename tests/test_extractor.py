@@ -5,13 +5,13 @@ import httpx
 import pytest
 
 from app.documents import read_document
+from app.domain.models import Document, Project, Run
 from app.extractor_adapter import (
     canonical_read_complete,
     canonical_sections,
     extract_document,
     extractor_url,
 )
-from app.models import Document, Project, Run
 from app.preprocessing import prepare_documents
 from app.store import ProjectStore
 

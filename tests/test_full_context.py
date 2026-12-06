@@ -10,7 +10,7 @@ import json
 
 from test_catalogue_comparison import project_fixture
 
-from app.evidence_models import (
+from app.domain.evidence_models import (
     AtomicRequirementRecord,
     DocumentStructureResponse,
     RequirementDeduplicationResponse,

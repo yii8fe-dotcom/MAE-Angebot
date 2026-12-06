@@ -97,8 +97,8 @@ def verify_bundle(bundle, *, verify_repository_inputs=True, verify_companion_fil
 
 def extract_data(bundle, manifest, raw, destination):
     """Extract only application data and verify the database against its export."""
-    from app.evidence_models import CoverageRecord, EvidenceJob
-    from app.models import Project
+    from app.domain.evidence_models import CoverageRecord, EvidenceJob
+    from app.domain.models import Project
 
     expected = Project.model_validate(raw)
     prefix = "run-01/profile/data/"

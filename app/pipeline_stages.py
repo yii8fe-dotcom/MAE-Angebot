@@ -2,8 +2,8 @@
 
 import time
 
-from app.evidence_models import StageRecord
-from app.models import now
+from app.domain.evidence_models import StageRecord
+from app.domain.models import now
 from app.processing_issues import open_issues
 from app.retrieval import fingerprint
 

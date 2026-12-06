@@ -5,10 +5,10 @@ import math
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.document_structure import expand_context, source_units
+from app.domain.matrix_models import ScoreReview
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.response_validation import RequiredText
 from app.infrastructure.validation_feedback import invalid_field
-from app.matrix_models import ScoreReview
 from app.processing_issues import note_issue, open_issues, resolve_issue
 from app.prompt_registry import SCORE_INSTRUCTION
 from app.retrieval import normalized
@@ -525,11 +525,11 @@ async def _propose_scores(project, client, store, runner) -> bool:
 
 
 async def propose_scores(project, client, store) -> bool:
+    from app.domain.models import now
+    from app.domain.scoring_defaults import fill_missing_rubrics
     from app.infrastructure.work_pool import PauseRequested
-    from app.models import now
     from app.pipeline_stages import run_stage
     from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-    from app.scoring_defaults import fill_missing_rubrics
 
     matrix = project.matrix
     if matrix is None:

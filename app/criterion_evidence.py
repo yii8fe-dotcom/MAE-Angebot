@@ -4,7 +4,7 @@ import json
 
 from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
 from app.document_structure import source_units
-from app.evidence_models import (
+from app.domain.evidence_models import (
     CriterionEvidenceEntry,
     CriterionEvidenceResponse,
     CriterionEvidenceSheet,

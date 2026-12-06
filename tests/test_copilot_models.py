@@ -7,8 +7,8 @@ from copilot.generated.rpc import Model
 from app.copilot_adapter import check_connection
 from app.copilot_models import available_models, model_choice, model_limits, validate_options
 from app.demo import create_demo
+from app.domain.models import StartRequest
 from app.engine import Engine
-from app.models import StartRequest
 from app.store import ProjectStore
 from app.structured_tasks import isolated_json_call
 

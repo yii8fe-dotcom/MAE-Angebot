@@ -13,9 +13,9 @@ from app.chat_changes import (
     apply_changes,
     instructed,
 )
-from app.evidence_models import ComparisonReceipt
-from app.matrix_models import ScoreReview
-from app.models import ConditionResult
+from app.domain.evidence_models import ComparisonReceipt
+from app.domain.matrix_models import ScoreReview
+from app.domain.models import ConditionResult
 from app.store import ProjectStore
 
 

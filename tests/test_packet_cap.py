@@ -16,10 +16,10 @@ from test_large_offers import PartClient
 from app.copilot_models import resolve_budgets
 from app.criterion_mapping import map_requirements
 from app.document_structure import SourceBundle, source_units, structure_document
-from app.evidence_models import ReferenceResponse
+from app.domain.evidence_models import ReferenceResponse
+from app.domain.models import Section
 from app.evidence_pipeline import _reference_pass
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
-from app.models import Section
 from app.processing_issues import open_issues
 from app.prompt_registry import SYSTEM
 from app.scoring import propose_scores

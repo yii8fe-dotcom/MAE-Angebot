@@ -4,10 +4,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.evidence_models import ConditionResult, EvidenceState
+from app.domain.evidence_models import ConditionResult, EvidenceState
+from app.domain.matrix_models import MatrixConfiguration
 from app.infrastructure.budgeting import DEFAULT_BUDGET_STRATEGY, BudgetStrategy
 from app.infrastructure.response_validation import RequiredText
-from app.matrix_models import MatrixConfiguration
 
 Status = Literal["fulfilled", "partial", "not_fulfilled", "not_evidenced", "contradictory"]
 RunStatus = Literal[

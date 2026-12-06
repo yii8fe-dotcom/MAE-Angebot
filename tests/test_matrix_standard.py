@@ -7,8 +7,8 @@ import pytest
 from openpyxl import load_workbook
 from test_evidence_pipeline import FakeModel, fixture_project
 
+from app.domain.matrix_models import ManualRequirement
 from app.evidence_pipeline import run_evidence_pipeline
-from app.matrix_models import ManualRequirement
 from app.matrix_standard import MatrixStandardStore, bundled_template
 from app.store import ProjectStore
 
