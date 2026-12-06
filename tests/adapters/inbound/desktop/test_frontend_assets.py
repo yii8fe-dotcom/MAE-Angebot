@@ -11,7 +11,7 @@ def prepare(root):
         "frontend/src/App.tsx",
         "frontend/index.html",
         "frontend/tsconfig.json",
-        "config/frontend-build.lock.json",
+        "frontend/build.lock.json",
         "scripts/build_frontend.py",
     ):
         path = root / name

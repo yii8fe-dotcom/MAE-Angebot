@@ -7,8 +7,8 @@ root = Path(SPECPATH).parent
 inputs = Path(os.environ["MAE_PACKAGE_INPUT"])
 data = [
     (str(root / "web"), "web"),
-    (str(root / "config" / "standard-matrix.json"), "config"),
-    (str(root / "config" / "evaluation-template"), "config/evaluation-template"),
+    (str(root / "resources" / "standard-matrix.json"), "resources"),
+    (str(root / "resources" / "evaluation-template"), "resources/evaluation-template"),
     (str(inputs / "copilot-runtime"), "copilot-runtime"),
     (str(inputs / "runtime-manifest.json"), "."),
     (str(inputs / "licenses"), "licenses"),

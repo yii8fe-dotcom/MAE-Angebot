@@ -114,7 +114,8 @@ def make_icon():
 
 
 def nsis_compiler():
-    lock = json.loads((ROOT / "config/windows-build.lock.json").read_text(encoding="utf-8"))["nsis"]
+    lock_file = ROOT / "packaging/windows-build.lock.json"
+    lock = json.loads(lock_file.read_text(encoding="utf-8"))["nsis"]
     tools = ROOT / ".local/windows-build/tools"
     archive = tools / f"nsis-{lock['version']}.zip"
     if not archive.is_file():

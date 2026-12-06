@@ -134,7 +134,7 @@ class Sheet:
 
 
 def _template_parts():
-    root = resource_root() / "config" / "evaluation-template"
+    root = resource_root() / "resources" / "evaluation-template"
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     parts = {}
     for name, entry in manifest["parts"].items():

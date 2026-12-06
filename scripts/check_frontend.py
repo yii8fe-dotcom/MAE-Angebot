@@ -50,7 +50,7 @@ FRONTEND = "frontend"
 
 def source_files(root: Path) -> list[Path]:
     frontend = root / FRONTEND
-    files = [frontend / "tsconfig.json", root / "config/frontend-check.lock.json"]
+    files = [frontend / "tsconfig.json", frontend / "check.lock.json"]
     for path in (frontend / "src").rglob("*"):
         if path.is_symlink():
             raise FrontendCheckError(
@@ -90,7 +90,7 @@ def install_package(item: dict, destination: Path, cache: Path) -> None:
 def check(root: Path = ROOT) -> dict:
     root = root.resolve()
     selected = native_platform()
-    lock = json.loads((root / "config/frontend-check.lock.json").read_text(encoding="utf-8"))
+    lock = json.loads((root / FRONTEND / "check.lock.json").read_text(encoding="utf-8"))
     if lock.get("schema_version") != 1:
         raise FrontendCheckError("invalid_lock", "Unsupported frontend check lock schema.")
     native = lock["typescript"]["platforms"].get(selected)
@@ -104,7 +104,7 @@ def check(root: Path = ROOT) -> dict:
         project = work / "project"
         project.mkdir()
         for source in source_files(root):
-            if not source.is_relative_to(root / FRONTEND):
+            if source.name == "check.lock.json":
                 continue  # the lock file is read in place
             target = project / source.relative_to(root / FRONTEND)
             target.parent.mkdir(parents=True, exist_ok=True)

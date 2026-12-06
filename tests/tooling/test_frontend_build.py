@@ -158,7 +158,7 @@ def test_successful_publication_retains_backup_if_cleanup_is_denied(tmp_path, mo
 
 
 def test_lock_pins_all_runtime_dependencies_and_native_builder():
-    lock = json.loads((builder.ROOT / "config/frontend-build.lock.json").read_text())
+    lock = json.loads((builder.ROOT / "frontend/build.lock.json").read_text())
     assert {p["name"] for p in lock["packages"]} == {
         "react",
         "react-dom",

@@ -44,5 +44,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workbook", type=Path)
     args = parser.parse_args()
-    result = import_layout(args.workbook, ROOT / "config" / "evaluation-template")
+    result = import_layout(args.workbook, ROOT / "resources" / "evaluation-template")
     print(f"Original-Layout gespeichert: {len(result['parts'])} Bestandteile.")

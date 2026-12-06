@@ -186,7 +186,7 @@ def run_tests(browser: Path | None = None) -> dict:
     target.mkdir(parents=True, exist_ok=True)
     cache = ROOT / ".local/frontend-build"
     cache.mkdir(parents=True, exist_ok=True)
-    lock = json.loads((ROOT / "config/frontend-build.lock.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "frontend/build.lock.json").read_text(encoding="utf-8"))
     native = lock["esbuild"]["platforms"][native_platform()]
     sources = ROOT / "frontend/src"
     test_sources = sorted(

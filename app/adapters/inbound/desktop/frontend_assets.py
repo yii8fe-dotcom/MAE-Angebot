@@ -16,7 +16,7 @@ def source_files(root: Path) -> list[Path]:
     files = [
         frontend / "index.html",
         frontend / "tsconfig.json",
-        root / "config/frontend-build.lock.json",
+        frontend / "build.lock.json",
         root / "scripts/build_frontend.py",
     ]
     files.extend(

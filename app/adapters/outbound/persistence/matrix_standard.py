@@ -11,7 +11,7 @@ from app.domain.matrix_models import MatrixTemplate, ProfileAdditions, StandardS
 from app.domain.scoring_defaults import fill_missing_rubrics, normalize_rubric_provenance
 from app.infrastructure.paths import resource_root
 
-STANDARD_FILE = resource_root() / "config" / "standard-matrix.json"
+STANDARD_FILE = resource_root() / "resources" / "standard-matrix.json"
 
 
 @lru_cache(maxsize=1)

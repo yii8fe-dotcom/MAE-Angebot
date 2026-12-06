@@ -4,10 +4,10 @@
   },
   "files": {
     "assets/app-B52CT4EG.css": "1c1ea30c4d20525b1167d2a107f1d18136dcd64ea581ed0796773eb72335a632",
-    "assets/app-OAAVRHEI.js": "76f0266adda5194b68e0525c222eb4bd22b5c4abda900a325c553a63c2a17e87",
-    "assets/app-OAAVRHEI.js.LEGAL.txt": "48cc2548e10aeb6f9ce2742bea35f55fa5e9c5db1b9159f038219eecc11392eb",
+    "assets/app-CZEA374O.js": "d9fc04ceed17c80f0217cd9a82c3ba51d99e9378f235ec3f87a0e7d92fa93f1d",
+    "assets/app-CZEA374O.js.LEGAL.txt": "48cc2548e10aeb6f9ce2742bea35f55fa5e9c5db1b9159f038219eecc11392eb",
     "favicon.svg": "50caea31dd6dbe20fba4f830fe3220637abd5c959c229bcafa339232daaa4d5f",
-    "index.html": "0d1997519aa6e6c7c2a124c62b44953162f10910e84cdbb12521d4ad8c901b54",
+    "index.html": "7a2e6d29a80c46e2e9b1e69eaf89a70478e7a4b65330d7eba84ec0c1e5e9468b",
     "licenses/lucide-react.txt": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
     "licenses/react-dom.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
     "licenses/react.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
@@ -15,5 +15,5 @@
     "mae-agent.ico": "8502cb402de5962f2d64fec136a08dab2f482c082c8803b7ab3d40b0fbc42a63"
   },
   "schema_version": 1,
-  "source_sha256": "5c560c4c9f2192d5b45da13d90c6a0f91cb68339a7239e449237cbc6cb52b378"
+  "source_sha256": "6fc3a61356abbebe2bbe7dcc10febcd1ecb27475e0698e9c009ab5991fc50095"
 }

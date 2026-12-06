@@ -4,7 +4,7 @@ frontend/public/** -text
 
 # Original Excel XML and media are verified byte-for-byte by their manifest.
 # Trailing spaces inside native XML cell text belong to the source workbook.
-config/evaluation-template/xml/** -text whitespace=-blank-at-eol
-config/evaluation-template/media/** -text
-config/evaluation-template/manifest.json text eol=lf
+resources/evaluation-template/xml/** -text whitespace=-blank-at-eol
+resources/evaluation-template/media/** -text
+resources/evaluation-template/manifest.json text eol=lf
 

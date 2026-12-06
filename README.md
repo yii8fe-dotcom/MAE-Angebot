@@ -71,7 +71,7 @@ Auf Windows x64 mit uv:
 ```
 
 Der Build nutzt `uv.lock`, PyInstaller und den per SHA-256 festgeschriebenen
-NSIS-Compiler aus `config/windows-build.lock.json`. Die vom SDK festgeschriebene
+NSIS-Compiler aus `packaging/windows-build.lock.json`. Die vom SDK festgeschriebene
 native Copilot-Runtime wird aus dem offiziellen Release geladen und geprüft.
 Lizenzen und unveränderte Laufzeitdateien werden mitgeliefert. Eine vorhandene
 Ausgabe wird nicht überschrieben; bei einem weiteren Build `-Output` auf einen
@@ -101,7 +101,7 @@ git push origin v0.1.0
 
 ## Start aus dem Quellcode unter Windows
 
-Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.js und npm werden weder für die Installation und den Betrieb noch für den Neuaufbau der Oberfläche benötigt.** Die fertige Browseroberfläche wird im Ordner `web` mitgeliefert. Python-Abhängigkeiten stehen in `uv.lock`, Browserbibliotheken und native Buildwerkzeuge in `config/frontend-build.lock.json`.
+Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.js und npm werden weder für die Installation und den Betrieb noch für den Neuaufbau der Oberfläche benötigt.** Die fertige Browseroberfläche wird im Ordner `web` mitgeliefert. Python-Abhängigkeiten stehen in `uv.lock`, Browserbibliotheken und native Buildwerkzeuge in `frontend/build.lock.json`.
 
 ```powershell
 uv sync --frozen
@@ -195,14 +195,14 @@ Bewertungen sind gekennzeichnet; fehlende Punkte werden nicht zu null umgedeutet
 Einzelbewertungen, Szenarien und Änderungshistorie. Das Original-Layout hat acht
 Lieferantenplätze, zehn Kriterienplätze je Gruppe und acht Muss-Prüfungen. Größere
 individuelle Kataloge werden vollständig über den Prüfbericht ausgegeben. Die
-Layoutressourcen liegen unter `config/evaluation-template`; der Import über
+Layoutressourcen liegen unter `resources/evaluation-template`; der Import über
 `scripts/import_standard_matrix.py` aktualisiert Daten und Layout gemeinsam.
 
 **Bekannte Vorlagenabweichungen werden nicht als Geschäftsregeln übernommen:** fehlerhafte Erklärungsauswahl, löschende Makros und die nicht eindeutig definierte Skala der externen Supplier Evaluation. Eine Skalenumrechnung von beispielsweise 85 auf 0–10 wird nicht erfunden.
 
 ## Standardvorlage und Ergänzungen
 
-`config/standard-matrix.json` enthält die einmal eingelesene Vorlage `CGP_ohne_TCO_Decision_Risk(1).xlsx` mit allen 13 Maschinenprofilen, Quellenzellen, Formeln und dem SHA-256 der Originaldatei. VBA wird nicht ausgeführt. Jeder Vergleich erhält eine eigene Kopie einschließlich Standardversion. Die sieben Quellblätter umfassen Grunddaten, Kriterienerklärungen, vier Kriteriengruppen und `06_Evaluation` (Decision Matrix). TCO, die separate kostenbasierte Decision Analysis und Risk Analysis sind aus Oberfläche, Berechnung und Export entfernt.
+`resources/standard-matrix.json` enthält die einmal eingelesene Vorlage `CGP_ohne_TCO_Decision_Risk(1).xlsx` mit allen 13 Maschinenprofilen, Quellenzellen, Formeln und dem SHA-256 der Originaldatei. VBA wird nicht ausgeführt. Jeder Vergleich erhält eine eigene Kopie einschließlich Standardversion. Die sieben Quellblätter umfassen Grunddaten, Kriterienerklärungen, vier Kriteriengruppen und `06_Evaluation` (Decision Matrix). TCO, die separate kostenbasierte Decision Analysis und Risk Analysis sind aus Oberfläche, Berechnung und Export entfernt.
 
 Eigene Ergänzungen gelten zunächst nur im jeweiligen Vergleich. Nach dem Speichern zeigt **Ergänzungen für Standard prüfen** die neuen Einträge. Erst **In Standardvorlage übernehmen** legt eine neue lokale Standardversion für künftige Vergleiche desselben Maschinentyps an. Bei neuen Bewertungskriterien wird auch die geprüfte, gespeicherte Gewichtung übernommen. Bestehende Standardeinträge und frühere Vergleiche werden nicht überschrieben; Bewertungen und Quellenbelege werden nicht in den Standard übernommen. Versionen liegen in `matrix-standards.sqlite3` im Datenordner.
 
@@ -348,6 +348,6 @@ uv run python scripts/build_frontend.py
 uv run python -m app.adapters.inbound.desktop.frontend_assets
 ```
 
-Ruff ist als festgeschriebene Entwicklungsabhängigkeit enthalten; `uv sync --frozen --group dev` stellt es bereit. Die Typprüfung verwendet den nativen TypeScript-Compiler und `config/frontend-check.lock.json`. Die Frontend-Verhaltenstests laufen im installierten Edge- oder Chrome-Browser ohne sichtbares Fenster. Auch für diese Prüfungen wird kein Node.js benötigt. Die frühere npm-/Vite-Konfiguration wurde entfernt.
+Ruff ist als festgeschriebene Entwicklungsabhängigkeit enthalten; `uv sync --frozen --group dev` stellt es bereit. Die Typprüfung verwendet den nativen TypeScript-Compiler und `frontend/check.lock.json`. Die Frontend-Verhaltenstests laufen im installierten Edge- oder Chrome-Browser ohne sichtbares Fenster. Auch für diese Prüfungen wird kein Node.js benötigt. Die frühere npm-/Vite-Konfiguration wurde entfernt.
 
 Nach Frontendänderungen den Python-Build ausführen und die Browserseite neu laden. Das geprüfte `web`-Paket zusammen mit den Quellcodeänderungen versionieren; seine Manifest-Prüfsummen erkennen veraltete oder fehlende Dateien. Die Anwendung liefert ausschließlich dieses Paket aus, nicht einen alten Vite-Build in `dist`.

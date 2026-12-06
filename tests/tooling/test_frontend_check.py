@@ -38,7 +38,6 @@ def check_project(tmp_path, monkeypatch):
     (root / "frontend/src/main.tsx").write_text("const value: string = 'ok';", encoding="utf-8")
     (root / "frontend/src/example.test.ts").write_text("import 'node:test';", encoding="utf-8")
     (root / "frontend/tsconfig.json").write_text('{"include":["src"]}', encoding="utf-8")
-    (root / "config").mkdir()
     lock = {
         "schema_version": 1,
         "packages": [],
@@ -47,7 +46,7 @@ def check_project(tmp_path, monkeypatch):
             "platforms": {"win32-x64": {"executable": "lib/tsc.exe"}},
         },
     }
-    (root / "config/frontend-check.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    (root / "frontend/check.lock.json").write_text(json.dumps(lock), encoding="utf-8")
     monkeypatch.setattr(checker, "native_platform", lambda: "win32-x64")
 
     def install(_item, destination, _cache):

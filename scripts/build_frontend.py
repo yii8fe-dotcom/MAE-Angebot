@@ -207,7 +207,7 @@ def build(root: Path = ROOT) -> Path:
     frontend = root / FRONTEND
 
     before = source_digest(root)
-    lock = json.loads((root / "config/frontend-build.lock.json").read_text(encoding="utf-8"))
+    lock = json.loads((frontend / "build.lock.json").read_text(encoding="utf-8"))
     if lock.get("schema_version") != 1:
         raise ValueError("Unsupported frontend build lock schema.")
     native = lock["esbuild"]["platforms"][native_platform()]

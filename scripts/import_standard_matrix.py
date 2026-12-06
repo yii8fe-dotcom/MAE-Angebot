@@ -21,9 +21,9 @@ def main():
     template.initial_weights.id = "cgp-standard-weights"
     for profile in template.profiles:
         create_configuration(template, profile.id)
-    target = ROOT / "config" / "standard-matrix.json"
+    target = ROOT / "resources" / "standard-matrix.json"
     target.write_text(template.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    import_layout(args.workbook, ROOT / "config" / "evaluation-template")
+    import_layout(args.workbook, ROOT / "resources" / "evaluation-template")
     print(
         f"Standard gespeichert: {len(template.profiles)} Profile, Quelle SHA-256 {template.sha256}"
     )
