@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–5 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Açık: Windows derleme denemesi, Aşama 6 (büyük modülleri bölmek)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–6 ve port'lar tamamlandı; katman kuralları ve döngüsüzlük istisnasız sağlanıyor. Açık: Windows derleme denemesi** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -309,8 +309,28 @@ Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış 
 - [x] Sürüm tek yerde: `app/infrastructure/release.APP_VERSION`; test `pyproject.toml` ile karşılaştırıyor
       (exe `pyproject.toml` taşımadığı için çalışma anında oradan okunamıyor)
 
-### Aşama 6 – Büyük modülleri böl (en riskli, en son)
-- [ ] `diagnostic_errors`, `diagnostics`, `structured_tasks`, `evidence_pipeline`
+### Aşama 6 – Büyük modülleri böl
+Kural: güvenilen bir modülden (`_TRUSTED_MODULES`) kod alan her yeni modül listeye eklendi; taşınan her
+tanımın AST'si orijinaliyle karşılaştırıldı (hepsi aynı).
+
+- [x] `structured_tasks` 1488 → 1034 satır
+      - `tasks/task_failures.py`: görev hata sınıfları ve sağlayıcı hata sınıflandırması. **Son import
+        döngüsü (`live_activity ↔ structured_tasks`) böylece kalktı**; mimari testi artık hiçbir döngüye izin vermiyor
+      - `tasks/task_prompts.py`: `TaskBudget`, prompt/şema, `job_key`, `TASK_VERSION`
+      - Kalan ~800 satır `StructuredTaskRunner` sınıfı; bir sınıfı bölmek taşıma değil yeniden tasarım olur
+- [x] `evidence_pipeline` 1145 → 407 satır (sadece koordinatör)
+      - `pipeline/reference_pass.py`, `pipeline/comparison_pass.py`
+      - Modüller arası çağrılan altı yardımcı public oldu; hiç çağrılmayan `_offer_pass` silindi
+- [x] `diagnostic_errors` 1800 → 1509 satır: `diagnostics/validation_details.py` (yanıt doğrulama
+      ayrıntıları, kendi içinde kapalı bir blok)
+- [ ] *Bilerek yapılmadı:* `diagnostics.py` (1734). `RunDiagnostics` ve `Operation` modül seviyesindeki
+      paylaşılan durumu (context variable'lar, `_active_paths`, `_issues`) okuyup yazıyor; bölmek durumu
+      taşımayı ya da modüller arası paylaşmayı gerektirir, bu gizlilik açısından kritik katmanda yeniden
+      tasarım demek. Ayrılabilecek tek parça (ağ anlık görüntüsü, 66 satır) testlerin yamaladığı yeri değiştirir
+- [ ] *Bilerek yapılmadı:* `diagnostic_errors`'ın kalanı: veri tabloları ve temizleme fonksiyonları ~20 özel
+      adla birbirine bağlı; ayırmak bunları modüller arası public yapmayı gerektirir
+- İki test bir politika değişikliğini `structured_tasks`'ı yamalayarak taklit ediyordu; değer artık
+  `task_prompts`'ta okunduğu için orayı yamalıyorlar. Bir test `split_bundle`'ı artık `comparison_pass`'ta yamalıyor
 
 ## 6. Açık sorular
 
