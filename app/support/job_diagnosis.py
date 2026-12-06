@@ -29,7 +29,7 @@ from app.infrastructure.diagnostics.diagnostic_capture import (
 from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
 from app.infrastructure.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
 from app.infrastructure.response_validation import json_content
-from app.provider_probe import _save_result, _trace_environment
+from app.support.provider_probe import _save_result, _trace_environment
 
 MAX_JOB_BYTES = 8 * 1024 * 1024
 _JOB_ID = re.compile(r"[a-z_]{1,48}:[a-f0-9]{64}")

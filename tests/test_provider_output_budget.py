@@ -21,7 +21,7 @@ from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.models import Run, StartRequest
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY
-from app.job_diagnosis import validate_response
+from app.support.job_diagnosis import validate_response
 
 LIMITS = {"context_tokens": 328000, "max_prompt_tokens": 200000, "max_output_tokens": 128000}
 

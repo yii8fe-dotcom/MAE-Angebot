@@ -10,7 +10,6 @@ from uuid import uuid4
 
 import pytest
 
-from app import job_diagnosis as diagnosis
 from app.adapters.inbound.desktop import desktop, desktop_runtime
 from app.application.analysis.prompts.prompt_registry import (
     SYSTEM,
@@ -27,6 +26,7 @@ from app.application.analysis.tasks.structured_tasks import (
 )
 from app.domain.evidence_models import CriteriaMappingResponse, EvidenceJob
 from app.infrastructure.diagnostics import diagnostic_capture as captures
+from app.support import job_diagnosis as diagnosis
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_TOKEN_NEVER_EXPORT"
 

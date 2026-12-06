@@ -52,7 +52,7 @@ def main():
             parser.error(
                 "--job-diagnosis benötigt --project-id, --job-id und --result; validate außerdem --capture-id"
             )
-        from app.job_diagnosis import run_job_diagnosis
+        from app.support.job_diagnosis import run_job_diagnosis
 
         return run_job_diagnosis(
             args.profile_dir,
@@ -67,7 +67,7 @@ def main():
             parser.error(
                 "--provider-probe benötigt --probe-model, --probe-effort, --probe-context und --result"
             )
-        from app.provider_probe import ProbeOptions, run_probe
+        from app.support.provider_probe import ProbeOptions, run_probe
 
         return run_probe(
             args.profile_dir,
