@@ -58,3 +58,13 @@ def test_local_build_is_marked_as_local(monkeypatch):
 def test_installer_shows_plain_versions_only():
     assert build_windows.installer_version("v0.1.9", "0.1.0") == "0.1.9"
     assert build_windows.installer_version("v0.1.8-3-gabc lokal", "0.1.0") == "0.1.0"
+
+
+def test_app_version_matches_pyproject():
+    """The code keeps its own copy of the version; it must not drift from the project's."""
+    import tomllib
+
+    from tests import ROOT
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert release.APP_VERSION == project["project"]["version"]

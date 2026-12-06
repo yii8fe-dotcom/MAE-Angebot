@@ -26,6 +26,7 @@ from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.bootstrap import wire
 from app.infrastructure.diagnostics.diagnostics import flush_diagnostics
+from app.infrastructure.release import APP_VERSION
 
 wire()
 
@@ -56,7 +57,7 @@ async def lifespan(app):
     await flush_diagnostics()
 
 
-app = FastAPI(title="MAE Agent", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="MAE Agent", version=APP_VERSION, lifespan=lifespan)
 # Loopback names only: no test or single-label hosts that a LAN resolver could rebind.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 # A separate frontend dev server is opt-in and never trusted by the desktop app.
@@ -114,7 +115,7 @@ def health(request: Request):
         "ok": True,
         "app": "MAE Agent",
         "server": "FastAPI / Uvicorn",
-        "version": "0.1.0",
+        "version": APP_VERSION,
         "release": release_version(),
     }
     desktop = getattr(request.app.state, "desktop", None)
