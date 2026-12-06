@@ -87,7 +87,7 @@ _STATUS_LABEL = {
 
 
 def remember_dropped_environment(names):
-    """Names of other GitHub tools' variables MAE removed at startup (desktop.prepare)."""
+    """Names of other GitHub tools' variables MAE removed at startup (desktop_runtime.prepare)."""
     with _lock:
         _dropped_environment[:] = sorted(names)
 

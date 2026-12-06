@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 
 from app import copilot_adapter as adapter
-from app import desktop
+from app import desktop, desktop_runtime
 from app import diagnostic_runtime as runtime
 from app import diagnostic_storage as storage
 from app import provider_probe as probe
@@ -248,7 +248,6 @@ def test_external_cancellation_still_exports_and_cleans(tmp_path, monkeypatch):
 
 
 def test_profile_lock_refuses_probe_before_credentials_or_network(tmp_path, monkeypatch):
-    from app import desktop_runtime
 
     class Locked:
         def __init__(self, profile):
@@ -258,7 +257,9 @@ def test_profile_lock_refuses_probe_before_credentials_or_network(tmp_path, monk
             return False
 
     monkeypatch.setattr(desktop_runtime, "InstanceLock", Locked)
-    monkeypatch.setattr(desktop, "prepare", lambda _: pytest.fail("must not load credentials"))
+    monkeypatch.setattr(
+        desktop_runtime, "prepare", lambda _: pytest.fail("must not load credentials")
+    )
     output = tmp_path / "probe.json"
     assert probe.run_probe(tmp_path, output, options()) == 2
     report = json.loads(output.read_text(encoding="utf-8"))
@@ -267,7 +268,6 @@ def test_profile_lock_refuses_probe_before_credentials_or_network(tmp_path, monk
 
 
 def test_probe_uses_local_profile_restores_trace_and_exports_only_safe_data(tmp_path, monkeypatch):
-    from app import desktop_runtime
 
     client = FakeClient()
     install_fake(monkeypatch, client)
@@ -290,7 +290,7 @@ def test_probe_uses_local_profile_restores_trace_and_exports_only_safe_data(tmp_
         monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "LOCAL_DPAPI_LOGIN_NEVER_EXPORT")
 
     monkeypatch.setattr(desktop_runtime, "InstanceLock", Lock)
-    monkeypatch.setattr(desktop, "prepare", prepare)
+    monkeypatch.setattr(desktop_runtime, "prepare", prepare)
     monkeypatch.setenv("MAE_DIAGNOSTICS_SDK_TRACE", "0")
     monkeypatch.setenv("MAE_DIAGNOSTICS_SDK_TRACE_EVENTS", "111")
     output = tmp_path / "result.json"

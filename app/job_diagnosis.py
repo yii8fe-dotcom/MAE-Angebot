@@ -16,14 +16,9 @@ from pydantic import ValidationError
 from . import diagnostics, evidence_models
 from .diagnostic_capture import CaptureUnavailable, capture_invalid_response, load_capture
 from .diagnostic_runtime import application_build_identity
+from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
 from .prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-from .provider_probe import (
-    CLEANUP_SECONDS,
-    STARTUP_SECONDS,
-    _deadline,
-    _save_result,
-    _trace_environment,
-)
+from .provider_probe import _save_result, _trace_environment
 from .response_validation import json_content
 from .retrieval import fingerprint
 
@@ -312,7 +307,7 @@ async def _replay(directory, project_id, job, body, model):
                         raise DiagnosisFailure("original_model_unavailable")
                     validate_options(models[job.model], options)
 
-                await _deadline(startup(), STARTUP_SECONDS, "job_replay_startup")
+                await deadline(startup(), STARTUP_SECONDS, "job_replay_startup")
                 usage = {}
                 with diagnostics.job_scope(
                     job.id,
@@ -376,7 +371,7 @@ async def _replay(directory, project_id, job, body, model):
                     )
 
             try:
-                await _deadline(work(), execution_seconds, "job_replay")
+                await deadline(work(), execution_seconds, "job_replay")
             except (Exception, asyncio.CancelledError) as error:
                 report["issue"] = (
                     error.code if isinstance(error, DiagnosisFailure) else "provider_replay_failed"
@@ -385,7 +380,7 @@ async def _replay(directory, project_id, job, body, model):
             finally:
                 if client is not None:
                     try:
-                        await _deadline(
+                        await deadline(
                             stop_client(client), CLEANUP_SECONDS, "job_replay_cleanup", cleanup=True
                         )
                     except (Exception, asyncio.CancelledError) as error:
@@ -455,7 +450,7 @@ def run_job_diagnosis(profile, output, action, project_id, job_id, capture_id=No
         else:
             if job.status != "failed":
                 raise DiagnosisFailure("replay_requires_failed_job")
-            from .desktop import prepare
+            from .desktop_runtime import prepare
 
             prepare(profile)
             report.update(asyncio.run(_replay(directory, project_id, job, body, model)))

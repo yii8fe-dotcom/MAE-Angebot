@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from app import desktop
+from app import desktop, desktop_runtime
 from app import diagnostic_capture as captures
 from app import job_diagnosis as diagnosis
 from app.evidence_models import CriteriaMappingResponse, EvidenceJob
@@ -85,7 +85,7 @@ def test_inspect_reads_only_one_original_checkpoint(tmp_path, monkeypatch):
     profile, project_id, job, path = database(tmp_path)
     before = path.read_bytes()
     monkeypatch.setattr(
-        desktop, "prepare", lambda *_: pytest.fail("offline action loaded credentials")
+        desktop_runtime, "prepare", lambda *_: pytest.fail("offline action loaded credentials")
     )
     output = tmp_path / "inspect.json"
     assert diagnosis.run_job_diagnosis(profile, output, "inspect", project_id, job.id) == 0
@@ -382,7 +382,7 @@ def test_offline_validation_preserves_safe_details_and_original_database(
     capture = asyncio.run(
         captures.capture_invalid_response(profile / "data", project_id, job, text)
     )
-    monkeypatch.setattr(desktop, "prepare", lambda *_: pytest.fail("offline loaded login"))
+    monkeypatch.setattr(desktop_runtime, "prepare", lambda *_: pytest.fail("offline loaded login"))
     output = tmp_path / "validate.json"
     assert (
         diagnosis.run_job_diagnosis(
@@ -427,7 +427,7 @@ def install_client(monkeypatch, response, calls, *, busy=False):
         return response
 
     monkeypatch.setattr(desktop_runtime, "InstanceLock", Lock)
-    monkeypatch.setattr(desktop, "prepare", lambda *_: calls.append("credentials"))
+    monkeypatch.setattr(desktop_runtime, "prepare", lambda *_: calls.append("credentials"))
     monkeypatch.setattr(copilot_adapter, "new_client", Client)
     monkeypatch.setattr(copilot_adapter, "start_client", started)
     monkeypatch.setattr(copilot_models, "available_models", models)

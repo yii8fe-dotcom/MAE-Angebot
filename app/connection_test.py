@@ -17,7 +17,7 @@ from .copilot_adapter import new_client, start_client, stop_client
 from .copilot_models import available_models, model_choice, task_timeout, validate_options
 from .diagnostic_errors import safe_technical_identifier, technical_message
 from .model_transport import transport_report
-from .provider_probe import CLEANUP_SECONDS, STARTUP_SECONDS, _deadline
+from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
 from .structured_tasks import isolated_json_call, provider_failure_reason
 
 THRESHOLD = 40
@@ -536,7 +536,7 @@ class ConnectionTest:
                     diagnostics.record("connection_test.report_unavailable", phase=result.transport)
                 try:
                     cleanup_task = asyncio.create_task(
-                        _deadline(
+                        deadline(
                             stop_client(client),
                             CLEANUP_SECONDS,
                             "connection_test_cleanup",

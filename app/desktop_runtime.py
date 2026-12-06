@@ -8,6 +8,7 @@ import logging.handlers
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -16,6 +17,59 @@ from pathlib import Path
 from .desktop_bridge import DesktopBridge, active_work
 from .desktop_browser import DesktopBrowser
 from .desktop_settings import SettingsStore
+from .paths import resource_root
+
+# Settings a Windows account may carry for other GitHub tools. The Copilot
+# runtime reads some of them (GH_HOST/COPILOT_GH_HOST next to its token check),
+# so one account could send MAE's token to another host or use another library.
+_FOREIGN_GITHUB_ENVIRONMENT = (
+    "GH_HOST",
+    "COPILOT_GH_HOST",
+    "GITHUB_SERVER_URL",
+    "GITHUB_API_URL",
+    "COPILOT_API_URL",
+    "COPILOT_DEBUG_GITHUB_API_URL",
+    "COPILOT_RUNTIME_PROVIDER_LIB",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+
+
+def drop_foreign_github_environment() -> list[str]:
+    """Remove other tools' GitHub hosts and credentials; return only their names."""
+    removed = [
+        key
+        for key in tuple(os.environ)
+        if key.upper() in _FOREIGN_GITHUB_ENVIRONMENT
+        or (key.upper().startswith(("COPILOT_", "GITHUB_COPILOT_")) and "TOKEN" in key.upper())
+    ]
+    for key in removed:
+        os.environ.pop(key, None)
+    return sorted(removed)
+
+
+def prepare(profile: Path):
+    profile.mkdir(parents=True, exist_ok=True)
+    removed = drop_foreign_github_environment()
+    from .connection_trace import remember_dropped_environment
+
+    remember_dropped_environment(removed)
+    if removed:
+        logging.getLogger(__name__).info(
+            "Nicht übernommene GitHub-Umgebungsvariablen dieses Windows-Kontos: %s",
+            ", ".join(removed),
+        )
+    os.environ["MAE_DATA_DIR"] = str(profile / "data")
+    if getattr(sys, "frozen", False):
+        os.environ["COPILOT_CLI_PATH"] = str(
+            resource_root() / "copilot-runtime" / "copilot-runtime.exe"
+        )
+        os.environ["COPILOT_SKIP_CLI_DOWNLOAD"] = "1"
+        os.environ.pop("COPILOT_SDK_DEFAULT_CONNECTION", None)
+    # Only this Windows application's explicitly saved credentials are used.
+    SettingsStore(profile).apply()
 
 
 class InstanceLock:

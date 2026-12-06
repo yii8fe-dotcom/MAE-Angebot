@@ -145,7 +145,7 @@ def test_data_directory_supports_existing_configuration_and_prefers_mae(tmp_path
 
 
 def test_other_github_tools_settings_never_reach_the_copilot_runtime(monkeypatch):
-    from app.desktop import drop_foreign_github_environment
+    from app.desktop_runtime import drop_foreign_github_environment
 
     foreign = {
         "GH_HOST": "github.example.internal",

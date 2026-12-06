@@ -193,7 +193,11 @@ MAE-Angebotsvergleich/
       - Taşınan 19 tanımın AST'si orijinaliyle aynı (sadece isimler değişti)
 - [ ] Kanıt doğrulama fonksiyonları `prompts.py`'den çıkarılır
 - [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `prompts`/`store` import etmez
-- [ ] `job_diagnosis`/`provider_probe` → `desktop` bağımlılığı parametre ile verilir
+- [x] 8'li masaüstü döngüsü kırıldı:
+      - Yeni `probe_deadline.py`: `STARTUP_SECONDS`, `CLEANUP_SECONDS`, `ProbeFailure`, `deadline`;
+        API yolundaki `connection_test` artık destek aracı `provider_probe`'a bağlı değil
+      - `prepare` ve `drop_foreign_github_environment` → `desktop_runtime.py`; destek araçları
+        artık `desktop`'u geri import etmiyor
 - [ ] `diagnostic_capture` → `desktop_settings` bağımlılığı tersine çevrilir
 - [x] 11'li altyapı döngüsü kırıldı:
       - `diagnostics` artık `live_activity`'yi import etmiyor; `live_activity` kendini
@@ -202,7 +206,6 @@ MAE-Angebotsvergleich/
       - Kalan: `live_activity ↔ structured_tasks` (hata sınıfları). Sınıfları taşımak
         `_TRUSTED_MODULES` yüzünden teşhis çıktısını değiştirir; Aşama 6'da `structured_tasks`
         bölünürken çözülecek
-- [ ] `desktop`/`main` ile `routes` arasındaki döngü çözülür
 - [ ] `documents ↔ pdf_assets` döngüsü çözülür
 - [ ] Mimari testindeki izin listesi küçülür
 

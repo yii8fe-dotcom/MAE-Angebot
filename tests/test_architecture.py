@@ -15,19 +15,6 @@ KNOWN_CYCLES: set[frozenset[str]] = {
     # Moving the error classes would change their module in diagnostic output (see the
     # trusted modules in diagnostic_errors), so this waits for the structured_tasks split.
     frozenset({"app.live_activity", "app.structured_tasks"}),
-    # Support tools start the desktop runtime, which starts the server and its routes.
-    frozenset(
-        {
-            "app.connection_test",
-            "app.desktop",
-            "app.desktop_runtime",
-            "app.job_diagnosis",
-            "app.main",
-            "app.provider_probe",
-            "app.routes.analysis",
-            "app.routes.connection",
-        }
-    ),
     frozenset({"app.documents", "app.pdf_assets"}),
 }
 

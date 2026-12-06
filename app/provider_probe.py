@@ -16,11 +16,10 @@ from uuid import uuid4
 from . import diagnostics
 from .copilot_models import available_models, task_timeout, validate_options
 from .diagnostic_runtime import application_build_identity
+from .probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, ProbeFailure, deadline
 from .structured_tasks import isolated_json_call
 from .work_pool import bounded_map
 
-STARTUP_SECONDS = 45
-CLEANUP_SECONDS = 20
 SESSION_CLEANUP_SECONDS = 10
 FIXTURE_ID = "mae-provider-probe-v1"
 EXPECTED = {"complete": True, "probe": FIXTURE_ID, "sum": 6}
@@ -78,12 +77,6 @@ class ProbeOptions:
         }
 
 
-class ProbeFailure(RuntimeError):
-    def __init__(self, code):
-        super().__init__("Synthetic provider probe could not complete")
-        self.probe_code = code
-
-
 @contextmanager
 def _trace_environment(seconds):
     values = {
@@ -103,50 +96,8 @@ def _trace_environment(seconds):
                 os.environ[key] = value
 
 
-async def _deadline(awaitable, seconds, scope, *, cleanup=False):
-    """Tag our diagnostic watchdog before its existing task cancellation occurs."""
-    task = asyncio.current_task()
-    expired = False
-    escalation = None
-
-    def force_expire():
-        diagnostics.mark_cancellation(
-            task, "timeout", attribution="diagnostic_probe_cleanup_escalation", source_scope=scope
-        )
-        task.cancel()
-
-    def expire():
-        nonlocal expired, escalation
-        expired = True
-        diagnostics.mark_cancellation(
-            task, "timeout", attribution="diagnostic_probe_budget", source_scope=scope
-        )
-        task.cancel()
-        if cleanup:
-            # stop_client catches the first cancellation to try force_stop.
-            # Bound that fallback too without changing production shutdown.
-            escalation = asyncio.get_running_loop().call_later(min(1, seconds), force_expire)
-
-    handle = asyncio.get_running_loop().call_later(
-        max(0, seconds - 1) if cleanup else seconds, expire
-    )
-    try:
-        value = await awaitable
-        if expired:
-            raise ProbeFailure(scope + "_deadline")
-        return value
-    except asyncio.CancelledError:
-        if expired:
-            raise ProbeFailure(scope + "_deadline") from None
-        raise
-    finally:
-        handle.cancel()
-        if escalation is not None:
-            escalation.cancel()
-
-
 async def _execute(options, directory, project_id):
-    # desktop.prepare must apply the chosen profile before the adapter imports
+    # desktop_runtime.prepare must apply the chosen profile before the adapter imports
     # store.DATA_DIR. No ProjectStore or document loader is instantiated here.
     from .copilot_adapter import new_client, start_client, stop_client
 
@@ -231,7 +182,7 @@ async def _execute(options, directory, project_id):
                 raise ProbeFailure("model_options_unavailable") from None
 
         with diagnostics.operation("probe.startup", timeout_seconds=STARTUP_SECONDS):
-            await _deadline(startup(), STARTUP_SECONDS, "probe_startup")
+            await deadline(startup(), STARTUP_SECONDS, "probe_startup")
         return await bounded_map(range(options.count), one_call, limit=options.concurrency)
 
     with diagnostics.diagnostic_run(
@@ -245,7 +196,7 @@ async def _execute(options, directory, project_id):
         stage="provider_probe",
     ):
         try:
-            outcomes = await _deadline(work(), options.execution_seconds, "probe_execution")
+            outcomes = await deadline(work(), options.execution_seconds, "probe_execution")
             result["status"] = "completed" if all(outcomes) else "failed"
             if first_failure is not None:
                 diagnostics.record("run.error", error=first_failure)
@@ -261,7 +212,7 @@ async def _execute(options, directory, project_id):
             if client is not None:
                 try:
                     with diagnostics.operation("client.cleanup", timeout_seconds=CLEANUP_SECONDS):
-                        await _deadline(
+                        await deadline(
                             stop_client(client), CLEANUP_SECONDS, "probe_cleanup", cleanup=True
                         )
                 except (Exception, asyncio.CancelledError) as error:
@@ -288,8 +239,7 @@ def _save_result(path, report):
 
 def run_probe(profile, output, options):
     """Use only the existing local profile login; never load a project store."""
-    from .desktop import prepare
-    from .desktop_runtime import InstanceLock
+    from .desktop_runtime import InstanceLock, prepare
 
     profile = Path(profile).resolve()
     lock = InstanceLock(profile)
