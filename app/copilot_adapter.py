@@ -16,7 +16,7 @@ from weakref import WeakKeyDictionary
 
 from . import connection_trace, diagnostics, system_proxy
 from .connection_trace import ConnectionTrace, clean
-from .copilot_models import available_models, model_choice, session_options
+from .copilot_models import available_models, model_choice
 from .diagnostic_errors import error_evidence
 from .diagnostic_runtime import (
     capture_runtime_identity,
@@ -25,7 +25,6 @@ from .diagnostic_runtime import (
 )
 from .diagnostics import operation
 from .model_transport import ModelTransport
-from .prompts import SYSTEM_PROMPT, build_prompt, parse_assessment
 from .release import release_version
 from .store import DATA_DIR
 from .system_proxy import apply_environment, runtime_proxy_environment
@@ -558,49 +557,3 @@ async def check_connection(origin="browser"):
     except Exception:
         logging.getLogger(__name__).exception("Prüfprotokoll konnte nicht erstellt werden")
     return result
-
-
-class CopilotEvaluator:
-    def __init__(self, client, model):
-        self.client = client
-        self.model = model
-
-    async def evaluate(self, project, requirement_id, supplier_id):
-        from copilot.generated.rpc import PermissionDecisionReject
-
-        prompt = build_prompt(project, requirement_id, supplier_id)
-        session = None
-        try:
-            session = await self.client.create_session(
-                model=self.model,
-                **session_transport_options(self.client, self.model),
-                **session_options(project.run),
-                available_tools=[],
-                tools=[],
-                mcp_servers={},
-                system_message={"mode": "replace", "content": SYSTEM_PROMPT},
-                on_permission_request=lambda *_: PermissionDecisionReject(
-                    feedback="MAE permits no tool execution."
-                ),
-                infinite_sessions={"enabled": False},
-                enable_session_store=False,
-                enable_session_telemetry=False,
-                enable_config_discovery=False,
-                skip_custom_instructions=True,
-                enable_skills=False,
-                enable_file_hooks=False,
-                enable_host_git_operations=False,
-            )
-            answer = await session.send_and_wait(prompt, timeout=120)
-            if not answer or not getattr(answer.data, "content", None):
-                raise ValueError("Copilot hat keinen auswertbaren Antworttext geliefert.")
-            return parse_assessment(answer.data.content, project, supplier_id)
-        except BaseException:
-            if session:
-                with suppress(Exception):
-                    await asyncio.wait_for(session.abort(), 5)
-            raise
-        finally:
-            if session:
-                with suppress(Exception):
-                    await asyncio.wait_for(session.disconnect(), 5)

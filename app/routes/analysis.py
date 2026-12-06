@@ -3,11 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
+from ..assessment_validation import validate_assessment
 from ..connection_test import connection_test
 from ..copilot_adapter import configured
 from ..models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
 from ..project_changes import editable, record_change
-from ..prompts import SYSTEM_PROMPT, build_prompt, validate_assessment
+from ..prompts import SYSTEM_PROMPT, build_prompt
 from ..response_validation import RequiredText
 from ..retrieval import review_source_fingerprint
 from .connection import has_profile_consent, remember_consent

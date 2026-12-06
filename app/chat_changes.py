@@ -15,11 +15,11 @@ Points stay on the 0–10 scale that the Excel template adds up to 1000.
 
 from pydantic import BaseModel, Field
 
+from .assessment_validation import verified_evidence
 from .catalogue_comparison import output_receipt, pair_key
 from .matrix_models import ScoreReview
 from .models import LABELS, Evidence, Result, now
 from .project_changes import editable, record_change
-from .prompts import verified_evidence
 from .requirement_order import find_requirements, short_references
 from .retrieval import normalized, review_source_fingerprint
 

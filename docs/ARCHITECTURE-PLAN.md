@@ -191,8 +191,13 @@ MAE-Angebotsvergleich/
         `note_partial_failures`, alıntı doğrulama/düzeltme
       - `offer_projection` → `offer_parts.py`
       - Taşınan 19 tanımın AST'si orijinaliyle aynı (sadece isimler değişti)
-- [ ] Kanıt doğrulama fonksiyonları `prompts.py`'den çıkarılır
-- [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `prompts`/`store` import etmez
+- [x] Kanıt doğrulama (`verified_evidence`, `validate_assessment`) `prompts.py`'den yeni
+      `assessment_validation.py`'ye taşındı
+- [x] Hiç çağrılmayan `CopilotEvaluator` ve `parse_assessment` silindi; `copilot_adapter` artık
+      `prompts` import etmiyor
+- [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `store` import etmez
+      (`store.DATA_DIR` import anında bir kez okunuyor ve `pdf_assets`, `vision_reader`,
+      `extractor_adapter`, `connection_trace` de kullanıyor; port tasarımıyla birlikte ele alınacak)
 - [x] 8'li masaüstü döngüsü kırıldı:
       - Yeni `probe_deadline.py`: `STARTUP_SECONDS`, `CLEANUP_SECONDS`, `ProbeFailure`, `deadline`;
         API yolundaki `connection_test` artık destek aracı `provider_probe`'a bağlı değil
@@ -238,7 +243,7 @@ MAE-Angebotsvergleich/
 
 ## 6. Açık sorular
 
-- **K-açık-1:** Eski `prompts.py` (`mea-v2`, gereksinim başına tekil değerlendirme) hâlâ gerekli mi?
-  Bugün `copilot_adapter`, `engine`, `routes/analysis`, `chat_changes` kullanıyor. Gerekli değilse
-  kaldırılması yapıyı belirgin şekilde sadeleştirir. Ekiple teyit edilecek.
+- **K-açık-1:** `prompts.py` artık sadece eski projeler için prompt görünümünü (`SYSTEM_PROMPT`,
+  `build_prompt`, `routes/analysis` içinde `version: "mea-v1"`) tutuyor. Evidence pipeline'dan önceki
+  projeler hâlâ destekleniyor mu? Desteklenmiyorsa bu modül de kaldırılabilir. Ekiple teyit edilecek.
 - **K-açık-2:** Bu belgenin ve kalıcı mimari belgesinin dili (README Almanca).

@@ -1,7 +1,6 @@
 import json
-import re
 
-from .models import Assessment, Project
+from .models import Project
 
 PROMPT_VERSION = "mea-v2"
 MAX_PROMPT_CHARS = 80_000
@@ -67,59 +66,3 @@ def build_prompt(project: Project, requirement_id: str, supplier_id: str) -> str
             "Lastenheft und Einzelangebot überschreiten die Grenze von 80.000 Zeichen pro Prüfschritt. Der Prototyp kürzt Dokumente nicht automatisch. Bitte einen kleineren, vollständig abgegrenzten Prüfumfang verwenden."
         )
     return prompt
-
-
-def normalized(text: str) -> str:
-    return " ".join(text.split())
-
-
-def verified_evidence(evidence_list, project: Project, supplier_id: str):
-    """Every quote must stand in the specification or this supplier's offer.
-
-    Returns the quotes from the offer. Raises ValueError for any other quote.
-    """
-    supplier = next(s for s in project.suppliers if s.id == supplier_id)
-    allowed = {
-        d.id: d
-        for d in project.documents
-        if d.active
-        and (d.kind == "reference" or d.id in (supplier.document_ids or [supplier.document_id]))
-    }
-    offer_evidence = []
-    for evidence in evidence_list:
-        doc = allowed.get(evidence.document_id)
-        section = (
-            next((s for s in doc.sections if s.id == evidence.section_id), None) if doc else None
-        )
-        if not section or normalized(evidence.quote) not in normalized(section.text):
-            raise ValueError(
-                "Die Modellantwort enthält eine nicht verifizierbare Quellenstelle. Die Bewertung wurde nicht übernommen."
-            )
-        if doc.id in (supplier.document_ids or [supplier.document_id]):
-            offer_evidence.append(evidence)
-    return offer_evidence
-
-
-def validate_assessment(assessment: Assessment, project: Project, supplier_id: str) -> Assessment:
-    offer_evidence = verified_evidence(assessment.evidence, project, supplier_id)
-    if assessment.status != "not_evidenced" and not offer_evidence:
-        raise ValueError(
-            "Für diese Bewertung fehlt ein verifizierbarer Beleg aus dem Lieferantenangebot."
-        )
-    if assessment.status == "contradictory" and len({e.quote for e in offer_evidence}) < 2:
-        raise ValueError(
-            "Eine widersprüchliche Bewertung benötigt mindestens zwei unterschiedliche Angebotsbelege."
-        )
-    return assessment
-
-
-def parse_assessment(text: str, project: Project, supplier_id: str) -> Assessment:
-    text = re.sub(r"^```(?:json)?\s*", "", text.strip())
-    text = re.sub(r"\s*```$", "", text)
-    try:
-        assessment = Assessment.model_validate_json(text)
-    except Exception as exc:
-        raise ValueError(
-            "Copilot hat kein gültiges Bewertungsergebnis zurückgegeben. Der Prüfschritt kann erneut gestartet werden."
-        ) from exc
-    return validate_assessment(assessment, project, supplier_id)

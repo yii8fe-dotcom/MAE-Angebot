@@ -4,11 +4,12 @@ import io
 import pytest
 from openpyxl import load_workbook
 
+from app.assessment_validation import validate_assessment
 from app.demo import create_demo, demo_assessment
 from app.engine import Engine
 from app.exports import export_workbook, safe_cell
 from app.models import Assessment, StartRequest
-from app.prompts import build_prompt, validate_assessment
+from app.prompts import build_prompt
 from app.store import ProjectStore
 
 

@@ -8,6 +8,7 @@ from itertools import batched
 
 from pydantic import ValidationError
 
+from .assessment_validation import verified_evidence
 from .budgeting import BudgetExceededError
 from .comparison_resolution import part_resolution_input, resolve_parts, validate_comparison_row
 from .comparison_sessions import OfferBudgetExceeded, SupplierConversation
@@ -169,8 +170,6 @@ def current_human_review(project, result):
     """A human finding stays bound to unchanged factual sources, not to model or plan."""
     if not human_review(result) or not result.review_source_fingerprint:
         return False
-    from .prompts import verified_evidence
-
     try:
         if result.review_source_fingerprint != review_source_fingerprint(
             project, result.requirement_id, result.supplier_id

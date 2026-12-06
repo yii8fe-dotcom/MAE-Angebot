@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+from .assessment_validation import validate_assessment
 from .copilot_adapter import friendly_error, new_client, start_client, stop_client
 from .copilot_models import (
     available_models,
@@ -26,7 +27,6 @@ from .models import Project, Result, StartRequest, now
 from .preprocessing import prepare_documents
 from .processing_issues import completion_retry, open_issues
 from .prompt_registry import prompt_version
-from .prompts import validate_assessment
 from .scoring import propose_scores
 from .structured_tasks import ProviderTaskError
 from .work_pool import PauseRequested
