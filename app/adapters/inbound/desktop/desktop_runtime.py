@@ -14,9 +14,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-from app.desktop_bridge import DesktopBridge, active_work
-from app.desktop_browser import DesktopBrowser
-from app.desktop_settings import SettingsStore
+from app.adapters.inbound.api.desktop_bridge import DesktopBridge, active_work
+from app.adapters.inbound.desktop.desktop_browser import DesktopBrowser
+from app.adapters.inbound.desktop.desktop_settings import SettingsStore
 from app.infrastructure.paths import resource_root
 
 # Settings a Windows account may carry for other GitHub tools. The Copilot

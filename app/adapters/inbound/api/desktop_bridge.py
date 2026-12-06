@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from app.desktop_settings import SettingsStore
+from app.adapters.inbound.desktop.desktop_settings import SettingsStore
 
 router = APIRouter()
 

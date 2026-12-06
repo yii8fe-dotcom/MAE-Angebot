@@ -6,6 +6,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.adapters.inbound.api import (
+    analysis,
+    chat,
+    connection,
+    documents,
+    downloads,
+    matrix,
+    projects,
+)
+from app.adapters.inbound.api.desktop_bridge import router as desktop_router
 from app.adapters.outbound.documents.document_files import MAX_FILE_BYTES
 from app.adapters.outbound.persistence.chat_store import ChatStore
 from app.adapters.outbound.persistence.matrix_standard import MatrixStandardStore
@@ -14,9 +24,7 @@ from app.adapters.outbound.persistence.store import ROOT
 from app.application.chat.chat import AnalysisChat
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
-from app.desktop_bridge import router as desktop_router
 from app.infrastructure.diagnostics.diagnostics import flush_diagnostics
-from app.routes import analysis, chat, connection, documents, downloads, matrix, projects
 
 
 @asynccontextmanager

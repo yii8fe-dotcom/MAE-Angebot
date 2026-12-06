@@ -11,8 +11,8 @@ def test_desktop_layout_and_hidden_launcher_controls(tmp_path, monkeypatch):
     import tkinter as tk
     from tkinter import ttk
 
-    from app.desktop_settings import SettingsStore
-    from app.desktop_ui import DesktopWindow
+    from app.adapters.inbound.desktop.desktop_settings import SettingsStore
+    from app.adapters.inbound.desktop.desktop_ui import DesktopWindow
 
     stop = Mock()
     service = SimpleNamespace(
@@ -26,7 +26,7 @@ def test_desktop_layout_and_hidden_launcher_controls(tmp_path, monkeypatch):
         thread=SimpleNamespace(is_alive=lambda: True),
     )
     monkeypatch.setattr(
-        "app.desktop_ui.messagebox.askyesno",
+        "app.adapters.inbound.desktop.desktop_ui.messagebox.askyesno",
         lambda *args, **kwargs: pytest.fail("Hiding the launcher must not ask to stop work"),
     )
     # Exercise the lifecycle with one real Tk interpreter, as in the application.

@@ -45,7 +45,7 @@ async def runtime_smoke(directory):
 def self_test():
     results = {}
     try:
-        from app.frontend_assets import verify_bundle
+        from app.adapters.inbound.desktop.frontend_assets import verify_bundle
 
         root = resource_root()
         verify_bundle(root, check_sources=False)

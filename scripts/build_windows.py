@@ -182,7 +182,7 @@ def installer_version(release, fallback):
 def build(output: Path, *, skip_frontend=False):
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Build this Windows x64 package on Windows x64.")
-    from app.frontend_assets import verify_bundle
+    from app.adapters.inbound.desktop.frontend_assets import verify_bundle
 
     if output.exists():
         raise ValueError("The output directory already exists. Choose a new directory.")

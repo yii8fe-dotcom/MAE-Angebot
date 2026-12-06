@@ -10,8 +10,8 @@ from uuid import uuid4
 
 import pytest
 
-from app import desktop, desktop_runtime
 from app import job_diagnosis as diagnosis
+from app.adapters.inbound.desktop import desktop, desktop_runtime
 from app.application.analysis.prompts.prompt_registry import (
     SYSTEM,
     SYSTEM_POLICY_VERSION,
@@ -408,7 +408,7 @@ def test_offline_validation_preserves_safe_details_and_original_database(
 
 
 def install_client(monkeypatch, response, calls, *, busy=False):
-    from app import desktop_runtime
+    from app.adapters.inbound.desktop import desktop_runtime
     from app.adapters.outbound.copilot import copilot_adapter, copilot_models
     from app.application.analysis.tasks import structured_tasks
 

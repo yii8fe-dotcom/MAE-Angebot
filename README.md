@@ -105,11 +105,11 @@ Voraussetzung ist **uv**; Python 3.13 kann uv bei Bedarf bereitstellen. **Node.j
 
 ```powershell
 uv sync --frozen
-uv run python -m app.frontend_assets
+uv run python -m app.adapters.inbound.desktop.frontend_assets
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. `app.frontend_assets` prüft, ob das mitgelieferte Oberflächenpaket zum Quellcode passt. Nach Änderungen in `src/` meldet es einen Fehler; dann zuerst `uv run python scripts/build_frontend.py` ausführen. Ein anderer Port ist mit `--port 8002` möglich.
+Die Oberfläche liegt dann unter **http://127.0.0.1:8000**. `app.adapters.inbound.desktop.frontend_assets` prüft, ob das mitgelieferte Oberflächenpaket zum Quellcode passt. Nach Änderungen in `src/` meldet es einen Fehler; dann zuerst `uv run python scripts/build_frontend.py` ausführen. Ein anderer Port ist mit `--port 8002` möglich.
 
 Lokale Einstellungen können in einer `.env` im Projektordner stehen und werden mit `--env-file .env` an Uvicorn übergeben. `.env` ist von Git ausgeschlossen. Unterstützte Einträge, alle optional außer dem Token:
 
@@ -345,7 +345,7 @@ uv run ruff format --check app scripts tests
 uv run python scripts/check_frontend.py
 uv run python scripts/test_frontend.py
 uv run python scripts/build_frontend.py
-uv run python -m app.frontend_assets
+uv run python -m app.adapters.inbound.desktop.frontend_assets
 ```
 
 Ruff ist als festgeschriebene Entwicklungsabhängigkeit enthalten; `uv sync --frozen --group dev` stellt es bereit. Die Typprüfung verwendet den nativen TypeScript-Compiler und `config/frontend-check.lock.json`. Die Frontend-Verhaltenstests laufen im installierten Edge- oder Chrome-Browser ohne sichtbares Fenster. Auch für diese Prüfungen wird kein Node.js benötigt. Die frühere npm-/Vite-Konfiguration wurde entfernt.

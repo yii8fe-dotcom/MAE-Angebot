@@ -374,7 +374,7 @@ def append_evidence_sheets(book, project, write, style):
     write(versions, ["Projektversion", project.id, project.revision])
     write(versions, ["Analysepipeline", project.analysis.version, project.analysis.fingerprint])
     if project.run.analysis_mode == "catalogue_batched":
-        from app.project_view import comparison_progress
+        from app.adapters.inbound.api.project_view import comparison_progress
 
         write(
             versions,

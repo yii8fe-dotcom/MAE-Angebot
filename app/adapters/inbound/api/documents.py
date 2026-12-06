@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.adapters.inbound.api.projects import preserve_original, read_upload
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.pdf_assets import asset_dir, render_page
 from app.application.workflow.project_changes import (
@@ -17,7 +18,6 @@ from app.application.workflow.project_changes import (
     supplier_document_ids,
 )
 from app.domain.models import Supplier
-from app.routes.projects import preserve_original, read_upload
 
 router = APIRouter()
 

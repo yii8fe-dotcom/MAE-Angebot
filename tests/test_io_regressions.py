@@ -13,6 +13,7 @@ from test_evaluation_export import evaluated_project, read
 from test_extractor import canonical
 from test_semantic_documents import image_word
 
+from app.adapters.inbound.api.projects import preserve_original
 from app.adapters.outbound.documents.document_files import clean_name
 from app.adapters.outbound.documents.documents import read_catalog, read_document
 from app.adapters.outbound.documents.extractor_adapter import canonical_sections
@@ -26,7 +27,6 @@ from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ingestion.vision_reader import PageReading, WordImageReading
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Project, Run
-from app.routes.projects import preserve_original
 
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 A4, A0 = (595, 842), (2384, 3370)

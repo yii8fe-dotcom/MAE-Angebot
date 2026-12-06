@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.adapters.inbound.api import analysis
 from app.adapters.outbound.copilot.connection_test import connection_test
 from app.domain.models import StartRequest
-from app.routes import analysis
 
 
 def test_analysis_start_waits_for_a_running_connection_test(monkeypatch):

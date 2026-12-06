@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
+from app.adapters.inbound.api.projects import preserve_original
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets, task_timeout
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
@@ -33,7 +34,6 @@ from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.ingestion.preprocessing import prepare_documents
 from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
 from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
-from app.routes.projects import preserve_original
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

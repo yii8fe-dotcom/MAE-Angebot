@@ -10,8 +10,8 @@ from uuid import uuid4
 
 import pytest
 
-from app import desktop, desktop_runtime
 from app import provider_probe as probe
+from app.adapters.inbound.desktop import desktop, desktop_runtime
 from app.adapters.outbound.copilot import copilot_adapter as adapter
 from app.infrastructure.diagnostics import diagnostic_runtime as runtime
 from app.infrastructure.diagnostics import diagnostic_storage as storage

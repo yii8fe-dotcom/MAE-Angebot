@@ -5,8 +5,8 @@ import threading
 
 import pytest
 
-from app.desktop_bridge import DesktopBridge
-from app.desktop_settings import SettingsStore, validate_extractor
+from app.adapters.inbound.api.desktop_bridge import DesktopBridge
+from app.adapters.inbound.desktop.desktop_settings import SettingsStore, validate_extractor
 
 TOKEN = "github_pat_" + "a" * 64
 
@@ -96,7 +96,7 @@ def test_desktop_api_requires_instance_cookie_and_rejects_foreign_origin(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows file locking")
 def test_single_instance_lock_can_be_reacquired_after_exit(tmp_path):
-    from app.desktop_runtime import InstanceLock
+    from app.adapters.inbound.desktop.desktop_runtime import InstanceLock
 
     first, second = InstanceLock(tmp_path), InstanceLock(tmp_path)
     assert first.acquire()
@@ -145,7 +145,7 @@ def test_data_directory_supports_existing_configuration_and_prefers_mae(tmp_path
 
 
 def test_other_github_tools_settings_never_reach_the_copilot_runtime(monkeypatch):
-    from app.desktop_runtime import drop_foreign_github_environment
+    from app.adapters.inbound.desktop.desktop_runtime import drop_foreign_github_environment
 
     foreign = {
         "GH_HOST": "github.example.internal",
@@ -179,7 +179,7 @@ def test_other_github_tools_settings_never_reach_the_copilot_runtime(monkeypatch
     ],
 )
 def test_a_second_start_warns_when_an_older_release_still_runs(running, own, warned):
-    from app.desktop import older_instance_notice
+    from app.adapters.inbound.desktop.desktop import older_instance_notice
 
     notice = older_instance_notice(running, own)
     assert bool(notice) is warned

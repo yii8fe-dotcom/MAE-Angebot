@@ -265,7 +265,7 @@ def verify(executable: Path, report: Path, live_env: Path | None):
         if live_env:
             from dotenv import dotenv_values
 
-            from app.desktop_settings import SettingsStore
+            from app.adapters.inbound.desktop.desktop_settings import SettingsStore
 
             token = dotenv_values(live_env).get("COPILOT_GITHUB_TOKEN")
             assert token, "No explicit test credential configured"

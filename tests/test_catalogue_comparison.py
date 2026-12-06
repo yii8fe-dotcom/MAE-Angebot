@@ -696,7 +696,7 @@ def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_pa
         "supplier-0",
         None,
     )
-    from app.project_view import comparison_progress
+    from app.adapters.inbound.api.project_view import comparison_progress
 
     assert comparison_progress(project)["open_pairs"] == 3
 
@@ -749,7 +749,7 @@ def test_changed_offer_invalidates_result_receipts(tmp_path):
 
 
 def test_progress_separates_pairs_calls_corrections_and_unknown_cache(tmp_path):
-    from app.project_view import project_view
+    from app.adapters.inbound.api.project_view import project_view
 
     project, client = project_fixture(20), FakeClient(telemetry=False)
     execute(project, client, ProjectStore(tmp_path))

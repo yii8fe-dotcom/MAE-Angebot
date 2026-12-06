@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from app.frontend_assets import source_digest, verify_bundle
+from app.adapters.inbound.desktop.frontend_assets import source_digest, verify_bundle
 
 
 def prepare(root):

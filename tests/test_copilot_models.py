@@ -234,7 +234,7 @@ def test_a_token_changed_during_the_check_does_not_get_the_old_result(client, mo
         monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "second-credential")
         return {"configured": True, "connected": True, "models": [{"id": "x"}], "message": "ok"}
 
-    monkeypatch.setattr("app.routes.connection.check_connection", check_then_rotate)
+    monkeypatch.setattr("app.adapters.inbound.api.connection.check_connection", check_then_rotate)
     before = client.get("/api/copilot/status").json()["credential"]
     result = client.post("/api/copilot/check").json()
     assert result["connected"] is False and "während der Prüfung geändert" in result["message"]
@@ -247,7 +247,7 @@ def test_an_unreadable_consent_file_never_breaks_the_check(client, monkeypatch):
     async def connected():
         return {"configured": True, "connected": True, "models": [], "message": "ok"}
 
-    monkeypatch.setattr("app.routes.connection.check_connection", connected)
+    monkeypatch.setattr("app.adapters.inbound.api.connection.check_connection", connected)
     consent = client.app.state.store.directory / "preferences" / "copilot-consent-v1"
     consent.parent.mkdir(parents=True, exist_ok=True)
     consent.write_bytes(b"\xff\xfe\xfa")
@@ -272,7 +272,7 @@ def test_proxy_and_server_errors_are_neither_retried_wrongly_nor_refusals():
 
 
 def test_classic_token_gets_its_own_message():
-    from app.desktop_settings import validate_token
+    from app.adapters.inbound.desktop.desktop_settings import validate_token
 
     with pytest.raises(ValueError, match="klassischer Token"):
         validate_token("ghp_" + "a" * 36)

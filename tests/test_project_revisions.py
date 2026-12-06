@@ -216,7 +216,7 @@ def test_client_cannot_manipulate_server_owned_reference_mapping(client):
 
 
 def test_concurrent_matrix_writes_use_revision_compare_and_swap(client, monkeypatch):
-    from app.routes import matrix as matrix_routes
+    from app.adapters.inbound.api import matrix as matrix_routes
 
     project = import_project(client)
     barrier = Barrier(2)

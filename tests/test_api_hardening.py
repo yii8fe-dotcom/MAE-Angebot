@@ -7,16 +7,20 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.inbound.api.desktop_bridge import DesktopBridge
+from app.adapters.inbound.api.project_view import (
+    comparison_diagnostics,
+    comparison_progress,
+    project_view,
+)
+from app.adapters.inbound.desktop.desktop_settings import SettingsStore
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.workflow import engine as engine_module
 from app.application.workflow.demo import create_demo, demo_assessment
 from app.application.workflow.engine import Engine
 from app.application.workflow.project_changes import record_change
-from app.desktop_bridge import DesktopBridge
-from app.desktop_settings import SettingsStore
 from app.domain.evidence_models import EvidenceJob
 from app.domain.models import StartRequest
-from app.project_view import comparison_diagnostics, comparison_progress, project_view
 
 # --- Start checkpoint failure -------------------------------------------------------
 

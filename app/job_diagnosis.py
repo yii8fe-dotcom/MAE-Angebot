@@ -430,7 +430,7 @@ def run_job_diagnosis(profile, output, action, project_id, job_id, capture_id=No
         if action not in {"inspect", "validate", "replay"}:
             raise DiagnosisFailure("unknown_action")
         if action == "replay":
-            from app.desktop_runtime import InstanceLock
+            from app.adapters.inbound.desktop.desktop_runtime import InstanceLock
 
             lock = InstanceLock(profile)
             if not lock.acquire():
@@ -466,7 +466,7 @@ def run_job_diagnosis(profile, output, action, project_id, job_id, capture_id=No
         else:
             if job.status != "failed":
                 raise DiagnosisFailure("replay_requires_failed_job")
-            from app.desktop_runtime import prepare
+            from app.adapters.inbound.desktop.desktop_runtime import prepare
 
             prepare(profile)
             report.update(asyncio.run(_replay(directory, project_id, job, body, model)))

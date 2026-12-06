@@ -9,9 +9,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from app.adapters.inbound.api import connection, downloads
 from app.adapters.outbound.copilot import connection_test as probe
 from app.infrastructure.diagnostics import diagnostics
-from app.routes import connection, downloads
 
 OPTIONS = {"reasoning_effort": "high", "context_tier": "default"}
 SECRET = "CREDENTIAL_MUST_STAY_PRIVATE"

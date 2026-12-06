@@ -4,12 +4,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.desktop_browser import DesktopBrowser
+from app.adapters.inbound.desktop.desktop_browser import DesktopBrowser
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows window ownership")
 def test_exit_closes_only_visible_windows_owned_by_the_app_browser(tmp_path, monkeypatch):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     browser = DesktopBrowser(tmp_path)
     browser.process = SimpleNamespace(pid=101, poll=lambda: None)
@@ -32,7 +32,7 @@ def test_exit_closes_only_visible_windows_owned_by_the_app_browser(tmp_path, mon
 
 
 def test_browser_launch_has_its_own_profile_and_never_terminates_a_browser(tmp_path, monkeypatch):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     executable = tmp_path / "msedge.exe"
     process = SimpleNamespace(pid=101, poll=lambda: None)
@@ -55,7 +55,7 @@ def test_browser_launch_has_its_own_profile_and_never_terminates_a_browser(tmp_p
 
 
 def watched_browser(tmp_path, monkeypatch, windows=()):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     fallback = Mock()
     monkeypatch.setattr(desktop_browser.webbrowser, "open", fallback)
@@ -68,7 +68,7 @@ def watched_browser(tmp_path, monkeypatch, windows=()):
 
 
 def test_crashing_app_browser_falls_back_to_the_default_browser(tmp_path, monkeypatch):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     browser, fallback = watched_browser(tmp_path, monkeypatch)
     # 0x80000003: Chromium aborts during start-up and never shows a window.
@@ -103,7 +103,7 @@ def test_slow_start_never_opens_a_second_interface(tmp_path, monkeypatch):
 
 
 def test_failed_launch_falls_back_immediately(tmp_path, monkeypatch):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     fallback = Mock()
     monkeypatch.setattr(desktop_browser.webbrowser, "open", fallback)
@@ -116,7 +116,7 @@ def test_failed_launch_falls_back_immediately(tmp_path, monkeypatch):
 
 
 def test_browser_outside_the_usual_folders_is_found_through_app_paths(tmp_path, monkeypatch):
-    from app import desktop_browser
+    from app.adapters.inbound.desktop import desktop_browser
 
     chrome = tmp_path / "Firma" / "chrome.exe"
     chrome.parent.mkdir()
@@ -150,7 +150,7 @@ def test_browser_outside_the_usual_folders_is_found_through_app_paths(tmp_path, 
 
 
 def test_cancelled_native_exit_keeps_the_application_and_browser_open(monkeypatch):
-    from app.desktop_ui import DesktopWindow
+    from app.adapters.inbound.desktop.desktop_ui import DesktopWindow
 
     window = DesktopWindow.__new__(DesktopWindow)
     window.root = object()
@@ -158,7 +158,9 @@ def test_cancelled_native_exit_keeps_the_application_and_browser_open(monkeypatc
     window.service = SimpleNamespace(
         stopping=False, busy=lambda: True, stop=stop, bridge=SimpleNamespace(stop_state="pending")
     )
-    monkeypatch.setattr("app.desktop_ui.messagebox.askyesno", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        "app.adapters.inbound.desktop.desktop_ui.messagebox.askyesno", lambda *args, **kwargs: False
+    )
     window.close()
     stop.assert_not_called()
     assert window.service.bridge.stop_state == "cancelled"

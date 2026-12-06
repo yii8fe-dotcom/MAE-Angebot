@@ -248,7 +248,7 @@ def _save_result(path, report):
 
 def run_probe(profile, output, options):
     """Use only the existing local profile login; never load a project store."""
-    from app.desktop_runtime import InstanceLock, prepare
+    from app.adapters.inbound.desktop.desktop_runtime import InstanceLock, prepare
 
     profile = Path(profile).resolve()
     lock = InstanceLock(profile)

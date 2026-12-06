@@ -81,7 +81,7 @@ def main():
             ),
         )
     if args.self_test:
-        from app.desktop_diagnostics import self_test
+        from app.adapters.inbound.desktop.desktop_diagnostics import self_test
 
         result = self_test()
         if args.result:
@@ -91,7 +91,12 @@ def main():
         return 0 if result["ok"] else 1
     lock = service = None
     try:
-        from app.desktop_runtime import DesktopServer, InstanceLock, configure_logging, prepare
+        from app.adapters.inbound.desktop.desktop_runtime import (
+            DesktopServer,
+            InstanceLock,
+            configure_logging,
+            prepare,
+        )
 
         profile = args.profile_dir.resolve()
         lock = InstanceLock(profile)
@@ -114,7 +119,7 @@ def main():
             return 0
         configure_logging(profile)
         prepare(profile)
-        from app.frontend_assets import verify_bundle
+        from app.adapters.inbound.desktop.frontend_assets import verify_bundle
 
         verify_bundle(resource_root(), check_sources=False)
         service = DesktopServer(profile)
@@ -136,7 +141,7 @@ def main():
                 except queue.Empty:
                     pass
             return 1 if service.error else 0
-        from app.desktop_ui import DesktopWindow
+        from app.adapters.inbound.desktop.desktop_ui import DesktopWindow
 
         DesktopWindow(service, lock, open_browser=not args.no_browser).run()
         return 1 if service.error else 0

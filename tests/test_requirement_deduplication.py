@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 from test_evidence_pipeline import FakeModel, fixture_project
 
+from app.adapters.inbound.api.project_view import project_view
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
 from app.application.analysis.pipeline.requirement_deduplication import (
@@ -25,7 +26,6 @@ from app.domain.evidence_models import (
     RequirementDeduplicationResponse,
 )
 from app.domain.models import Result, Section
-from app.project_view import project_view
 
 
 def requirement(identifier, text, conditions=""):

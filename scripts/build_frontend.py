@@ -202,7 +202,7 @@ def publish(stage: Path, target: Path) -> None:
 def build(root: Path = ROOT) -> Path:
     root = root.resolve()
     sys.path.insert(0, str(ROOT))
-    from app.frontend_assets import source_digest
+    from app.adapters.inbound.desktop.frontend_assets import source_digest
 
     before = source_digest(root)
     lock = json.loads((root / "config/frontend-build.lock.json").read_text(encoding="utf-8"))

@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Request, UploadFile
 from pydantic import BaseModel
 
+from app.adapters.inbound.api.projects import read_upload
 from app.adapters.outbound.documents.matrix_import import create_configuration, import_matrix
 from app.adapters.outbound.persistence.matrix_standard import (
     standard_configuration,
@@ -27,7 +28,6 @@ from app.domain.scoring_defaults import (
     DEFAULT_SCORING_RUBRIC,
     normalize_rubric_provenance,
 )
-from app.routes.projects import read_upload
 
 router = APIRouter()
 
