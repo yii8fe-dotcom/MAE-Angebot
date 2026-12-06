@@ -206,7 +206,9 @@ MAE-Angebotsvergleich/
       - Kalan: `live_activity ↔ structured_tasks` (hata sınıfları). Sınıfları taşımak
         `_TRUSTED_MODULES` yüzünden teşhis çıktısını değiştirir; Aşama 6'da `structured_tasks`
         bölünürken çözülecek
-- [ ] `documents ↔ pdf_assets` döngüsü çözülür
+- [x] `documents ↔ pdf_assets` döngüsü kırıldı: `MAX_FILE_BYTES` ve `clean_name` →
+      yeni `document_files.py`. `documents → pdf_assets` fonksiyon içi import'u bilerek kaldı
+      (`store.DATA_DIR` profil hazırlanmadan okunmamalı)
 - [ ] Mimari testindeki izin listesi küçülür
 
 ### Aşama 2 – Backend'i alt paketlere taşı

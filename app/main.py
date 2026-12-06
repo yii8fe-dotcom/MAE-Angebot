@@ -11,7 +11,7 @@ from .chat_store import ChatStore
 from .demo import create_demo
 from .desktop_bridge import router as desktop_router
 from .diagnostics import flush_diagnostics
-from .documents import MAX_FILE_BYTES
+from .document_files import MAX_FILE_BYTES
 from .engine import Engine
 from .matrix_standard import MatrixStandardStore
 from .portable_run import open_store

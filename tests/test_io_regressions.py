@@ -13,7 +13,8 @@ from test_evaluation_export import evaluated_project, read
 from test_extractor import canonical
 from test_semantic_documents import image_word
 
-from app.documents import clean_name, read_catalog, read_document
+from app.document_files import clean_name
+from app.documents import read_catalog, read_document
 from app.evaluation_export import evaluation_workbook
 from app.evidence_models import SourceCitation
 from app.extractor_adapter import canonical_sections

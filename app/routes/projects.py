@@ -11,7 +11,8 @@ from pydantic import TypeAdapter
 from .. import live_activity
 from ..decision import validate_weights
 from ..demo import create_demo
-from ..documents import MAX_FILE_BYTES, clean_name, make_doc, read_catalog, read_document
+from ..document_files import MAX_FILE_BYTES, clean_name
+from ..documents import make_doc, read_catalog, read_document
 from ..matrix_import import create_configuration, import_matrix
 from ..matrix_models import ManualRequirement, WeightScenario
 from ..models import Project, Section, Supplier

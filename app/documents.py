@@ -10,23 +10,11 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 from openpyxl.utils import range_boundaries
 
+from .document_files import MAX_FILE_BYTES, clean_name
 from .models import Document, Requirement, Section
 
-MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_TEXT_CHARS = 5_000_000
 MAX_REQUIREMENTS = 250
-MAX_NAME_LENGTH = 180
-
-
-def clean_name(name: str) -> str:
-    base = Path(name.replace("\\", "/")).name or "Dokument"
-    if len(base) <= MAX_NAME_LENGTH:
-        return base
-    # Shorten the stem, never the file type: readers and resume logic depend on it.
-    suffix = Path(base).suffix
-    if not suffix or len(suffix) > 16:
-        return base[:MAX_NAME_LENGTH]
-    return base[: MAX_NAME_LENGTH - len(suffix)] + suffix
 
 
 _EXCEL_ESCAPE = re.compile(r"_x(00[01][0-9A-Fa-f])_")  # Excel's escape for C0 characters
