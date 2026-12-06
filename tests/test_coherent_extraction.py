@@ -6,10 +6,10 @@ import json
 import pytest
 from test_evidence_pipeline import fixture_project
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.models import Section
 from app.evidence_pipeline import run_evidence_pipeline
 from app.prompt_registry import EXTRACT, SYSTEM_POLICY_VERSION, prompt_version
-from app.store import ProjectStore
 
 
 def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):

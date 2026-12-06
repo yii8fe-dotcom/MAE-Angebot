@@ -15,13 +15,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.copilot_adapter import friendly_error, new_client, stop_client
-from app.copilot_models import available_models, model_limits, validate_options
+from app.adapters.outbound.copilot.copilot_adapter import friendly_error, new_client, stop_client
+from app.adapters.outbound.copilot.copilot_models import (
+    available_models,
+    model_limits,
+    validate_options,
+)
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.criterion_mapping import map_requirements
 from app.domain.evidence_models import AtomicRequirementRecord
 from app.domain.models import Project, Run
 from app.retrieval import fingerprint
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 DEFAULT_FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/mapping_evaluation.json"

@@ -9,7 +9,10 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from app.copilot_models import resolve_budgets, task_timeout
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets, task_timeout
+from app.adapters.outbound.documents.documents import read_document
+from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.document_structure import (
     REJECTED_ELEMENT,
     decode_structure,
@@ -20,7 +23,6 @@ from app.document_structure import (
     structure_payload,
     validate_structure,
 )
-from app.documents import read_document
 from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
 from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
 from app.evidence_pipeline import run_evidence_pipeline
@@ -31,9 +33,7 @@ from app.retrieval import (
     validate_citations,
 )
 from app.routes.projects import preserve_original
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner, isolated_json_call
-from app.word_reader import WORD_IMPORT_VERSION
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

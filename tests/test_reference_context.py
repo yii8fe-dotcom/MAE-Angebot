@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from test_evidence_pipeline import fixture_project
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.evidence_models import (
     DocumentGroup,
     DocumentStructurePlan,
@@ -18,7 +19,6 @@ from app.evidence_pipeline import (
 )
 from app.pipeline_common import validate_packet
 from app.retrieval import document_fragments, fingerprint
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

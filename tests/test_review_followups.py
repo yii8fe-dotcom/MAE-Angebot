@@ -6,16 +6,16 @@ from test_evidence_pipeline import FakeModel, fixture_project
 from test_extractor import canonical
 from test_io_regressions import catalog_xlsx, project_with, stored_extractor
 
+from app.adapters.outbound.documents.documents import read_catalog, read_document
+from app.adapters.outbound.documents.extractor_adapter import block_text
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.catalogue_comparison import current_human_review
 from app.demo import create_demo
 from app.document_structure import UNCHECKED_SEAM, structure_documents
-from app.documents import read_catalog, read_document
 from app.domain.models import Evidence, Result, Section
-from app.extractor_adapter import block_text
 from app.preprocessing import prepare_documents
 from app.processing_issues import open_issues
 from app.retrieval import review_source_fingerprint
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

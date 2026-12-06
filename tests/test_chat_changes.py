@@ -5,6 +5,7 @@ import json
 import pytest
 from test_scoring import project_fixture
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.catalogue_comparison import current_human_review, output_receipt, pair_key
 from app.chat_changes import (
     ChangeError,
@@ -16,7 +17,6 @@ from app.chat_changes import (
 from app.domain.evidence_models import ComparisonReceipt
 from app.domain.matrix_models import ScoreReview
 from app.domain.models import ConditionResult
-from app.store import ProjectStore
 
 
 def stored(tmp_path, status="completed", project=None):

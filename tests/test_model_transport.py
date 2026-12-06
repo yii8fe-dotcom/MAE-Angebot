@@ -24,13 +24,17 @@ from copilot.generated.rpc import (
 )
 from websockets.asyncio.server import serve
 
-from app import copilot_adapter, model_transport
+from app.adapters.outbound.copilot import copilot_adapter, model_transport
+from app.adapters.outbound.copilot.model_transport import (
+    ModelTransport,
+    current_transport_status,
+    transport_report,
+)
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_transport import (
     empty_transport,
     summarize_transports,
 )
-from app.model_transport import ModelTransport, current_transport_status, transport_report
 from app.structured_tasks import provider_failure_reason
 
 TOKEN = "PRIVATE_FIXTURE_TOKEN"
@@ -812,7 +816,7 @@ def test_proxy_resolution_matches_the_users_proxy_test(monkeypatch, registry):
 def test_http_transport_trusts_the_system_certificate_store(monkeypatch):
     import ssl
 
-    from app import model_transport
+    from app.adapters.outbound.copilot import model_transport
 
     created = []
 

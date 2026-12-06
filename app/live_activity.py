@@ -271,7 +271,7 @@ class LiveCall:
             if isinstance(error, (asyncio.CancelledError, PauseRequested)):
                 self.feed.add("info", "Modellaufruf abgebrochen", call=self)
                 return
-            from app.copilot_adapter import friendly_error
+            from app.adapters.outbound.copilot.copilot_adapter import friendly_error
 
             seconds = round((_now() - self.started) / 1000)
             with self.feed.lock:
@@ -583,7 +583,7 @@ class LiveFeed:
         if self.client is None or self.finished is not None:
             return None
         try:
-            from app.model_transport import current_transport_status
+            from app.adapters.outbound.copilot.model_transport import current_transport_status
 
             status = current_transport_status(self.client)
         except Exception:  # noqa: BLE001 — optional detail of the live view

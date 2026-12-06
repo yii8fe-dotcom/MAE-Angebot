@@ -1481,7 +1481,7 @@ class Operation:
             if "timeout_seconds" in self.metadata:
                 self.metadata["timeout"] = {
                     "configured_seconds": self.metadata["timeout_seconds"],
-                    "configuration_source": "app.copilot_models.task_timeout"
+                    "configuration_source": "app.adapters.outbound.copilot.copilot_models.task_timeout"
                     if self.name == "send_and_wait"
                     else "application_call_site",
                     "enforcing_layer": "sdk.send_and_wait"

@@ -3,8 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
-from app.connection_test import connection_test
-from app.copilot_adapter import configured
+from app.adapters.outbound.copilot.connection_test import connection_test
+from app.adapters.outbound.copilot.copilot_adapter import configured
 from app.domain.assessment_validation import validate_assessment
 from app.domain.models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
 from app.infrastructure.response_validation import RequiredText

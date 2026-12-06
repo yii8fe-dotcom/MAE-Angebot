@@ -188,7 +188,7 @@ def test_a_second_start_warns_when_an_older_release_still_runs(running, own, war
 
 
 def test_runtime_permission_error_is_explained_without_exposing_paths():
-    from app.copilot_adapter import friendly_error
+    from app.adapters.outbound.copilot.copilot_adapter import friendly_error
 
     assert "Windows" in friendly_error(PermissionError("private-path"))
     assert "private-path" not in friendly_error(PermissionError("private-path"))

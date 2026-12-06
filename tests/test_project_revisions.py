@@ -6,10 +6,10 @@ from threading import Barrier
 import pytest
 from test_matrix_api import import_project, seed_evidence
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.matrix_models import MandatoryReview
 from app.domain.models import Project
 from app.project_changes import record_change
-from app.store import ProjectStore
 
 
 def upload_document(

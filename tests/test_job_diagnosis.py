@@ -398,7 +398,8 @@ def test_offline_validation_preserves_safe_details_and_original_database(
 
 
 def install_client(monkeypatch, response, calls, *, busy=False):
-    from app import copilot_adapter, copilot_models, desktop_runtime, structured_tasks
+    from app import desktop_runtime, structured_tasks
+    from app.adapters.outbound.copilot import copilot_adapter, copilot_models
 
     class Lock:
         def __init__(self, *_):

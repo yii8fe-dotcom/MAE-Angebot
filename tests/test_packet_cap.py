@@ -13,7 +13,8 @@ from test_criterion_mapping import atomic, candidates, unmapped
 from test_evidence_pipeline import FakeModel
 from test_large_offers import PartClient
 
-from app.copilot_models import resolve_budgets
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.criterion_mapping import map_requirements
 from app.document_structure import SourceBundle, source_units, structure_document
 from app.domain.evidence_models import ReferenceResponse
@@ -23,7 +24,6 @@ from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededErr
 from app.processing_issues import open_issues
 from app.prompt_registry import SYSTEM
 from app.scoring import propose_scores
-from app.store import ProjectStore
 from app.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner, TaskBudget, make_prompt
 from app.vision_reader import WordImageReading, validate_word_reading, validated_visual
 

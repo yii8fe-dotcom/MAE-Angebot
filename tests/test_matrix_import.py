@@ -5,7 +5,7 @@ import pytest
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
-from app.matrix_import import create_configuration, import_matrix
+from app.adapters.outbound.documents.matrix_import import create_configuration, import_matrix
 
 COUNTS = [
     (4, 3, 5, 8),

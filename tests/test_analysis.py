@@ -4,13 +4,13 @@ import io
 import pytest
 from openpyxl import load_workbook
 
+from app.adapters.outbound.persistence.store import ProjectStore
+from app.adapters.outbound.reporting.exports import export_workbook, safe_cell
 from app.demo import create_demo, demo_assessment
 from app.domain.assessment_validation import validate_assessment
 from app.domain.models import Assessment, StartRequest
 from app.engine import Engine
-from app.exports import export_workbook, safe_cell
 from app.prompts import build_prompt
-from app.store import ProjectStore
 
 
 def test_demo_pause_resume_complete_and_persistent(tmp_path):
@@ -102,8 +102,8 @@ def test_spreadsheet_formulas_are_literal_and_never_truncated():
 
     from openpyxl import load_workbook
 
+    from app.adapters.outbound.reporting.exports import catalog_workbook
     from app.demo import create_demo
-    from app.exports import catalog_workbook
 
     assert safe_cell("=HYPERLINK(1)").startswith("'=")
     # Control characters Excel cannot store no longer fail the whole export.

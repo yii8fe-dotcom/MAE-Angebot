@@ -189,7 +189,7 @@ def hydrate_empty_data(directory, bundle=None):
 
 def open_store(directory=None, *, bundle=None):
     """Normal startup factory, shared by source and packaged desktop launches."""
-    from app.store import ProjectStore
+    from app.adapters.outbound.persistence.store import ProjectStore
 
     directory = Path(directory) if directory is not None else data_directory()
     hydrate_empty_data(directory, bundle)

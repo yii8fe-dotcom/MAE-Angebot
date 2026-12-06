@@ -9,19 +9,19 @@ from test_catalogue_comparison import project_fixture
 from test_evidence_pipeline import FakeModel
 from test_semantic_documents import W, p, word
 
+from app.adapters.outbound.documents.documents import read_document
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.document_structure import (
     source_units,
     structure_and_record,
     structure_document,
     structure_payload,
 )
-from app.documents import read_document
 from app.domain.evidence_models import OfferPartPlan
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 from app.offer_parts import OfferBlocks, offer_projection
 from app.processing_issues import open_issues
 from app.prompt_registry import SYSTEM
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

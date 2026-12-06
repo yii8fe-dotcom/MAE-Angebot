@@ -66,7 +66,7 @@ async def available_models(client):
     # The high-level list_models() currently drops context tiers and tier limits.
     from copilot.generated.rpc import ModelsListRequest
 
-    from app.model_transport import remember_model_catalogue
+    from app.adapters.outbound.copilot.model_transport import remember_model_catalogue
 
     # The token the runtime was started with (see new_client), so the catalogue
     # and the sessions of this client always use the same account.

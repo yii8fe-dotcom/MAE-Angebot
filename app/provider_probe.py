@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from app.copilot_models import available_models, task_timeout, validate_options
+from app.adapters.outbound.copilot.copilot_models import (
+    available_models,
+    task_timeout,
+    validate_options,
+)
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
 from app.infrastructure.probe_deadline import (
@@ -104,7 +108,7 @@ def _trace_environment(seconds):
 async def _execute(options, directory, project_id):
     # desktop_runtime.prepare must apply the chosen profile before the adapter imports
     # store.DATA_DIR. No ProjectStore or document loader is instantiated here.
-    from app.copilot_adapter import new_client, start_client, stop_client
+    from app.adapters.outbound.copilot.copilot_adapter import new_client, start_client, stop_client
 
     client = None
     result = {"status": "failed", "calls": [], "issue": None}

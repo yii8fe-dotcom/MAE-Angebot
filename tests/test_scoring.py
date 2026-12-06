@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from app.copilot_models import resolve_budgets
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.domain.matrix_models import (
     Criterion,
     MaterialProfile,

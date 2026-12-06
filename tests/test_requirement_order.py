@@ -5,6 +5,7 @@ import io
 from openpyxl import load_workbook
 from test_scoring import project_fixture
 
+from app.adapters.outbound.reporting.exports import catalog_workbook
 from app.domain.models import Evidence, Requirement, Section
 from app.domain.requirement_order import (
     display_order,
@@ -13,7 +14,6 @@ from app.domain.requirement_order import (
     short_references,
     source_locations,
 )
-from app.exports import catalog_workbook
 
 
 def requirement(identifier, *quotes):

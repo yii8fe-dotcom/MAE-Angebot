@@ -8,12 +8,12 @@ from test_catalogue_comparison import project_fixture
 from test_engine_completion import Client, run_project
 from test_provider_failure_scope import SDK_EXHAUSTED
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.document_structure import REJECTED_ELEMENT, structure_documents
 from app.evidence_pipeline import MANUAL_SOURCE
 from app.preprocessing import prepare_documents
 from app.processing_issues import open_issues
 from app.scoring import propose_scores
-from app.store import ProjectStore
 
 
 class StructureClient(Client):

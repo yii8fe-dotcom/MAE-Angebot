@@ -8,9 +8,9 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.documents import read_document
+from app.adapters.outbound.documents.documents import read_document
+from app.adapters.outbound.documents.pdf_assets import asset_dir, render_page
 from app.domain.models import Supplier
-from app.pdf_assets import asset_dir, render_page
 from app.project_changes import editable, invalidate, record_change, supplier_document_ids
 from app.routes.projects import preserve_original, read_upload
 
@@ -57,7 +57,7 @@ def word_image(project_id: str, document_id: str, image_id: str, request: Reques
 
     from PIL import Image
 
-    from app.word_reader import image_bytes
+    from app.adapters.outbound.documents.word_reader import image_bytes
 
     store = request.app.state.store
     document = next((d for d in store.get(project_id).documents if d.id == document_id), None)

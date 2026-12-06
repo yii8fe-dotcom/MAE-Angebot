@@ -9,12 +9,12 @@ import asyncio
 
 from test_evidence_pipeline import FakeModel, fixture_project
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.document_structure import REJECTED_ELEMENT, UNCHECKED_SEAM, structure_documents
 from app.domain.evidence_models import AtomicRequirementRecord, SourceCitation
 from app.domain.models import Result, Section
 from app.evidence_pipeline import _map_requirements, explicit_catalogue
 from app.requirement_deduplication import deduplicate_requirements
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 PARAGRAPH = "Die Anlage muss die Taktzeit einhalten. " * 10 + "\n\n"

@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
 
 from import_evaluation_layout import import_layout
 
-from app.matrix_import import create_configuration, import_matrix
+from app.adapters.outbound.documents.matrix_import import create_configuration, import_matrix
 
 
 def main():

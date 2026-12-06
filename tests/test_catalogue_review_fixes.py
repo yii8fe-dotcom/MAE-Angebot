@@ -14,11 +14,11 @@ from types import SimpleNamespace
 import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.assessment_validation import validate_assessment
 from app.domain.models import Evidence, Result, now
 from app.processing_issues import open_issues
 from app.retrieval import review_source_fingerprint
-from app.store import ProjectStore
 from app.structured_tasks import (
     ProviderTaskError,
     StructuredTaskRunner,
@@ -348,9 +348,9 @@ def test_successful_packet_resets_outage_counter(tmp_path):
 def test_export_tables_have_data_rows_and_no_overlapping_sheet_filter():
     from openpyxl import load_workbook
 
+    from app.adapters.outbound.reporting.exports import export_workbook
+    from app.adapters.outbound.reporting.report_contract import validate_contract
     from app.demo import create_demo
-    from app.exports import export_workbook
-    from app.report_contract import validate_contract
 
     data = export_workbook(create_demo())
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -383,6 +383,6 @@ def test_export_tables_have_data_rows_and_no_overlapping_sheet_filter():
     ],
 )
 def test_friendly_error_classifies_context_before_access(message, expected):
-    from app.copilot_adapter import friendly_error
+    from app.adapters.outbound.copilot.copilot_adapter import friendly_error
 
     assert expected in friendly_error(Exception(message))

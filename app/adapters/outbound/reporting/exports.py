@@ -240,12 +240,15 @@ def export_workbook(project):
         ]
     )
     style_sheet(sources, [45, 25, 70, 100, 26, 28, 24])
-    from app.matrix_export import append_evidence_sheets, append_matrix_sheets
+    from app.adapters.outbound.reporting.matrix_export import (
+        append_evidence_sheets,
+        append_matrix_sheets,
+    )
 
     append_matrix_sheets(book, project, write, style_sheet)
     append_evidence_sheets(book, project, write, style_sheet)
-    from app.matrix_export import append_pipeline_audit
-    from app.report_contract import apply_contract
+    from app.adapters.outbound.reporting.matrix_export import append_pipeline_audit
+    from app.adapters.outbound.reporting.report_contract import apply_contract
 
     append_pipeline_audit(book, project, write, style_sheet)
     if "Langtexte" in book.sheetnames:

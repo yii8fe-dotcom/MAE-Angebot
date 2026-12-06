@@ -31,7 +31,7 @@ from websockets.exceptions import (
 )
 from websockets.frames import Frame
 
-from app import system_proxy
+from app.adapters.outbound.copilot import system_proxy
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_transport import empty_transport, transport_verdict
 

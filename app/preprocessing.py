@@ -1,11 +1,11 @@
-from app.copilot_models import session_options
-from app.domain.models import Section
-from app.extractor_adapter import (
+from app.adapters.outbound.copilot.copilot_models import session_options
+from app.adapters.outbound.documents.extractor_adapter import (
     canonical_read_complete,
     extract_document,
     replace_extractor_warnings,
     stored_extraction_current,
 )
+from app.domain.models import Section
 from app.infrastructure.diagnostics.diagnostics import operation, record
 from app.infrastructure.work_pool import PauseRequested
 from app.processing_issues import deferred_unit, note_issue, resolve_issue

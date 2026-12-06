@@ -2,7 +2,7 @@ import asyncio
 import json
 from uuid import uuid4
 
-from app.copilot_adapter import stop_client
+from app.adapters.outbound.copilot.copilot_adapter import stop_client
 from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics, operation
 
 

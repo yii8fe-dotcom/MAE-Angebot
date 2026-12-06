@@ -10,12 +10,12 @@ from test_ws_bridge import Upstream, local_only, responses_request, send, sse_ev
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
-from app import model_transport
+from app.adapters.outbound.copilot import model_transport
+from app.adapters.outbound.copilot.model_transport import ModelTransport
 from app.infrastructure.diagnostics.diagnostic_transport import (
     empty_transport,
     summarize_transports,
 )
-from app.model_transport import ModelTransport
 
 
 class Silent(Upstream):

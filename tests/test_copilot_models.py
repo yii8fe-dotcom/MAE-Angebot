@@ -4,12 +4,17 @@ from types import SimpleNamespace
 import pytest
 from copilot.generated.rpc import Model
 
-from app.copilot_adapter import check_connection
-from app.copilot_models import available_models, model_choice, model_limits, validate_options
+from app.adapters.outbound.copilot.copilot_adapter import check_connection
+from app.adapters.outbound.copilot.copilot_models import (
+    available_models,
+    model_choice,
+    model_limits,
+    validate_options,
+)
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.domain.models import StartRequest
 from app.engine import Engine
-from app.store import ProjectStore
 from app.structured_tasks import isolated_json_call
 
 
@@ -119,7 +124,7 @@ def test_auto_only_explains_the_student_plan_without_inventing_options(monkeypat
         ]
     )
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
-    monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
+    monkeypatch.setattr("app.adapters.outbound.copilot.copilot_adapter.new_client", lambda: client)
     result = asyncio.run(check_connection())
     assert result["connected"] is True and result["catalogue_available"] is False
     assert "nur Auto" in result["message"]
@@ -142,8 +147,8 @@ def test_token_is_tested_with_copilot_even_if_the_runtime_reports_no_login(monke
 
     client = NoRuntimeLogin([model_fixture()])
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
-    monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
-    with caplog.at_level("INFO", logger="app.copilot_adapter"):
+    monkeypatch.setattr("app.adapters.outbound.copilot.copilot_adapter.new_client", lambda: client)
+    with caplog.at_level("INFO", logger="app.adapters.outbound.copilot.copilot_adapter"):
         result = asyncio.run(check_connection())
     assert result["connected"] is True
     assert result["message"] == "GitHub Copilot ist verbunden."
@@ -161,7 +166,7 @@ def test_token_rejected_by_copilot_reports_the_access_refusal(monkeypatch):
 
     client = Rejecting([])
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "test-credential")
-    monkeypatch.setattr("app.copilot_adapter.new_client", lambda: client)
+    monkeypatch.setattr("app.adapters.outbound.copilot.copilot_adapter.new_client", lambda: client)
     result = asyncio.run(check_connection())
     assert result["connected"] is False
     assert result["message"].startswith("Copilot lehnt den Zugriff ab.")
@@ -190,7 +195,7 @@ def test_token_rejected_by_copilot_reports_the_access_refusal(monkeypatch):
     ],
 )
 def test_friendly_error_names_the_real_cause(message, expected):
-    from app.copilot_adapter import friendly_error
+    from app.adapters.outbound.copilot.copilot_adapter import friendly_error
 
     text = friendly_error(Exception(message))
     assert expected in text
@@ -207,7 +212,10 @@ def test_catalogue_uses_the_token_the_runtime_was_started_with(monkeypatch):
 
 
 def test_credential_generation_changes_with_the_token_and_reveals_nothing(monkeypatch):
-    from app.copilot_adapter import credential_generation, credential_stamp
+    from app.adapters.outbound.copilot.copilot_adapter import (
+        credential_generation,
+        credential_stamp,
+    )
 
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", " first-credential ")
     first = credential_generation()
@@ -276,7 +284,7 @@ def test_creation_failure_is_sanitized(monkeypatch):
     def fail():
         raise RuntimeError("failed test-credential")
 
-    monkeypatch.setattr("app.copilot_adapter.new_client", fail)
+    monkeypatch.setattr("app.adapters.outbound.copilot.copilot_adapter.new_client", fail)
     result = asyncio.run(check_connection())
     assert not result["connected"]
     assert "test-credential" not in str(result)

@@ -2,8 +2,13 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
-from app.copilot_adapter import friendly_error, new_client, start_client, stop_client
-from app.copilot_models import (
+from app.adapters.outbound.copilot.copilot_adapter import (
+    friendly_error,
+    new_client,
+    start_client,
+    stop_client,
+)
+from app.adapters.outbound.copilot.copilot_models import (
     available_models,
     model_limits,
     resolve_budgets,
@@ -90,7 +95,7 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
 
 
 def word_reimports(project: Project, pipeline_changed: bool):
-    from app.word_reader import WORD_IMPORT_VERSION
+    from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
 
     return [
         document
@@ -204,8 +209,8 @@ class Engine:
         before = project.model_copy(deep=True)
         archive_reason = None
         if request.mode == "copilot":
-            from app.documents import read_document
-            from app.word_reader import original_word_bytes
+            from app.adapters.outbound.documents.documents import read_document
+            from app.adapters.outbound.documents.word_reader import original_word_bytes
 
             reparsed = {}
             change = settings_change(project, request)

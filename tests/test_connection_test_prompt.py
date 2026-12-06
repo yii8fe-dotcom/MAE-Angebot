@@ -3,7 +3,11 @@
 import re
 from types import SimpleNamespace
 
-from app.connection_test import CHAIN_STEPS, probe_options, synthetic_prompt
+from app.adapters.outbound.copilot.connection_test import (
+    CHAIN_STEPS,
+    probe_options,
+    synthetic_prompt,
+)
 
 
 def model(efforts):

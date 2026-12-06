@@ -4,15 +4,15 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
+from app.adapters.outbound.persistence.store import ProjectStore
+from app.adapters.outbound.reporting.exports import catalog_workbook
 from app.demo import create_demo
-from app.exports import catalog_workbook
-from app.store import ProjectStore
 
 
 @pytest.fixture(autouse=True)
 def no_machine_network_checks(monkeypatch):
     """Tests never evaluate this computer's proxy script, probe GitHub or keep check logs."""
-    from app import connection_trace, system_proxy
+    from app.adapters.outbound.copilot import connection_trace, system_proxy
 
     async def no_probes(token, proxy):
         return None

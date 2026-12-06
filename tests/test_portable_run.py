@@ -5,10 +5,10 @@ import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.outbound.persistence.portable_run import digest, hydrate_empty_data, open_store
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.evidence_models import EvidenceJob
 from app.domain.models import Document, Project, Section
-from app.portable_run import digest, hydrate_empty_data, open_store
-from app.store import ProjectStore
 
 
 def recorded_bundle(tmp_path):
@@ -143,7 +143,8 @@ def test_corrupt_archive_never_publishes_a_partial_data_directory(tmp_path):
 
 
 def test_normal_application_start_loads_archive_without_model_calls(tmp_path, monkeypatch):
-    from app import engine, main, portable_run
+    from app import engine, main
+    from app.adapters.outbound.persistence import portable_run
 
     bundle, expected = recorded_bundle(tmp_path)
     data = tmp_path / "data"

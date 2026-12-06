@@ -53,7 +53,7 @@ def drop_foreign_github_environment() -> list[str]:
 def prepare(profile: Path):
     profile.mkdir(parents=True, exist_ok=True)
     removed = drop_foreign_github_environment()
-    from app.connection_trace import remember_dropped_environment
+    from app.adapters.outbound.copilot.connection_trace import remember_dropped_environment
 
     remember_dropped_environment(removed)
     if removed:
@@ -264,7 +264,7 @@ class DesktopServer:
             self.settings.apply()
 
     def check_connection(self):
-        from app.copilot_adapter import check_connection
+        from app.adapters.outbound.copilot.copilot_adapter import check_connection
 
         self.connection_check = asyncio.run_coroutine_threadsafe(
             check_connection("settings_window"), self.loop

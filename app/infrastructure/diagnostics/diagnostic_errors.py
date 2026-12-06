@@ -818,10 +818,10 @@ _TRUSTED_MODULES = {
     "app.structured_tasks",
     "app.infrastructure.work_pool",
     "app.preprocessing",
-    "app.copilot_adapter",
+    "app.adapters.outbound.copilot.copilot_adapter",
     "app.infrastructure.budgeting",
     "app.chat",
-    "app.extractor_adapter",
+    "app.adapters.outbound.documents.extractor_adapter",
     "app.infrastructure.diagnostics.diagnostics",
     "app.infrastructure.diagnostics.diagnostic_errors",
 }

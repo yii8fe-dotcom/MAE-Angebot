@@ -7,14 +7,14 @@ import pytest
 from test_copilot_models import CatalogueClient, model_fixture
 from test_output_budget import UsageClient, project
 
-from app.copilot_models import resolve_budgets
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.models import Run, StartRequest
 from app.engine import Engine
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY
 from app.job_diagnosis import validate_response
-from app.store import ProjectStore
 from app.structured_tasks import (
     IncompleteTaskError,
     StructuredTaskRunner,

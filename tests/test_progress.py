@@ -1,6 +1,6 @@
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.project_view import progress_view, project_view
-from app.store import ProjectStore
 
 
 def test_progress_stamp_changes_only_on_checkpoint_and_survives_restart(tmp_path):

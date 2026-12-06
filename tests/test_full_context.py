@@ -10,6 +10,7 @@ import json
 
 from test_catalogue_comparison import project_fixture
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
     DocumentStructureResponse,
@@ -20,7 +21,6 @@ from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 from app.processing_issues import open_issues
 from app.prompt_registry import DEDUPLICATE, STRUCTURE
 from app.requirement_deduplication import deduplicate_requirements
-from app.store import ProjectStore
 from app.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner
 
 

@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.outbound.documents.documents import read_document
+from app.adapters.outbound.documents.pdf_assets import render_page
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
-from app.documents import read_document
 from app.domain.models import Evidence, Result, StartRequest
 from app.engine import Engine
-from app.pdf_assets import render_page
-from app.store import ProjectStore
 from app.vision_reader import parse_page_reading, read_page
 
 
@@ -329,8 +329,8 @@ def test_provider_vision_value_error_is_sanitized(scan_pdf, tmp_path):
 def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypatch):
     from test_evidence_pipeline import fixture_project
 
+    from app.adapters.outbound.documents.pdf_assets import PageRenderError
     from app.domain.models import Section
-    from app.pdf_assets import PageRenderError
     from app.preprocessing import prepare_documents
     from app.processing_issues import open_issues
 

@@ -613,7 +613,11 @@ def append_evidence_sheets(book, project, write, style):
 
 
 def append_pipeline_audit(book, project, write, style):
-    from app.report_contract import REPORT_SHA256, REPORT_VERSION, TABLES
+    from app.adapters.outbound.reporting.report_contract import (
+        REPORT_SHA256,
+        REPORT_VERSION,
+        TABLES,
+    )
 
     def new(name):
         sheet = book.create_sheet(name)

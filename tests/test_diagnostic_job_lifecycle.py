@@ -5,12 +5,12 @@ from uuid import uuid4
 
 import pytest
 
-from app.copilot_models import resolve_budgets
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.engine import Engine
 from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
-from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 PRIVATE = "private_provider_payload_marker"

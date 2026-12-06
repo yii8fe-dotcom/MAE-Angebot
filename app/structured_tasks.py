@@ -13,8 +13,8 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.copilot_adapter import session_transport_options
-from app.copilot_models import session_options, task_timeout
+from app.adapters.outbound.copilot.copilot_adapter import session_transport_options
+from app.adapters.outbound.copilot.copilot_models import session_options, task_timeout
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
 from app.domain.models import Run
 from app.infrastructure.budgeting import (
@@ -1302,7 +1302,7 @@ class StructuredTaskRunner:
                         )
                         job = job.model_copy(update={"provider_error_category": category})
                         if attempt == 2 or not transient_error(error, ambient=ambient):
-                            from app.copilot_adapter import friendly_error
+                            from app.adapters.outbound.copilot.copilot_adapter import friendly_error
 
                             reason = provider_failure_reason(error, ambient=ambient)
                             exhaustion = (

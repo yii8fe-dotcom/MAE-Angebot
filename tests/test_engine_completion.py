@@ -12,14 +12,14 @@ from test_provider_failure_scope import SDK_EXHAUSTED
 from test_scoring import project_fixture as scoring_project
 from test_vision import FakeClient as VisionClient
 
+from app.adapters.outbound.documents.pdf_assets import PageRenderError
+from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.models import Section, StartRequest
 from app.engine import Engine
-from app.pdf_assets import PageRenderError
 from app.preprocessing import prepare_documents
 from app.processing_issues import note_issue, open_issues
-from app.store import ProjectStore
 from app.structured_tasks import TaskValidationError
-from app.word_reader import WORD_IMPORT_VERSION
 
 
 class Client(CatalogueClient, VisionClient):

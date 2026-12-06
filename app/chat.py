@@ -20,9 +20,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.chat_changes import ChangeRequest, OutdatedChange, apply_changes, instructed
-from app.chat_context import AnalysisContext, source_key
-from app.copilot_adapter import (
+from app.adapters.outbound.copilot.copilot_adapter import (
     configured,
     credential_stamp,
     friendly_error,
@@ -31,7 +29,7 @@ from app.copilot_adapter import (
     start_client,
     stop_client,
 )
-from app.copilot_models import (
+from app.adapters.outbound.copilot.copilot_models import (
     available_models,
     model_limits,
     output_budget,
@@ -39,6 +37,8 @@ from app.copilot_models import (
     session_options,
     validate_options,
 )
+from app.chat_changes import ChangeRequest, OutdatedChange, apply_changes, instructed
+from app.chat_context import AnalysisContext, source_key
 from app.domain.models import now
 from app.infrastructure.budgeting import estimate_tokens
 

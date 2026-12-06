@@ -8,12 +8,12 @@ import pytest
 from copilot.generated.rpc import Model
 from copilot.tools import ToolInvocation
 
+from app.adapters.outbound.persistence.chat_store import ChatStore
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.chat import AnalysisChat, ChatRequest
 from app.chat_context import AnalysisContext, ReadRequest, SearchRequest, source_key
-from app.chat_store import ChatStore
 from app.demo import create_demo
 from app.domain.models import Result
-from app.store import ProjectStore
 
 NEWLINE = chr(10)
 TOKEN_A = "github_pat_" + "a" * 30

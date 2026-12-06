@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.catalogue_comparison import requirement_payload
 from app.comparison_sessions import SupplierConversation
 from app.domain.models import Run, StartRequest
@@ -16,7 +17,6 @@ from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
 from app.routes.downloads import diagnostics
-from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 
@@ -207,7 +207,7 @@ def test_excel_export_contains_packet_session_and_call_provenance(tmp_path):
 
     from openpyxl import load_workbook
 
-    from app.exports import export_workbook
+    from app.adapters.outbound.reporting.exports import export_workbook
 
     project = project_fixture(10)
     execute(project, FakeClient(), ProjectStore(tmp_path))

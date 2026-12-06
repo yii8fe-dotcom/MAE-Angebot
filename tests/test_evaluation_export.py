@@ -6,12 +6,17 @@ from zipfile import ZipFile
 import pytest
 from openpyxl import load_workbook
 
+from app.adapters.outbound.documents.matrix_import import REQUIRED_SHEETS, create_configuration
+from app.adapters.outbound.persistence.matrix_standard import bundled_template
+from app.adapters.outbound.reporting.evaluation_export import (
+    HEADERS,
+    NS,
+    _template_parts,
+    evaluation_workbook,
+)
 from app.demo import create_demo
 from app.domain.matrix_models import GROUPS, MandatoryReview, ScoreReview
 from app.domain.models import Supplier
-from app.evaluation_export import HEADERS, NS, _template_parts, evaluation_workbook
-from app.matrix_import import REQUIRED_SHEETS, create_configuration
-from app.matrix_standard import bundled_template
 
 
 def evaluated_project(profile="cgp-01", supplier_count=3):
@@ -286,11 +291,11 @@ def test_default_download_returns_original_layout_and_report_remains_available(c
 
 
 def test_report_names_long_criterion_texts_once_and_skips_restated_conditions():
+    from app.adapters.outbound.reporting.exports import export_workbook
+    from app.adapters.outbound.reporting.matrix_export import repeats_result
     from app.domain.evidence_models import ConditionResult
     from app.domain.models import Result
     from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
-    from app.exports import export_workbook
-    from app.matrix_export import repeats_result
 
     project = evaluated_project()
     report = read(export_workbook(project))

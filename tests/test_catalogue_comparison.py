@@ -6,12 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.catalogue_comparison import (
     compare_catalogue,
     plan_packets,
     run_catalogue_comparison,
 )
-from app.copilot_models import resolve_budgets
 from app.document_structure import SourceBundle, source_units, structure_payload
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
@@ -21,7 +22,6 @@ from app.offer_parts import offer_projection
 from app.pipeline_stages import run_stage
 from app.processing_issues import open_issues
 from app.retrieval import validate_citations
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

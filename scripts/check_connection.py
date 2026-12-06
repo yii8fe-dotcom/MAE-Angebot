@@ -19,7 +19,7 @@ from pathlib import Path
 def main():
     os.environ.setdefault("MAE_DATA_DIR", str(Path(tempfile.mkdtemp(prefix="mae-check-")) / "data"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from app.connection_trace import remember_dropped_environment
+    from app.adapters.outbound.copilot.connection_trace import remember_dropped_environment
     from app.desktop_runtime import drop_foreign_github_environment
 
     token = os.environ.get("COPILOT_GITHUB_TOKEN", "").strip()
@@ -36,7 +36,7 @@ def main():
     os.environ["COPILOT_GITHUB_TOKEN"] = token
     # The trace is printed below; the log would only repeat it.
     logging.basicConfig(level=logging.ERROR)
-    from app.copilot_adapter import check_connection
+    from app.adapters.outbound.copilot.copilot_adapter import check_connection
 
     print("Prüfe die Verbindung … (bis zu einer Minute)")
     result = asyncio.run(check_connection("terminal"))

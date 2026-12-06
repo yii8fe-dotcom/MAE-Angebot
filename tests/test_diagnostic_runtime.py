@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import copilot_adapter as adapter
+from app.adapters.outbound.copilot import copilot_adapter as adapter
 from app.infrastructure.diagnostics import diagnostic_runtime as runtime
 
 

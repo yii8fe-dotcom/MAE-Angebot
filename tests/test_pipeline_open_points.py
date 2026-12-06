@@ -10,8 +10,9 @@ import pytest
 from pydantic import ValidationError
 from test_scoring import Client, project_fixture
 
+from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.comparison_resolution import resolve_comparison, validate_resolution
-from app.copilot_models import resolve_budgets
 from app.document_structure import SourceBundle, source_units
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
@@ -29,7 +30,6 @@ from app.infrastructure.response_validation import json_content
 from app.processing_issues import open_issues
 from app.retrieval import fingerprint
 from app.scoring import PointResponse, _payload, propose_scores
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner, TaskBudget, make_prompt
 
 

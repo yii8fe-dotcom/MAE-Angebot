@@ -16,8 +16,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from app import connection_trace, copilot_adapter, system_proxy
-from app.copilot_adapter import check_connection, friendly_error, start_client
+from app.adapters.outbound.copilot import connection_trace, copilot_adapter, system_proxy
+from app.adapters.outbound.copilot.copilot_adapter import (
+    check_connection,
+    friendly_error,
+    start_client,
+)
 from tests.test_copilot_models import CatalogueClient, model_fixture
 
 TOKEN = "github_pat_" + "Q" * 22 + "_" + "Z" * 59

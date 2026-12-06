@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import engine as engine_module
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo, demo_assessment
 from app.desktop_bridge import DesktopBridge
 from app.desktop_settings import SettingsStore
@@ -16,7 +17,6 @@ from app.domain.models import StartRequest
 from app.engine import Engine
 from app.project_changes import record_change
 from app.project_view import comparison_diagnostics, comparison_progress, project_view
-from app.store import ProjectStore
 
 # --- Start checkpoint failure -------------------------------------------------------
 

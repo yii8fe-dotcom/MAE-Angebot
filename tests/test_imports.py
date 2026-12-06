@@ -3,7 +3,7 @@ import io
 import pytest
 from openpyxl import Workbook
 
-from app.documents import read_catalog, read_document
+from app.adapters.outbound.documents.documents import read_catalog, read_document
 
 
 def workbook(rows):

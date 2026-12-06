@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from app.documents import read_document
+from app.adapters.outbound.documents.documents import read_document
 
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 

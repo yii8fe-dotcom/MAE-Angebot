@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app.connection_test import connection_test
+from app.adapters.outbound.copilot.connection_test import connection_test
 from app.domain.models import StartRequest
 from app.routes import analysis
 

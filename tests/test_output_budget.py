@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.evidence_models import CriteriaMappingResponse, ReferenceResponse
 from app.domain.models import Project, Run
 from app.infrastructure.budgeting import BudgetExceededError
 from app.prompt_registry import PROMPTS
-from app.store import ProjectStore
 from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, make_prompt
 
 

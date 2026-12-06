@@ -3,12 +3,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.domain.models import StartRequest
 from app.engine import Engine, start_impact
 from app.project_changes import record_change
 from app.prompt_registry import prompt_version
-from app.store import ProjectStore
 
 
 def test_switch_to_batches_archives_and_retires_the_legacy_claim_index(tmp_path, monkeypatch):

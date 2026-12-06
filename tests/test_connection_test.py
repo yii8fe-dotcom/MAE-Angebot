@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app import connection_test as probe
+from app.adapters.outbound.copilot import connection_test as probe
 from app.infrastructure.diagnostics import diagnostics
 from app.routes import connection, downloads
 

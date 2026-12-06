@@ -4,6 +4,11 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from sys import maxsize
 
+from app.adapters.outbound.documents.word_reader import (
+    format_fields,
+    word_blocks,
+    word_blocks_for_span,
+)
 from app.domain.evidence_models import (
     DocumentGroup,
     DocumentStructurePlan,
@@ -22,7 +27,6 @@ from app.retrieval import (
     partition_text,
 )
 from app.structured_tasks import IncompleteTaskError, TaskValidationError, make_prompt
-from app.word_reader import format_fields, word_blocks, word_blocks_for_span
 
 REJECTED_ELEMENT = (
     "Für ein Originalelement wurde keine gültige Strukturierung geliefert; es bleibt als "

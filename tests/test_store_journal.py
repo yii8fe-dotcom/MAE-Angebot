@@ -3,10 +3,10 @@ import sqlite3
 
 import pytest
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.demo import create_demo
 from app.domain.evidence_models import CoverageRecord, EvidenceJob
 from app.project_view import project_view
-from app.store import ProjectStore
 
 
 def journal_project():

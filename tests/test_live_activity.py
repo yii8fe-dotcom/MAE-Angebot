@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import pytest
 
 from app import live_activity
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.models import Document, Project, Run, Supplier
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, record
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner, TaskValidationError, isolated_json_call
 
 
@@ -226,7 +226,9 @@ def test_transport_status_and_events_reach_the_live_view(monkeypatch):
         return {"in_use": "websocket", "open_websockets": 1, "last_pong_age_seconds": 3.0}
 
     monkeypatch.setitem(
-        sys.modules, "app.model_transport", SimpleNamespace(current_transport_status=status)
+        sys.modules,
+        "app.adapters.outbound.copilot.model_transport",
+        SimpleNamespace(current_transport_status=status),
     )
     client = object()
     with live_activity.live_run(item):

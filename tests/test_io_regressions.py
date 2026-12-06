@@ -13,18 +13,18 @@ from test_evaluation_export import evaluated_project, read
 from test_extractor import canonical
 from test_semantic_documents import image_word
 
-from app.document_files import clean_name
-from app.documents import read_catalog, read_document
+from app.adapters.outbound.documents.document_files import clean_name
+from app.adapters.outbound.documents.documents import read_catalog, read_document
+from app.adapters.outbound.documents.extractor_adapter import canonical_sections
+from app.adapters.outbound.documents.pdf_assets import asset_dir
+from app.adapters.outbound.persistence.store import ProjectStore
+from app.adapters.outbound.reporting.evaluation_export import evaluation_workbook
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Project, Run
-from app.evaluation_export import evaluation_workbook
-from app.extractor_adapter import canonical_sections
-from app.pdf_assets import asset_dir
 from app.preprocessing import prepare_documents
 from app.processing_issues import issue_key
 from app.retrieval import document_fragments, validate_citations
 from app.routes.projects import preserve_original
-from app.store import ProjectStore
 from app.structured_tasks import ProviderTaskError
 from app.vision_reader import PageReading, WordImageReading
 

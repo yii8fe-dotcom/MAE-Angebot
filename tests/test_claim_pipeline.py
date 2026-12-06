@@ -3,11 +3,11 @@ import asyncio
 import pytest
 from test_evidence_pipeline import fixture_project
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.claim_pipeline import extract_claims, route_claims, validate_routes
 from app.domain.evidence_models import ClaimRoutingResponse, OfferClaim, SourceCitation
 from app.domain.models import Requirement
 from app.retrieval import document_fragments
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

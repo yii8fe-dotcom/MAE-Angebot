@@ -4,16 +4,16 @@ import hashlib
 import httpx
 import pytest
 
-from app.documents import read_document
-from app.domain.models import Document, Project, Run
-from app.extractor_adapter import (
+from app.adapters.outbound.documents.documents import read_document
+from app.adapters.outbound.documents.extractor_adapter import (
     canonical_read_complete,
     canonical_sections,
     extract_document,
     extractor_url,
 )
+from app.adapters.outbound.persistence.store import ProjectStore
+from app.domain.models import Document, Project, Run
 from app.preprocessing import prepare_documents
-from app.store import ProjectStore
 
 
 def canonical(doc):
@@ -92,7 +92,7 @@ def test_adapter_uses_existing_job_contract(scan_pdf, tmp_path, monkeypatch, par
 
     original_client = httpx.AsyncClient
     monkeypatch.setattr(
-        "app.extractor_adapter.httpx.AsyncClient",
+        "app.adapters.outbound.documents.extractor_adapter.httpx.AsyncClient",
         lambda **kw: original_client(**kw, transport=httpx.MockTransport(handle)),
     )
     monkeypatch.setenv("PDF_EXTRACTOR_URL", "http://127.0.0.1:8001")
@@ -190,7 +190,7 @@ def test_cancellation_reaches_extractor(scan_pdf, tmp_path, monkeypatch):
 
     original = httpx.AsyncClient
     monkeypatch.setattr(
-        "app.extractor_adapter.httpx.AsyncClient",
+        "app.adapters.outbound.documents.extractor_adapter.httpx.AsyncClient",
         lambda **kw: original(**kw, transport=httpx.MockTransport(handle)),
     )
     monkeypatch.setenv("PDF_EXTRACTOR_URL", "http://127.0.0.1:8001")

@@ -5,8 +5,8 @@ import json
 import zipfile
 from types import SimpleNamespace
 
+from app.adapters.outbound.documents.documents import read_document
 from app.document_structure import _windows, source_units, structure_payload
-from app.documents import read_document
 from app.domain.evidence_models import DocumentStructureResponse
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 from app.prompt_registry import STRUCTURE, SYSTEM

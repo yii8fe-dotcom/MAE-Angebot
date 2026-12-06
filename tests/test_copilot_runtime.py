@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app import copilot_adapter
+from app.adapters.outbound.copilot import copilot_adapter
 
 
 def native_bytes():

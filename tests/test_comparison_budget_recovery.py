@@ -7,6 +7,7 @@ import weakref
 import pytest
 from test_scoring import project_fixture
 
+from app.adapters.outbound.persistence.store import ProjectStore
 from app.document_structure import SourceBundle, project_bundles, source_units
 from app.domain.evidence_models import DocumentGroup, DocumentStructurePlan
 from app.domain.models import Section
@@ -14,7 +15,6 @@ from app.evidence_pipeline import _reference_pass, compare_bundle, compare_bundl
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.work_pool import PauseRequested, bounded_map
 from app.retrieval import fingerprint
-from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
 
 

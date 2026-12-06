@@ -14,9 +14,12 @@ from typing import Literal
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from app import connection_trace, system_proxy
-from app.connection_trace import ConnectionTrace, clean
-from app.copilot_models import available_models, model_choice
+from app.adapters.outbound.copilot import connection_trace, system_proxy
+from app.adapters.outbound.copilot.connection_trace import ConnectionTrace, clean
+from app.adapters.outbound.copilot.copilot_models import available_models, model_choice
+from app.adapters.outbound.copilot.model_transport import ModelTransport
+from app.adapters.outbound.copilot.system_proxy import apply_environment, runtime_proxy_environment
+from app.adapters.outbound.persistence.store import DATA_DIR
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_errors import error_evidence
 from app.infrastructure.diagnostics.diagnostic_runtime import (
@@ -26,9 +29,6 @@ from app.infrastructure.diagnostics.diagnostic_runtime import (
 )
 from app.infrastructure.diagnostics.diagnostics import operation
 from app.infrastructure.release import release_version
-from app.model_transport import ModelTransport
-from app.store import DATA_DIR
-from app.system_proxy import apply_environment, runtime_proxy_environment
 
 _runtime_clients = WeakKeyDictionary()
 
