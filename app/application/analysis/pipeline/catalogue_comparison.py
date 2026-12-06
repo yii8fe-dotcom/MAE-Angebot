@@ -26,13 +26,6 @@ from app.application.analysis.pipeline.criterion_evidence import (
 from app.application.analysis.pipeline.document_structure import source_units
 from app.application.analysis.pipeline.offer_parts import PartBudget, offer_projection, plan_offer
 from app.application.analysis.pipeline.pipeline_common import supplier_documents, validate_packet
-from app.application.analysis.processing_issues import (
-    deferred_unit,
-    issue_key,
-    note_issue,
-    open_issues,
-    resolve_issue,
-)
 from app.application.analysis.prompts.prompt_registry import (
     COMPARE_BATCH,
     COMPARE_BATCH_RETRY,
@@ -65,6 +58,13 @@ from app.domain.evidence_models import (
     SupplierPartition,
 )
 from app.domain.models import Evidence, Result
+from app.domain.processing_issues import (
+    deferred_unit,
+    issue_key,
+    note_issue,
+    open_issues,
+    resolve_issue,
+)
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import record
 from app.infrastructure.fingerprint import fingerprint

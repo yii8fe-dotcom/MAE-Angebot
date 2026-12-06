@@ -4,7 +4,6 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import Field
 
 from app.adapters.inbound.api.connection import has_profile_consent, remember_consent
-from app.adapters.outbound.copilot.connection_test import connection_test
 from app.adapters.outbound.copilot.copilot_adapter import configured
 from app.application.analysis.prompts.prompts import SYSTEM_PROMPT, build_prompt
 from app.application.analysis.retrieval import review_source_fingerprint
@@ -12,6 +11,7 @@ from app.application.workflow.project_changes import editable, record_change
 from app.domain.assessment_validation import validate_assessment
 from app.domain.models import ActionRequest, Assessment, Evidence, Result, StartRequest, now
 from app.infrastructure.response_validation import RequiredText
+from app.support.connection_test import connection_test
 
 router = APIRouter()
 

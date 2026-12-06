@@ -7,7 +7,6 @@ from app.application.analysis.pipeline.evidence_pipeline import (
     explicit_catalogue,
     run_evidence_pipeline,
 )
-from app.application.analysis.processing_issues import completion_retry, open_issues
 from app.application.analysis.prompts.prompt_registry import prompt_version
 from app.application.analysis.tasks.live_activity import attach_client, live_run
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError
@@ -18,6 +17,7 @@ from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
 from app.domain.model_policy import resolve_budgets, session_options
 from app.domain.models import Project, Result, StartRequest, now
+from app.domain.processing_issues import completion_retry, open_issues
 from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
     diagnostic_run,

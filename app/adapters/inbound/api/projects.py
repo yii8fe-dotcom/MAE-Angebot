@@ -8,7 +8,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from pydantic import TypeAdapter
 
-from app.adapters.inbound.api.project_view import progress_view, project_view
 from app.adapters.outbound.documents.document_files import MAX_FILE_BYTES, clean_name
 from app.adapters.outbound.documents.documents import make_doc, read_catalog, read_document
 from app.adapters.outbound.documents.matrix_import import create_configuration, import_matrix
@@ -17,6 +16,7 @@ from app.application.workflow.demo import create_demo
 from app.domain.decision import validate_weights
 from app.domain.matrix_models import ManualRequirement, WeightScenario
 from app.domain.models import Project, Section, Supplier
+from app.domain.project_view import progress_view, project_view
 
 router = APIRouter()
 

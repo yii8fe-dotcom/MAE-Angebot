@@ -112,7 +112,7 @@ def test_packets_keep_valid_rows_and_request_only_missing_ids(tmp_path, bad):
 
 
 def test_rejected_rows_remain_open_and_only_pending_rows_retry_after_reload(tmp_path):
-    from app.application.analysis.processing_issues import open_issues
+    from app.domain.processing_issues import open_issues
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)
@@ -154,7 +154,7 @@ def test_fallback_covers_all_criteria_without_prefilter(tmp_path):
 
 
 def test_input_budget_limits_packet_and_isolates_oversized_requirement(tmp_path):
-    from app.application.analysis.processing_issues import open_issues
+    from app.domain.processing_issues import open_issues
 
     async def scenario():
         project = fixture_project()

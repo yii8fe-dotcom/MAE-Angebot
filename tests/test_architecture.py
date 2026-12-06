@@ -64,12 +64,6 @@ KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
     ("app.application.ingestion.vision_reader", "app.adapters.outbound.persistence.store"),
     ("app.application.workflow.engine", "app.adapters.outbound.documents.documents"),
     ("app.application.workflow.engine", "app.adapters.outbound.documents.word_reader"),
-    # Misplaced: an adapter that needs a use case or an entry point's view.
-    (
-        "app.adapters.outbound.copilot.connection_test",
-        "app.application.analysis.tasks.structured_tasks",
-    ),
-    ("app.adapters.outbound.reporting.matrix_export", "app.adapters.inbound.api.project_view"),
 }
 
 

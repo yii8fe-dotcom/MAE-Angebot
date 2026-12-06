@@ -1,6 +1,6 @@
-from app.adapters.inbound.api.project_view import progress_view, project_view
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.workflow.demo import create_demo
+from app.domain.project_view import progress_view, project_view
 
 
 def test_progress_stamp_changes_only_on_checkpoint_and_survives_restart(tmp_path):

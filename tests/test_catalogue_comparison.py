@@ -20,12 +20,12 @@ from app.application.analysis.pipeline.document_structure import (
 from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
 from app.application.analysis.pipeline.offer_parts import offer_projection
 from app.application.analysis.pipeline.pipeline_stages import run_stage
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.retrieval import validate_citations
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import SourceCitation
 from app.domain.model_policy import resolve_budgets
 from app.domain.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
+from app.domain.processing_issues import open_issues
 from app.infrastructure.work_pool import PauseRequested
 
 
@@ -696,7 +696,7 @@ def test_zero_readable_offer_records_open_pairs_without_fabricated_quotes(tmp_pa
         "supplier-0",
         None,
     )
-    from app.adapters.inbound.api.project_view import comparison_progress
+    from app.domain.project_view import comparison_progress
 
     assert comparison_progress(project)["open_pairs"] == 3
 
@@ -749,7 +749,7 @@ def test_changed_offer_invalidates_result_receipts(tmp_path):
 
 
 def test_progress_separates_pairs_calls_corrections_and_unknown_cache(tmp_path):
-    from app.adapters.inbound.api.project_view import project_view
+    from app.domain.project_view import project_view
 
     project, client = project_fixture(20), FakeClient(telemetry=False)
     execute(project, client, ProjectStore(tmp_path))

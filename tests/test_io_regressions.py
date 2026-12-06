@@ -20,13 +20,13 @@ from app.adapters.outbound.documents.extractor_adapter import canonical_sections
 from app.adapters.outbound.documents.pdf_assets import asset_dir
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.adapters.outbound.reporting.evaluation_export import evaluation_workbook
-from app.application.analysis.processing_issues import issue_key
 from app.application.analysis.retrieval import document_fragments, validate_citations
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ingestion.vision_reader import PageReading, WordImageReading
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Project, Run
+from app.domain.processing_issues import issue_key
 
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 A4, A0 = (595, 842), (2384, 3370)

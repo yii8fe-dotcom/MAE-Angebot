@@ -21,7 +21,6 @@ from app.application.analysis.pipeline.document_structure import (
     structure_document,
 )
 from app.application.analysis.pipeline.evidence_pipeline import _reference_pass
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.prompts.prompt_registry import SYSTEM
 from app.application.analysis.tasks.structured_tasks import (
     FULL_CONTEXT_KINDS,
@@ -38,6 +37,7 @@ from app.application.ingestion.vision_reader import (
 from app.domain.evidence_models import ReferenceResponse
 from app.domain.model_policy import resolve_budgets
 from app.domain.models import Section
+from app.domain.processing_issues import open_issues
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 
 

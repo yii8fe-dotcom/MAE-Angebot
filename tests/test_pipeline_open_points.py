@@ -16,7 +16,6 @@ from app.application.analysis.pipeline.comparison_resolution import (
     validate_resolution,
 )
 from app.application.analysis.pipeline.document_structure import SourceBundle, source_units
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.tasks.structured_tasks import (
     StructuredTaskRunner,
     TaskBudget,
@@ -36,6 +35,7 @@ from app.domain.evidence_models import (
 )
 from app.domain.model_policy import resolve_budgets
 from app.domain.models import Run, Section
+from app.domain.processing_issues import open_issues
 from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content
 
@@ -254,8 +254,8 @@ def test_empty_completed_sdk_answer_receives_one_correction(tmp_path):
 
 
 def test_replacing_failed_source_retires_only_obsolete_issues():
-    from app.application.analysis.processing_issues import note_issue
     from app.application.workflow.project_changes import invalidate
+    from app.domain.processing_issues import note_issue
 
     project = project_fixture()
     old = next(d for d in project.documents if d.kind == "offer")

@@ -12,7 +12,6 @@ from test_catalogue_comparison import project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.requirement_deduplication import deduplicate_requirements
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.prompts.prompt_registry import DEDUPLICATE, STRUCTURE
 from app.application.analysis.tasks.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner
 from app.domain.evidence_models import (
@@ -21,6 +20,7 @@ from app.domain.evidence_models import (
     RequirementDeduplicationResponse,
     SourceCitation,
 )
+from app.domain.processing_issues import open_issues
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 
 

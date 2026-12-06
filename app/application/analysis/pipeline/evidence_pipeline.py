@@ -37,12 +37,6 @@ from app.application.analysis.pipeline.source_extraction import (
     extract_bundle,
     note_partial_failures,
 )
-from app.application.analysis.processing_issues import (
-    note_issue,
-    open_issues,
-    resolve_issue,
-    resolve_issues_after_planning,
-)
 from app.application.analysis.prompts.prompt_registry import (
     CITATION_CORRECTION,
     COMPARE,
@@ -72,6 +66,12 @@ from app.domain.evidence_models import (
     ReferenceResponse,
     RequirementDeduplicationResponse,
     SafetyResponse,
+)
+from app.domain.processing_issues import (
+    note_issue,
+    open_issues,
+    resolve_issue,
+    resolve_issues_after_planning,
 )
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, operation, record

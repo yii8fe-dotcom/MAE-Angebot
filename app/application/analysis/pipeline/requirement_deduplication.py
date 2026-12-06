@@ -1,9 +1,9 @@
 """Catalogue-only duplicate decisions; no source rereading or rewritten requirements."""
 
-from app.application.analysis.processing_issues import resolve_issue
 from app.application.analysis.prompts.prompt_registry import DEDUPLICATE
 from app.application.analysis.retrieval import unique_citations
 from app.domain.evidence_models import RequirementDeduplicationResponse
+from app.domain.processing_issues import resolve_issue
 from app.infrastructure.validation_feedback import invalid_field
 
 PHASE = "requirement_deduplication"

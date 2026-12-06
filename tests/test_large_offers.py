@@ -12,7 +12,6 @@ from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
 from app.application.analysis.pipeline.criterion_evidence import ensure_criterion_evidence
 from app.application.analysis.pipeline.offer_parts import PartBudget, offer_projection, plan_offer
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.tasks.comparison_sessions import (
     OfferBudgetExceeded,
     SupplierConversation,
@@ -20,6 +19,7 @@ from app.application.analysis.tasks.comparison_sessions import (
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.evaluation.scoring import _payload, propose_scores
 from app.domain.models import Section
+from app.domain.processing_issues import open_issues
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.work_pool import PauseRequested
 

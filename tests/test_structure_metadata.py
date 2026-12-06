@@ -18,10 +18,10 @@ from app.application.analysis.pipeline.document_structure import (
     structure_payload,
 )
 from app.application.analysis.pipeline.offer_parts import OfferBlocks, offer_projection
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.prompts.prompt_registry import SYSTEM
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import OfferPartPlan
+from app.domain.processing_issues import open_issues
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
 
 

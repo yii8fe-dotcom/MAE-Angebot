@@ -10,14 +10,14 @@ from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.adapters.inbound.api.analysis import prompt
 from app.adapters.inbound.api.downloads import diagnostics
-from app.adapters.inbound.api.project_view import comparison_diagnostics
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
 from app.application.analysis.pipeline.offer_parts import offer_projection
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.tasks.comparison_sessions import SupplierConversation
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
 from app.domain.models import Run, StartRequest
+from app.domain.processing_issues import open_issues
+from app.domain.project_view import comparison_diagnostics
 
 
 def first_prompt_tokens(project, store, count):

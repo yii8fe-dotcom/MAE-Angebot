@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–2 ve `ModelProvider` portu tamamlandı; sıradaki: kalan 11 katman ihlali veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–2, `ModelProvider` portu ve yanlış yerleşimler tamamlandı; sıradaki: kalan 8 katman ihlali (`DocumentReader`, `ProjectRepository`) veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -131,7 +131,7 @@ MAE-Angebotsvergleich/
 |---|---|
 | `infrastructure/` | `paths`, `release`, `budgeting`, `work_pool`, `response_validation`, `validation_feedback`, `quote_match` |
 | `infrastructure/diagnostics/` | `diagnostics`, `diagnostic_errors`, `diagnostic_runtime`, `diagnostic_storage`, `diagnostic_summary`, `diagnostic_transport`, `diagnostic_capture` |
-| `domain/` | `models`, `evidence_models`, `matrix_models`, `matrix_validation`, `decision`, `scoring_defaults`, `requirement_order` |
+| `domain/` | `models`, `evidence_models`, `matrix_models`, `matrix_validation`, `decision`, `scoring_defaults`, `requirement_order`, `assessment_validation`, `model_policy`, `processing_issues`, `project_view` |
 | `application/workflow/` | `engine`, `project_changes`, `demo` |
 | `application/analysis/` | `retrieval`, `processing_issues` |
 | `application/analysis/prompts/` | `prompt_registry`, `prompts` (eski, K-açık-1) |
@@ -248,11 +248,14 @@ MAE-Angebotsvergleich/
       - `app`, `tests`, `scripts` ve `desktop_entry.py`'deki her `app` import'u (fonksiyon içi dahil) çözülmeli
       - koddaki string'lerde geçen her `app.…` modül adı (ör. `_TRUSTED_MODULES`) gerçekten var olmalı
 
-Kalan katman ihlalleri (başta 23, `ModelProvider` portundan sonra 11):
-- 8 adet `application → adapters/outbound`: `word_reader`/`documents`/`pdf_assets`/`extractor_adapter`
-  (`DocumentReader`) ve `store` (`ProjectRepository`)
-- 3 yanlış yerleşim: `connection_test → structured_tasks`, `report_contract → retrieval`,
-  `matrix_export → project_view` (outbound → inbound, en kötü yön)
+Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış yerleşimler düzeltildikten sonra **8**.
+- Kalan 8'in hepsi `application → adapters/outbound`: `word_reader`/`documents`/`pdf_assets`/
+  `extractor_adapter` (`DocumentReader`) ve `store` (`ProjectRepository`)
+- Düzeltilen 3 yanlış yerleşim:
+  - `fingerprint` (kararlı JSON hash'i) `retrieval`'dan `app/infrastructure/fingerprint.py`'ye; hash aynı
+  - `processing_issues` ve `project_view` → `app/domain` (ikisi de sadece domain'e bağlı; böylece hem API
+    hem Excel export'u aynı okuma görünümünü kullanabiliyor)
+  - `connection_test` → `app/support` (`provider_probe` gibi sentetik bir teşhis aracı)
 
 ### Aşama 3 – Testleri yeni yapıya göre düzenle
 - [ ] `tests/` alt klasörleri `app/` yapısını yansıtır

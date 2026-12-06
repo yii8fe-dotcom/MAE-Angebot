@@ -16,10 +16,10 @@ from app.domain.models import Evidence, Result, StartRequest
 
 
 def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, monkeypatch):
-    from app.application.analysis.processing_issues import open_issues
     from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
     from app.application.ingestion.vision_reader import read_visual
     from app.domain.models import Run
+    from app.domain.processing_issues import open_issues
 
     async def scenario():
         calls = []
@@ -337,9 +337,9 @@ def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypa
     from test_evidence_pipeline import fixture_project
 
     from app.adapters.outbound.documents.pdf_assets import PageRenderError
-    from app.application.analysis.processing_issues import open_issues
     from app.application.ingestion.preprocessing import prepare_documents
     from app.domain.models import Section
+    from app.domain.processing_issues import open_issues
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)

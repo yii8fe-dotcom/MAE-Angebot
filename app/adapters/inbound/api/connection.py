@@ -8,7 +8,6 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from app.adapters.outbound.copilot.connection_test import connection_test
 from app.adapters.outbound.copilot.connection_trace import recent as recent_connection_checks
 from app.adapters.outbound.copilot.connection_trace import render_text as render_trace
 from app.adapters.outbound.copilot.copilot_adapter import (
@@ -17,6 +16,7 @@ from app.adapters.outbound.copilot.copilot_adapter import (
     credential_generation,
     credential_stamp,
 )
+from app.support.connection_test import connection_test
 
 
 @asynccontextmanager

@@ -5,7 +5,6 @@ import math
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.application.analysis.pipeline.document_structure import expand_context, source_units
-from app.application.analysis.processing_issues import note_issue, open_issues, resolve_issue
 from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
 from app.application.analysis.retrieval import normalized
 from app.application.analysis.tasks.structured_tasks import (
@@ -20,6 +19,7 @@ from app.application.evaluation.scoring_payload import (
     unpack_scoring_payload,
 )
 from app.domain.matrix_models import ScoreReview
+from app.domain.processing_issues import note_issue, open_issues, resolve_issue
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.response_validation import RequiredText
 from app.infrastructure.validation_feedback import invalid_field

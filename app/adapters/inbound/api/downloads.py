@@ -3,11 +3,11 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from app.adapters.inbound.api.project_view import comparison_diagnostics
 from app.adapters.outbound.copilot.connection_trace import recent as recent_connection_checks
 from app.adapters.outbound.reporting.evaluation_export import evaluation_workbook
 from app.adapters.outbound.reporting.exports import catalog_workbook, export_workbook, sample_zip
 from app.application.workflow.demo import create_demo
+from app.domain.project_view import comparison_diagnostics
 from app.infrastructure.diagnostics.diagnostics import export_diagnostics
 
 router = APIRouter()

@@ -12,10 +12,10 @@ from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.retrieval import validate_citations
 from app.domain.evidence_models import SourceCitation, SourceFragment
 from app.domain.models import Section
+from app.domain.processing_issues import open_issues
 
 ROW = re.compile(r"^\| (\d+) \| ([^|]+) \| ([^|]+) \|")
 SMALL = [

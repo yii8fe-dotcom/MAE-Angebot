@@ -496,11 +496,7 @@ def structure_identity(document, runner):
 
 
 async def structure_and_record(project, runner, document, phase="document_structuring"):
-    from app.application.analysis.processing_issues import (
-        note_issue,
-        resolve_issue,
-        retryable_failure,
-    )
+    from app.domain.processing_issues import note_issue, resolve_issue, retryable_failure
 
     runner.check_pause()
     project.analysis.coverage = {

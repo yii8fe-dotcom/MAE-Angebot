@@ -15,7 +15,6 @@ import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.retrieval import review_source_fingerprint
 from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
@@ -25,6 +24,7 @@ from app.application.analysis.tasks.structured_tasks import (
 )
 from app.domain.assessment_validation import validate_assessment
 from app.domain.models import Evidence, Result, now
+from app.domain.processing_issues import open_issues
 
 
 @pytest.fixture(autouse=True)

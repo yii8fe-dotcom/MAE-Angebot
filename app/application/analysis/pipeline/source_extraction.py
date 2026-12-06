@@ -5,7 +5,6 @@ in claim_pipeline.
 """
 
 from app.application.analysis.pipeline.document_structure import SourceBundle, split_bundle
-from app.application.analysis.processing_issues import note_issue, retryable_failure
 from app.application.analysis.prompts.prompt_registry import CITATION_CORRECTION
 from app.application.analysis.retrieval import normalized, unique_citations, validate_citations
 from app.application.analysis.tasks.structured_tasks import (
@@ -22,6 +21,7 @@ from app.domain.evidence_models import (
     ReferenceResponse,
     SourceCitation,
 )
+from app.domain.processing_issues import note_issue, retryable_failure
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.validation_feedback import combine_errors, invalid_field
 

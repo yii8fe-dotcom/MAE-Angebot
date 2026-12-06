@@ -458,7 +458,7 @@ def test_no_assigned_requirements_still_compares_criterion_against_original_offe
 
 
 def test_upstream_gaps_reach_model_without_flooding_the_matrix():
-    from app.application.analysis.processing_issues import issue_key, note_issue
+    from app.domain.processing_issues import issue_key, note_issue
 
     project, client = project_fixture(), Client()
     note_issue(project, "reference", "ref", reason="Referenz enthält Leselücken.", warning=True)
@@ -529,7 +529,7 @@ def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier
     assert len(client.calls) == 1
     assert [s.points for s in project.matrix.scores] == [10, None]
     assert any("Keine aktiven Angebotsdokumente" in w for w in project.matrix.scores[1].warnings)
-    from app.application.analysis.processing_issues import open_issues
+    from app.domain.processing_issues import open_issues
 
     # The missing offer is one open point at the supplier; its empty cell is a consequence.
     assert not open_issues(project, "scoring") and not project.analysis.review_required

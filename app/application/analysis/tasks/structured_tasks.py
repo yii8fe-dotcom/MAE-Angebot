@@ -13,12 +13,6 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.application.analysis.processing_issues import (
-    deferred_response,
-    issue_key,
-    note_issue,
-    resolve_issue,
-)
 from app.application.analysis.prompts.prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
 from app.application.analysis.retrieval import token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
@@ -26,6 +20,7 @@ from app.application.ports import model_provider
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
 from app.domain.model_policy import session_options, task_timeout
 from app.domain.models import Run
+from app.domain.processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from app.infrastructure.budgeting import (
     DEFAULT_BUDGET_STRATEGY,
     OUTPUT_BUDGET_POLICY,

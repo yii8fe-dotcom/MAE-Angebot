@@ -2,9 +2,9 @@
 
 import time
 
-from app.application.analysis.processing_issues import open_issues
 from app.domain.evidence_models import StageRecord
 from app.domain.models import now
+from app.domain.processing_issues import open_issues
 from app.infrastructure.fingerprint import fingerprint
 
 

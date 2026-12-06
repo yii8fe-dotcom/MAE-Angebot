@@ -14,10 +14,10 @@ from app.application.analysis.pipeline.document_structure import (
     structure_documents,
 )
 from app.application.analysis.pipeline.evidence_pipeline import MANUAL_SOURCE
-from app.application.analysis.processing_issues import open_issues
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import model_provider
+from app.domain.processing_issues import open_issues
 
 
 class StructureClient(Client):

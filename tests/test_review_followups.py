@@ -11,12 +11,12 @@ from app.adapters.outbound.documents.extractor_adapter import block_text
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.catalogue_comparison import current_human_review
 from app.application.analysis.pipeline.document_structure import UNCHECKED_SEAM, structure_documents
-from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.retrieval import review_source_fingerprint
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.workflow.demo import create_demo
 from app.domain.models import Evidence, Result, Section
+from app.domain.processing_issues import open_issues
 
 
 def test_failed_extractor_page_is_extracted_again_on_resume(scan_pdf, tmp_path, monkeypatch):

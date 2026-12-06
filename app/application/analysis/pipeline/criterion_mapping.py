@@ -2,7 +2,6 @@
 
 from itertools import batched
 
-from app.application.analysis.processing_issues import note_issue
 from app.application.analysis.prompts.prompt_registry import MAP, MAP_CORRECTION
 from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
@@ -11,6 +10,7 @@ from app.application.analysis.tasks.structured_tasks import (
 )
 from app.domain.evidence_models import CriteriaMappingResponse, MappingRecord
 from app.domain.matrix_models import GROUPS
+from app.domain.processing_issues import note_issue
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.fingerprint import fingerprint
 
