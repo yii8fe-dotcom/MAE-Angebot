@@ -1,0 +1,221 @@
+# MAE Agent – Mimari Yeniden Yapılandırma Planı
+
+Durum: **Aşama 0 devam ediyor** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+
+Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
+Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
+
+---
+
+## 1. Mevcut durum (özet)
+
+- Backend: `app/` altında düz 90 modül (~33.500 satır), sadece `routes/` ayrı.
+- Döngüsel bağımlılıklar (fonksiyon içi ve `from . import x` dahil; `tests/test_architecture.py`):
+  - **11'li altyapı kümesi:** `diagnostics`, `live_activity`, `copilot_adapter`, `copilot_models`,
+    `model_transport`, `system_proxy`, `connection_trace`, `structured_tasks`, `work_pool`,
+    `retrieval`, `processing_issues`. Kök neden: `diagnostics` → `live_activity` → `copilot_adapter`
+    → `diagnostics`.
+  - **9'lu pipeline kümesi:** `evidence_pipeline`, `catalogue_comparison`, `claim_pipeline`,
+    `criterion_evidence`, `document_structure`, `offer_parts`, `conditions`, `comparison_resolution`,
+    `positive_safety`.
+  - **8'li masaüstü kümesi:** `desktop`, `desktop_runtime`, `main`, `routes.analysis`,
+    `routes.connection`, `connection_test`, `job_diagnosis`, `provider_probe`.
+  - `documents ↔ pdf_assets`
+- 32 modülde döngüleri gizleyen fonksiyon içi import var. Alt aşamalar `evidence_pipeline` içindeki
+  private yardımcıları (`_validate_packet`, `_check_pause`, `_record_coverage`, `supplier_documents`)
+  geri import ediyor.
+- Çok büyük modüller: `diagnostic_errors` (1793), `diagnostics` (1706), `structured_tasks` (1485),
+  `evidence_pipeline` (1440).
+- Ters yönlü bağımlılıklar: `copilot_adapter → prompts, store`; `diagnostic_capture → desktop_settings`;
+  `job_diagnosis → desktop`.
+- 11 modül `copilot_adapter`'ı doğrudan import ediyor; testler model çağrılarını
+  `monkeypatch.setattr("app.engine…")` string'leriyle sahteliyor (23 dosya).
+- Kök dizinde Python ve TypeScript karışık (`app/`, `src/`, `index.html`, `tsconfig.json`, `public/`).
+  `config/` hem çalışma zamanı kaynaklarını hem build lock dosyalarını tutuyor.
+- Testler: 104 dosya tek düz klasörde.
+
+## 2. Alınan kararlar
+
+| # | Karar | Gerekçe |
+|---|---|---|
+| K1 | **Hibrit mimari:** katmanlı yapı + gerçek sınırlarda ports & adapters (hafif hexagonal) | Tam hexagonal, LLM orkestrasyonu ve doğrudan persist edilen Pydantic modelleri yüzünden yapay soyutlama üretir |
+| K2 | Python paketinin adı **`app`** olarak kalır | PyInstaller spec, `diagnostic_errors` içindeki modül kontrolleri ve testler bu ada bağlı |
+| K3 | Frontend **`frontend/`** altına taşınır, feature klasörlerine bölünür | Kökteki Python/TS karışıklığını giderir |
+| K4 | Önce Aşama 0–5, büyük modüllerin bölünmesi (Aşama 6) en sona | Risk sırası |
+| K5 | Katman kuralları, yeni bağımlılık eklemeden **pytest içindeki bir AST testi** ile denetlenir | Proje kilitli/az bağımlılıkla derleniyor; `import-linter` gerekirse sonra eklenir |
+| K6 | Tüm taşımalar `git mv` ile, her paket ayrı commit | Dosya geçmişi korunur, gözden geçirme kolaylaşır |
+
+## 3. Hedef mimari
+
+### 3.1 Katmanlar ve izin verilen import yönü
+
+```
+adapters/inbound  (api, desktop)            ← giriş noktaları
+main.py           (composition root)        ← adapter'ları port'lara bağlar
+application       (workflow, analysis, evaluation, chat, ports)
+domain            (saf kurallar ve modeller, I/O yok)
+infrastructure    (core yardımcılar + diagnostics, her katman kullanabilir)
+
+adapters/outbound (copilot, persistence, documents, reporting) → sadece domain + infrastructure + ports'u görür
+```
+
+Kurallar:
+
+1. `domain` hiçbir üst katmanı import edemez.
+2. `application`, `adapters` klasörünü import edemez; dış dünyaya sadece `application/ports.py` üzerinden erişir.
+3. `adapters/outbound`, `application` iç modüllerini (ports hariç) import edemez.
+4. `infrastructure` yalnızca kendi içini ve standart/üçüncü parti kütüphaneleri import eder.
+5. Yeni döngüsel bağımlılık eklenemez (mevcutlar listede, sayı sadece azalabilir).
+
+### 3.2 Port'lar
+
+| Port | İlk adapter | Ne zaman |
+|---|---|---|
+| `ModelProvider` | `adapters/outbound/copilot` | Aşama 1 (en büyük kazanç) |
+| `ProjectRepository` | `adapters/outbound/persistence` (SQLite) | Aşama 2 |
+| `DocumentReader` | `adapters/outbound/documents` | İhtiyaç olunca (ör. PaddleOCR) |
+| `ReportWriter` | `adapters/outbound/reporting` | İhtiyaç olunca |
+
+Diagnostics port **değildir**; paylaşılan altyapı olarak kalır.
+
+### 3.3 Klasör yapısı
+
+```
+MAE-Angebotsvergleich/
+├── app/
+│   ├── main.py                     # composition root + FastAPI middleware
+│   ├── domain/
+│   ├── application/
+│   │   ├── ports.py
+│   │   ├── workflow/
+│   │   ├── analysis/
+│   │   │   ├── prompts/
+│   │   │   ├── tasks/
+│   │   │   └── pipeline/           # + common.py (ortak yardımcılar)
+│   │   ├── ingestion/
+│   │   ├── evaluation/
+│   │   └── chat/
+│   ├── adapters/
+│   │   ├── inbound/
+│   │   │   ├── api/
+│   │   │   └── desktop/
+│   │   └── outbound/
+│   │       ├── copilot/
+│   │       ├── persistence/
+│   │       ├── documents/
+│   │       └── reporting/
+│   ├── infrastructure/
+│   │   └── diagnostics/
+│   └── support/                    # job_diagnosis, provider_probe (en üst katman)
+├── frontend/
+│   ├── index.html
+│   ├── tsconfig.json
+│   ├── public/
+│   └── src/
+│       ├── main.tsx, App.tsx
+│       ├── api/                    # api.ts + ortak API tipleri
+│       ├── features/               # matrix/ decision/ documents/ chat/ connection/ workflow/
+│       ├── shared/                 # ortak bileşenler, hooks, oturum durumu
+│       └── styles/
+├── web/                            # build çıktısı, commit'li kalır (exe Node'suz derlenir)
+├── resources/                      # standard-matrix.json, evaluation-template/
+├── packaging/                      # + build-windows.ps1, desktop_entry.py, *.lock.json
+├── scripts/{build,dev,eval}/
+├── tests/                          # app/ yapısını yansıtır
+└── docs/
+```
+
+### 3.4 Modül eşleme tablosu (taslak, Aşama 2'de kesinleşir)
+
+| Hedef | Modüller |
+|---|---|
+| `infrastructure/` | `paths`, `release`, `budgeting`, `work_pool`, `response_validation`, `validation_feedback`, `quote_match` |
+| `infrastructure/diagnostics/` | `diagnostics`, `diagnostic_errors`, `diagnostic_runtime`, `diagnostic_storage`, `diagnostic_summary`, `diagnostic_transport`, `diagnostic_capture` |
+| `domain/` | `models`, `evidence_models`, `matrix_models`, `matrix_validation`, `decision`, `scoring_defaults`, `requirement_order` |
+| `application/workflow/` | `engine`, `project_changes`, `demo` |
+| `application/analysis/` | `retrieval`, `processing_issues` |
+| `application/analysis/prompts/` | `prompt_registry`, `prompts` (eski, K-açık-1) |
+| `application/analysis/tasks/` | `structured_tasks`, `comparison_sessions`, `live_activity` |
+| `application/analysis/pipeline/` | `evidence_pipeline`, `claim_pipeline`, `catalogue_comparison`, `criterion_evidence`, `criterion_mapping`, `comparison_resolution`, `conditions`, `positive_safety`, `requirement_deduplication`, `document_structure`, `offer_parts`, `pipeline_stages`, *yeni* `common` |
+| `application/ingestion/` | `preprocessing`, `vision_reader` |
+| `application/evaluation/` | `scoring`, `scoring_payload` |
+| `application/chat/` | `chat`, `chat_context`, `chat_changes` |
+| `adapters/inbound/api/` | `routes/*`, `desktop_bridge`, `project_view` |
+| `adapters/inbound/desktop/` | `desktop`, `desktop_runtime`, `desktop_browser`, `desktop_settings`, `desktop_ui`, `desktop_diagnostics`, `frontend_assets` |
+| `adapters/outbound/copilot/` | `copilot_adapter`, `copilot_models`, `model_transport`, `system_proxy`, `connection_test`, `connection_trace` |
+| `adapters/outbound/persistence/` | `store`, `chat_store`, `matrix_standard`, `portable_run` |
+| `adapters/outbound/documents/` | `documents`, `word_reader`, `pdf_assets`, `extractor_adapter`, `matrix_import` |
+| `adapters/outbound/reporting/` | `exports`, `matrix_export`, `evaluation_export`, `report_contract` |
+| `support/` | `job_diagnosis`, `provider_probe` |
+
+## 4. Değişmezler (her aşamada kontrol edilir)
+
+1. **Veri klasörü yeri değişmez.** `paths.resource_root()` şu an `parents[1]` kullanıyor; dosya taşınınca
+   yeniden hesaplanmalı. Aynı mantık `diagnostic_runtime` ve `frontend_assets` içinde de tekrar ediyor →
+   tek yerde toplanacak.
+2. **Prompt metinleri ve sürüm sabitleri birebir aynı kalır** (`PROMPT_VERSION = "mea-v2"`,
+   `SYSTEM_POLICY_VERSION`, `PROMPTS`). Hash'leri önbellekteki işleri bağlar.
+3. `diagnostic_errors._validation_schema` içindeki sabit modül adları
+   (`app.evidence_models`, `app.scoring`, `app.vision_reader`) taşımayla birlikte güncellenir.
+4. Eski isim uyumluluğu korunur: `MEA_DATA_DIR`, eski `MEA-Agent` profil klasörü.
+5. PyInstaller spec (`packaging/MAE-Agent.spec`): `web`, `public`, `config` yolları ve `app._release`.
+6. Frontend build: `scripts/build_frontend.py` `src/main.tsx` yolunu ve lock dosyalarını kullanıyor;
+   `web/` manifest hash'leri yeniden üretilmeli.
+7. Davranış değişmez: aşama sonunda test sayısı ve sonuçları başlangıçla aynı.
+
+## 5. Aşamalar
+
+### Aşama 0 – Hazırlık
+- [x] Plan belgesi (bu dosya)
+- [x] Commit edilmemiş iş kendi branch'ine alındı: `analysis-profile` (`main` üzerinde 2 commit:
+      textless Word öğeleri + analiz profili script'i)
+- [x] Referans durum (macOS, `.venv`, 2026-12-06): **1404 geçti, 9 kaldı, 8 atlandı**;
+      `ruff check` ve `ruff format --check` temiz. 9 hata ortamdan kaynaklı, kodla ilgisiz:
+      - `.venv` içinde `github-copilot-sdk` **1.0.35** kurulu, `uv.lock` **1.0.13** kilitliyor
+        (`test_diagnostic_cancellation` ×3, `test_model_transport` ×4, `test_diagnostics` ×1)
+      - `test_connection_trace::test_px_is_recognised…` Windows yolu bekliyor, macOS'ta kalıyor
+      - Bu makinede `uv` yok; `uv sync --frozen --group dev` ile ortam kilide çekilince tekrar ölçülecek
+- [x] Mimari testi (`tests/test_architecture.py`): mevcut 4 döngü izin listesinde; yeni döngü
+      ve listede değişen döngü testi kırar (liste sadece küçülebilir)
+
+### Aşama 1 – Döngüleri yerinde kır (dosya taşımadan)
+- [ ] `evidence_pipeline` ortak yardımcıları → `pipeline_common.py` (Aşama 2'de `pipeline/common.py`)
+- [ ] Kanıt doğrulama fonksiyonları `prompts.py`'den çıkarılır
+- [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `prompts`/`store` import etmez
+- [ ] `job_diagnosis`/`provider_probe` → `desktop` bağımlılığı parametre ile verilir
+- [ ] `diagnostic_capture` → `desktop_settings` bağımlılığı tersine çevrilir
+- [ ] `diagnostics → live_activity` bağımlılığı tersine çevrilir (11'li kümenin kök nedeni)
+- [ ] `desktop`/`main` ile `routes` arasındaki döngü çözülür
+- [ ] `documents ↔ pdf_assets` döngüsü çözülür
+- [ ] Mimari testindeki izin listesi küçülür
+
+### Aşama 2 – Backend'i alt paketlere taşı
+- [ ] Önce `infrastructure`, sonra `domain`, `adapters/outbound`, `application`, `adapters/inbound`, `support`
+- [ ] Her paket: `git mv` + import güncelleme + test patch string'leri + spec + değişmez kontrolü
+- [ ] Mimari testi katman kurallarını (bölüm 3.1) denetler
+
+### Aşama 3 – Testleri yeni yapıya göre düzenle
+- [ ] `tests/` alt klasörleri `app/` yapısını yansıtır
+- [ ] `test_imports.py` → `test_document_import.py`
+
+### Aşama 4 – Frontend
+- [ ] `src/`, `public/`, `index.html`, `tsconfig.json` → `frontend/`
+- [ ] Feature klasörleri; tipler `api/` altında toplanır; testler ilgili feature'ın yanına
+- [ ] Build script'leri ve lock dosyaları güncellenir, `web/` yeniden üretilir
+
+### Aşama 5 – Kök dizin temizliği
+- [ ] `config/` → `resources/` (çalışma zamanı) + `packaging/` (lock dosyaları)
+- [ ] `build-windows.ps1`, `desktop_entry.py` → `packaging/`; CI workflow güncellenir
+- [ ] `scripts/` gruplanır
+- [ ] `docs/ARCHITECTURE.md` (kalıcı mimari belgesi), README "Aufbau" bölümü güncellenir
+- [ ] Versiyon tek kaynaktan okunur (`pyproject.toml`)
+
+### Aşama 6 – Büyük modülleri böl (en riskli, en son)
+- [ ] `diagnostic_errors`, `diagnostics`, `structured_tasks`, `evidence_pipeline`
+
+## 6. Açık sorular
+
+- **K-açık-1:** Eski `prompts.py` (`mea-v2`, gereksinim başına tekil değerlendirme) hâlâ gerekli mi?
+  Bugün `copilot_adapter`, `engine`, `routes/analysis`, `chat_changes` kullanıyor. Gerekli değilse
+  kaldırılması yapıyı belirgin şekilde sadeleştirir. Ekiple teyit edilecek.
+- **K-açık-2:** Bu belgenin ve kalıcı mimari belgesinin dili (README Almanca).
