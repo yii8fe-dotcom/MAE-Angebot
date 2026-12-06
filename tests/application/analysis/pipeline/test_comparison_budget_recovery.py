@@ -7,16 +7,13 @@ import weakref
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.comparison_pass import compare_bundle, compare_bundles
 from app.application.analysis.pipeline.document_structure import (
     SourceBundle,
     project_bundles,
     source_units,
 )
-from app.application.analysis.pipeline.evidence_pipeline import (
-    _reference_pass,
-    compare_bundle,
-    compare_bundles,
-)
+from app.application.analysis.pipeline.reference_pass import reference_pass
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import DocumentGroup, DocumentStructurePlan
 from app.domain.models import Section
@@ -75,7 +72,7 @@ def test_structure_owns_global_scope_and_extraction_uncertainty_stays_local(tmp_
                 }
 
         runner = StructuredTaskRunner(project, Model(), ProjectStore(tmp_path))
-        assert await _reference_pass(project, runner, project_bundles(project, [document]))
+        assert await reference_pass(project, runner, project_bundles(project, [document]))
         assert project.analysis.global_reference_fragment_ids == [units["global"].id]
         assert project.analysis.requirements[0].text == document.sections[1].text
         assert project.analysis.warnings == []
@@ -107,7 +104,7 @@ def test_oversized_reference_does_not_recursively_split_unrelated_offer(
             raise AssertionError("Offer splitting cannot shrink the fixed reference")
 
         monkeypatch.setattr(
-            "app.application.analysis.pipeline.evidence_pipeline.split_bundle", wrong_split
+            "app.application.analysis.pipeline.comparison_pass.split_bundle", wrong_split
         )
         runner = StructuredTaskRunner(project, Model(), ProjectStore(tmp_path))
         request = {"id": "req", "text": "Schutz", "condition_specs": [{"id": "c1"}]}

@@ -15,7 +15,7 @@ from app.application.analysis.pipeline.document_structure import (
     source_units,
     structure_document,
 )
-from app.application.analysis.pipeline.evidence_pipeline import _reference_pass
+from app.application.analysis.pipeline.reference_pass import reference_pass
 from app.application.analysis.prompts.prompt_registry import SYSTEM
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.analysis.tasks.task_prompts import FULL_CONTEXT_KINDS, TaskBudget, make_prompt
@@ -140,9 +140,7 @@ def test_70_page_reference_windows_seams_and_extraction_cover_every_original():
         assert window_pages[i][-1] in pages and window_pages[i + 1][0] in pages
     # A single model-defined extraction group spanning the document also has to fit.
     units = list(source_units(document, plan.spans).values())
-    asyncio.run(
-        _reference_pass(project, runner, [SourceBundle("all", "Technik", "content", units)])
-    )
+    asyncio.run(reference_pass(project, runner, [SourceBundle("all", "Technik", "content", units)]))
     assert {r.title for r in project.analysis.extracted_requirements} == {
         s.label for s in document.sections
     }

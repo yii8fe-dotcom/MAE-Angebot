@@ -260,7 +260,7 @@ def test_short_quote_accepted_empty_or_invented_quote_rejected():
     [("document_id", "foreign"), ("quote", "Erfundene Aussage")],
 )
 def test_invalid_evidence_identifies_nested_response_field(field, value):
-    from app.application.analysis.pipeline.evidence_pipeline import _validate_condition_packet
+    from app.application.analysis.pipeline.comparison_pass import validate_condition_packet
     from app.domain.evidence_models import ConditionPacket
 
     doc = read_document("a.txt", b"Montage enthalten", "offer")
@@ -286,7 +286,7 @@ def test_invalid_evidence_identifies_nested_response_field(field, value):
         }
     )
     with pytest.raises(ValueError) as caught:
-        _validate_condition_packet(
+        validate_condition_packet(
             result, document_fragments(doc, 9999), {"id": "r", "condition_specs": [{"id": "c"}]}
         )
     feedback = caught.value.validation_feedback[0]

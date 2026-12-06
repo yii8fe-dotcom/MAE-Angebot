@@ -4,9 +4,9 @@ from uuid import uuid4
 
 from app.application.analysis.pipeline.evidence_pipeline import (
     EVIDENCE_VERSION,
-    explicit_catalogue,
     run_evidence_pipeline,
 )
+from app.application.analysis.pipeline.reference_pass import explicit_catalogue
 from app.application.analysis.prompts.prompt_registry import prompt_version
 from app.application.analysis.tasks.live_activity import attach_client, live_run
 from app.application.analysis.tasks.task_failures import ProviderTaskError

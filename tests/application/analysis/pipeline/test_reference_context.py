@@ -3,12 +3,9 @@ import asyncio
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.pipeline.evidence_pipeline import (
-    _map_requirements,
-    _reference_context,
-    _reference_pass,
-)
+from app.application.analysis.pipeline.comparison_pass import collect_reference_context
 from app.application.analysis.pipeline.pipeline_common import validate_packet
+from app.application.analysis.pipeline.reference_pass import map_to_criteria, reference_pass
 from app.application.analysis.retrieval import document_fragments
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import (
@@ -88,7 +85,7 @@ def test_context_only_reference_is_covered_without_becoming_supplier_obligation(
         )
         fragments = document_fragments(project.documents[0], 4096)
         runner = StructuredTaskRunner(project, Model(), store)
-        await _reference_pass(project, runner, fragments)
+        await reference_pass(project, runner, fragments)
         assert len(project.analysis.requirements) == 1
         requirement = project.analysis.requirements[0]
         assert requirement.text == project.documents[0].sections[1].text
@@ -97,7 +94,7 @@ def test_context_only_reference_is_covered_without_becoming_supplier_obligation(
             "context",
             "operating",
         }
-        selected = await _reference_context(requirement, project, runner, fragments)
+        selected = await collect_reference_context(requirement, project, runner, fragments)
         assert selected == fragments
         project.analysis.mappings = [
             MappingRecord(
@@ -108,7 +105,7 @@ def test_context_only_reference_is_covered_without_becoming_supplier_obligation(
                 candidate_fingerprint="historical-candidates",
             )
         ]
-        await _map_requirements(project, runner)
+        await map_to_criteria(project, runner)
         assert {m.requirement_id for m in project.analysis.mappings} == {requirement.id}
 
     asyncio.run(scenario())

@@ -148,8 +148,8 @@ def job_contract(job):
 def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
     from app.application.analysis.pipeline.claim_pipeline import validate_routes
+    from app.application.analysis.pipeline.comparison_pass import validate_condition_packet
     from app.application.analysis.pipeline.criterion_mapping import valid_mapping
-    from app.application.analysis.pipeline.evidence_pipeline import _validate_condition_packet
     from app.application.analysis.pipeline.positive_safety import validate_safety
     from app.application.analysis.pipeline.source_extraction import (
         source_evidence,
@@ -217,7 +217,7 @@ def _semantic(result, body, model):
     elif kind in {"comparison", "positive_safety", "comparison_resolution"}:
         fragments = sources()
         if kind == "comparison" and model is evidence_models.ConditionPacket:
-            _validate_condition_packet(result, fragments, data["requirement"])
+            validate_condition_packet(result, fragments, data["requirement"])
         elif kind == "positive_safety" and model is evidence_models.SafetyResponse:
             validate_safety(result, fragments)
         elif kind == "comparison_resolution" and model is evidence_models.ComparisonResolution:

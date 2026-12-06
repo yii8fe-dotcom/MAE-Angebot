@@ -41,8 +41,8 @@ from tests.application.evaluation.test_scoring import Client, project_fixture
 def test_reference_context_combines_sources_and_keeps_only_relevant_context(
     tmp_path, split_for_budget
 ):
-    from app.application.analysis.pipeline.evidence_pipeline import (
-        _reference_context,
+    from app.application.analysis.pipeline.comparison_pass import (
+        collect_reference_context,
         reference_context_bundles,
         selected_bundles,
     )
@@ -112,7 +112,7 @@ def test_reference_context_combines_sources_and_keeps_only_relevant_context(
             )
             project.run.job_input_tokens = (full + smallest_limit) // 2
             runner = StructuredTaskRunner(project, Model(), runner.store)
-        result = await _reference_context(requirement, project, runner, sources)
+        result = await collect_reference_context(requirement, project, runner, sources)
         assert len(observed) > 1 if split_for_budget else len(observed) == 1
         assert {i for data in observed for i in data["primary_fragment_ids"]} == {
             f.id for f in sources
@@ -126,7 +126,7 @@ def test_reference_context_combines_sources_and_keeps_only_relevant_context(
 
 @pytest.mark.parametrize("split_for_budget", [False, True])
 def test_comparison_combines_themes_only_while_actual_prompt_fits(tmp_path, split_for_budget):
-    from app.application.analysis.pipeline.evidence_pipeline import (
+    from app.application.analysis.pipeline.comparison_pass import (
         compare_bundles,
         comparison_payload,
     )

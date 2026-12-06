@@ -48,7 +48,7 @@ def _targets(matrix):
 def update_matrix_dependencies(project, previous):
     """Invalidate materialized judgments only when their own matrix target changes."""
     from app.application.analysis.pipeline.catalogue_comparison import pair_key
-    from app.application.analysis.pipeline.evidence_pipeline import MANUAL_SOURCE
+    from app.application.analysis.pipeline.reference_pass import MANUAL_SOURCE
 
     matrix = project.matrix
     criteria_changed = matrix.profile_id != previous.profile_id or _criteria(matrix) != _criteria(

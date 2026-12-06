@@ -100,7 +100,7 @@ def package_diagnosis_job():
         SYSTEM_POLICY_VERSION,
         prompt_version,
     )
-    from app.application.analysis.tasks.structured_tasks import (
+    from app.application.analysis.tasks.task_prompts import (
         TaskBudget,
         job_key,
         make_prompt,

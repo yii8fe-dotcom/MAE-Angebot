@@ -10,7 +10,7 @@ from app.application.analysis.pipeline.document_structure import (
     REJECTED_ELEMENT,
     structure_documents,
 )
-from app.application.analysis.pipeline.evidence_pipeline import MANUAL_SOURCE
+from app.application.analysis.pipeline.reference_pass import MANUAL_SOURCE
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import model_provider

@@ -13,10 +13,7 @@ from app.application.analysis.pipeline.document_structure import (
     UNCHECKED_SEAM,
     structure_documents,
 )
-from app.application.analysis.pipeline.evidence_pipeline import (
-    _map_requirements,
-    explicit_catalogue,
-)
+from app.application.analysis.pipeline.reference_pass import explicit_catalogue, map_to_criteria
 from app.application.analysis.pipeline.requirement_deduplication import deduplicate_requirements
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import AtomicRequirementRecord, SourceCitation
@@ -132,13 +129,13 @@ def test_batched_restart_does_not_map_extracted_requirements_against_themselves(
             for i in range(3)
         ]
         store.save(project)
-        await _map_requirements(project, StructuredTaskRunner(project, FakeModel(project), store))
+        await map_to_criteria(project, StructuredTaskRunner(project, FakeModel(project), store))
         assert [r.id for r in project.requirements] == ["ref-0", "ref-1", "ref-2"]
         # Engine start before the next run copies only the user's own catalogue.
         assert explicit_catalogue(project) == []
         project.catalog_requirements = explicit_catalogue(project)
         model = FakeModel(project)
-        await _map_requirements(project, StructuredTaskRunner(project, model, store))
+        await map_to_criteria(project, StructuredTaskRunner(project, model, store))
         assert not [k for k, *_ in model.calls if k == "mapping"]
         assert all(not a.criterion_ids for a in project.analysis.requirements)
 
