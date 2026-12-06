@@ -3,7 +3,7 @@ import math
 import pytest
 
 from app.application.analysis.retrieval import assert_complete_coverage, document_fragments
-from app.application.analysis.tasks.structured_tasks import TaskBudget
+from app.application.analysis.tasks.task_prompts import TaskBudget
 from app.domain.model_policy import resolve_budgets
 from app.domain.models import Run, StartRequest
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY, estimate_tokens

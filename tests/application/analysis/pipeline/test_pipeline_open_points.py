@@ -15,11 +15,8 @@ from app.application.analysis.pipeline.comparison_resolution import (
     validate_resolution,
 )
 from app.application.analysis.pipeline.document_structure import SourceBundle, source_units
-from app.application.analysis.tasks.structured_tasks import (
-    StructuredTaskRunner,
-    TaskBudget,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_prompts import TaskBudget, make_prompt
 from app.application.evaluation.scoring import PointResponse, _payload, propose_scores
 from app.domain.evidence_models import (
     AtomicRequirementRecord,

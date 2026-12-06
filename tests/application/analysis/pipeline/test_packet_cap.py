@@ -17,12 +17,8 @@ from app.application.analysis.pipeline.document_structure import (
 )
 from app.application.analysis.pipeline.evidence_pipeline import _reference_pass
 from app.application.analysis.prompts.prompt_registry import SYSTEM
-from app.application.analysis.tasks.structured_tasks import (
-    FULL_CONTEXT_KINDS,
-    StructuredTaskRunner,
-    TaskBudget,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_prompts import FULL_CONTEXT_KINDS, TaskBudget, make_prompt
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.vision_reader import (
     WordImageReading,

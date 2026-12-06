@@ -16,7 +16,7 @@ from app.application.analysis.prompts.prompt_registry import (
     SYSTEM_POLICY_VERSION,
     prompt_version,
 )
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.task_prompts import (
     TASK_VERSION,
     TaskBudget,
     job_key,

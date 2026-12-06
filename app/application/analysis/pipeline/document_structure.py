@@ -13,8 +13,8 @@ from app.application.analysis.retrieval import (
     fragment_payloads,
     partition_text,
 )
-from app.application.analysis.tasks.structured_tasks import make_prompt
 from app.application.analysis.tasks.task_failures import IncompleteTaskError, TaskValidationError
+from app.application.analysis.tasks.task_prompts import make_prompt
 from app.domain.evidence_models import (
     DocumentGroup,
     DocumentStructurePlan,

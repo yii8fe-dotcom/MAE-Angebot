@@ -3,8 +3,8 @@
 from itertools import batched
 
 from app.application.analysis.prompts.prompt_registry import MAP, MAP_CORRECTION
-from app.application.analysis.tasks.structured_tasks import make_prompt
 from app.application.analysis.tasks.task_failures import ProviderTaskError, can_split
+from app.application.analysis.tasks.task_prompts import make_prompt
 from app.domain.evidence_models import CriteriaMappingResponse, MappingRecord
 from app.domain.matrix_models import GROUPS
 from app.domain.processing_issues import note_issue

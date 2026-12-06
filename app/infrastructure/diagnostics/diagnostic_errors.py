@@ -821,6 +821,7 @@ _TRUSTED_MODULES = {
     "app.application.workflow.engine",
     "app.application.ingestion.vision_reader",
     "app.application.analysis.tasks.structured_tasks",
+    "app.application.analysis.tasks.task_prompts",
     "app.application.analysis.tasks.task_failures",
     "app.infrastructure.work_pool",
     "app.application.ingestion.preprocessing",

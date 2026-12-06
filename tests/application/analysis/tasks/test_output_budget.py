@@ -6,8 +6,9 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.prompts.prompt_registry import PROMPTS
-from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, make_prompt
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.analysis.tasks.task_failures import IncompleteTaskError
+from app.application.analysis.tasks.task_prompts import make_prompt
 from app.domain.evidence_models import CriteriaMappingResponse, ReferenceResponse
 from app.domain.models import Project, Run
 from app.infrastructure.budgeting import BudgetExceededError
@@ -171,7 +172,7 @@ def test_version_change_creates_new_job_for_identical_prompt(tmp_path, monkeypat
             monkeypatch.setitem(PROMPTS, "mapping", ("new", PROMPTS["mapping"][1]))
         else:
             monkeypatch.setattr(
-                "app.application.analysis.tasks.structured_tasks.SYSTEM_POLICY_VERSION", "new"
+                "app.application.analysis.tasks.task_prompts.SYSTEM_POLICY_VERSION", "new"
             )
         _, second = await runner.run("mapping", "Map", {}, CriteriaMappingResponse)
         assert first != second and client.calls == 2

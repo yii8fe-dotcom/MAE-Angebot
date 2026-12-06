@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 
 from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
-from app.application.analysis.tasks.structured_tasks import TaskBudget, make_prompt
+from app.application.analysis.tasks.task_prompts import TaskBudget, make_prompt
 from app.application.evaluation.scoring import (
     PointResponse,
     _payload,

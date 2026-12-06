@@ -354,7 +354,7 @@ def test_changed_source_rejects_stale_citation_without_stopping_another_criterio
 
 def test_batched_prompt_contains_only_cited_offer_sections_once_including_condition_sources():
     from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
-    from app.application.analysis.tasks.structured_tasks import TaskBudget, make_prompt
+    from app.application.analysis.tasks.task_prompts import TaskBudget, make_prompt
     from app.application.evaluation.scoring import PointResponse, _payload
     from app.domain.evidence_models import ConditionResult, SourceCitation
 

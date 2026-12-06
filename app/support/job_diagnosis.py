@@ -93,7 +93,7 @@ def read_job(directory, project_id, job_id):
 
 
 def job_contract(job):
-    from app.application.analysis.tasks.structured_tasks import job_key, prompt_schema
+    from app.application.analysis.tasks.task_prompts import job_key, prompt_schema
 
     if job.reasoning_effort not in {
         None,

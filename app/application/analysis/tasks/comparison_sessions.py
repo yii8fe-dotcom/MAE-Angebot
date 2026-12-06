@@ -18,7 +18,6 @@ from app.application.analysis.prompts.prompt_registry import (
 )
 from app.application.analysis.retrieval import token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
-from app.application.analysis.tasks.structured_tasks import prompt_schema
 from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
     provider_failure_reason,
@@ -26,6 +25,7 @@ from app.application.analysis.tasks.task_failures import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
+from app.application.analysis.tasks.task_prompts import prompt_schema
 from app.application.ports import model_provider
 from app.domain.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from app.infrastructure.budgeting import BudgetExceededError

@@ -11,7 +11,8 @@ import json
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.requirement_deduplication import deduplicate_requirements
 from app.application.analysis.prompts.prompt_registry import DEDUPLICATE, STRUCTURE
-from app.application.analysis.tasks.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_prompts import FULL_CONTEXT_KINDS
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
     DocumentStructureResponse,
@@ -81,7 +82,7 @@ def test_a_criterion_over_200_kb_is_scored_with_the_full_input(tmp_path):
     import pytest
 
     from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
-    from app.application.analysis.tasks.structured_tasks import make_prompt
+    from app.application.analysis.tasks.task_prompts import make_prompt
     from app.application.evaluation.scoring import PointResponse, _scoring_input
     from app.infrastructure.budgeting import BudgetExceededError
 

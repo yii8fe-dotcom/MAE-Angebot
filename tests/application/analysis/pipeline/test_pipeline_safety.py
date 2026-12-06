@@ -185,14 +185,14 @@ def test_changed_derived_result_is_not_blessed_by_a_new_stage_receipt(tmp_path):
 
 def test_system_policy_change_invalidates_pair_cache_even_when_sources_match(tmp_path, monkeypatch):
     async def scenario():
-        from app.application.analysis.tasks import structured_tasks
+        from app.application.analysis.tasks import structured_tasks, task_prompts
 
         project, store, model = fixture_project(), ProjectStore(tmp_path), FakeModel()
         assert await run_evidence_pipeline(project, model, store)
         before = Counter(k for k, _, _ in model.calls)
-        monkeypatch.setattr(
-            structured_tasks, "SYSTEM", structured_tasks.SYSTEM + " Revised policy."
-        )
+        # Both the job key and the runner read the system policy.
+        for module in (structured_tasks, task_prompts):
+            monkeypatch.setattr(module, "SYSTEM", module.SYSTEM + " Revised policy.")
         assert await run_evidence_pipeline(project, model, store)
         assert Counter(k for k, _, _ in model.calls)["comparison"] > before["comparison"]
 
