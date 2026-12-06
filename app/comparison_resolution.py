@@ -1,14 +1,13 @@
 """Join model judgments using their originals, never a hardcoded semantic vote."""
 
 from .evidence_models import ComparisonResolution, ConditionResult, ResolutionBatch
+from .pipeline_common import validate_packet
 from .prompt_registry import RESOLVE, RESOLVE_PARTS
 from .retrieval import citation_texts, fingerprint, fragment_payloads, validate_citations
 from .validation_feedback import invalid_field, prefix_feedback
 
 
 def validate_comparison_row(row, fragments):
-    from .evidence_pipeline import _validate_packet
-
     if not row.complete:
         raise invalid_field(
             "Evaluate the whole requirement before setting complete=true.",
@@ -26,12 +25,10 @@ def validate_comparison_row(row, fragments):
             # Even an unclear requirement cannot carry fabricated citations.
             validate_citations(row.evidence, fragments)
     else:
-        _validate_packet(row, fragments)
+        validate_packet(row, fragments)
 
 
 def validate_resolution(response, payload, fragments):
-    from .evidence_pipeline import _validate_packet
-
     for field, expected in (
         ("requirement_id", payload["requirement"]["id"]),
         ("supplier_id", payload["supplier_id"]),
@@ -61,7 +58,7 @@ def validate_resolution(response, payload, fragments):
     if "concerns" not in payload:
         validate_comparison_row(response, fragments)
         return
-    _validate_packet(response, fragments)
+    validate_packet(response, fragments)
     for index, concern in enumerate(response.concern_resolutions):
         try:
             validate_citations(concern.evidence, fragments)

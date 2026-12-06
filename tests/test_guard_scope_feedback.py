@@ -41,11 +41,11 @@ def test_guard_original_scope_remains_strict_and_order_independent():
 
 
 def test_guard_request_distinguishes_review_scope_from_reference_context(monkeypatch):
-    from app import evidence_pipeline
+    from app import positive_safety
 
     covered = []
     monkeypatch.setattr(
-        evidence_pipeline, "_record_coverage", lambda *args: covered.append(args[2].id)
+        positive_safety, "record_coverage", lambda *args: covered.append(args[2].id)
     )
 
     class Fragment:

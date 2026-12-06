@@ -14,9 +14,9 @@ from app.evidence_pipeline import (
     _map_requirements,
     _reference_context,
     _reference_pass,
-    _validate_packet,
 )
 from app.models import Section
+from app.pipeline_common import validate_packet
 from app.retrieval import document_fragments, fingerprint
 from app.store import ProjectStore
 from app.structured_tasks import StructuredTaskRunner
@@ -130,4 +130,4 @@ def test_reference_cannot_supply_fulfillment_evidence_even_when_quote_matches():
         ],
     )
     with pytest.raises(ValueError, match="Angebotsbeleg"):
-        _validate_packet(response, [reference, offer])
+        validate_packet(response, [reference, offer])

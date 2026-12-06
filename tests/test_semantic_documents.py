@@ -631,8 +631,8 @@ def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_stat
 ):
     from app.document_structure import SourceBundle
     from app.evidence_models import ClaimExtractionResponse
-    from app.evidence_pipeline import _validate_source_response, bundle_source_task
     from app.prompt_registry import CLAIMS, EXTRACT
+    from app.source_extraction import bundle_source_task, validate_source_response
 
     async def scenario():
         project = project_fixture()
@@ -688,7 +688,7 @@ def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_stat
         assert len(accepted) == 1
         assert {e.quote for e in accepted[0].evidence} == {context.text, primary.text}
         # The same original is valid in its OWN primary extraction task.
-        _validate_source_response(response_model.model_validate(answer(context)), units, [context])
+        validate_source_response(response_model.model_validate(answer(context)), units, [context])
 
     asyncio.run(scenario())
 
@@ -941,7 +941,7 @@ def test_legacy_word_is_archived_before_reimport_without_provider(tmp_path, monk
 
 def test_output_subdivision_retains_required_intro_in_every_packet(tmp_path):
     from app.document_structure import SourceBundle
-    from app.evidence_pipeline import bundle_source_task
+    from app.source_extraction import bundle_source_task
 
     async def scenario():
         project, store = project_fixture(), ProjectStore(tmp_path)

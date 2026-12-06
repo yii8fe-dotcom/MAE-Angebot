@@ -8,7 +8,6 @@ import pytest
 
 from app.catalogue_comparison import (
     compare_catalogue,
-    offer_projection,
     plan_packets,
     run_catalogue_comparison,
 )
@@ -17,6 +16,7 @@ from app.document_structure import SourceBundle, source_units, structure_payload
 from app.evidence_models import SourceCitation
 from app.evidence_pipeline import run_evidence_pipeline
 from app.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
+from app.offer_parts import offer_projection
 from app.pipeline_stages import run_stage
 from app.processing_issues import open_issues
 from app.retrieval import validate_citations

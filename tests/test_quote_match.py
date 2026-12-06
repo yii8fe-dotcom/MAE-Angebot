@@ -20,10 +20,10 @@ from app.evidence_models import (
     SourceCitation,
     SourceFragment,
 )
-from app.evidence_pipeline import _correct_citations, _source_evidence
 from app.quote_match import anchor, locate
 from app.response_validation import json_content, response_shape
 from app.retrieval import validate_citations
+from app.source_extraction import correct_citations, source_evidence
 
 TEXT = (
     "Die Anlage muss mit „Druckluft“ (6 bar) betrieben werden – ohne Öl.\n"
@@ -111,7 +111,7 @@ def test_a_context_only_draft_is_kept_when_its_correction_finds_no_primary_quote
     primary, context = fragment("p", "Andere Stelle."), fragment("c")
     citation = SourceCitation(document_id="d", section_id="c", quote="400 V")
     # The primary-source rule still asks for a correction first.
-    assert _source_evidence([citation], [primary, context], [primary])[1]
+    assert source_evidence([citation], [primary, context], [primary])[1]
     draft = AtomicRequirementRecord(
         title="Spannung", text="Nennspannung 400 V", evidence=[citation]
     ).model_dump()
@@ -132,7 +132,7 @@ def test_a_context_only_draft_is_kept_when_its_correction_finds_no_primary_quote
         sources=[primary, context], primary=[primary], payload=lambda: {"source_fragments": []}
     )
     result = ReferenceResponse(complete=True, requirements=[])
-    assert asyncio.run(_correct_citations(runner, bundle, result, "job")) is None
+    assert asyncio.run(correct_citations(runner, bundle, result, "job")) is None
     assert len(calls) == 1
     assert [r.title for r in result.requirements] == ["Spannung"]
 

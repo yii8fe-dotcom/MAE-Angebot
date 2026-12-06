@@ -278,8 +278,8 @@ def test_word_images_are_read_even_for_a_previously_shortened_name(tmp_path, mon
 
 
 def test_saved_vision_document_only_projects_page_and_import_notices():
-    from app.catalogue_comparison import offer_projection
     from app.models import Document
+    from app.offer_parts import offer_projection
 
     warnings = ["Seite 2: Einheit in Zeile 3 unleserlich.", "Import mit Ersatzschrift."]
     document = Document.model_validate(

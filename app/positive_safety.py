@@ -4,6 +4,7 @@ from collections import Counter
 
 from .budgeting import BudgetExceededError
 from .evidence_models import SafetyResponse
+from .pipeline_common import record_coverage
 from .prompt_registry import GUARD
 from .retrieval import fingerprint, fragment_payloads, partition_text, validate_citations
 from .structured_tasks import IncompleteTaskError, can_split
@@ -46,8 +47,6 @@ def validate_safety(response, fragments):
 
 
 async def scan_remaining(runner, requirement, supplier_id, fragments):
-    from .evidence_pipeline import _record_coverage
-
     if not fragments:
         return SafetyResponse(complete=True, reviewed_fragment_ids=[], concerns=[])
     try:
@@ -98,7 +97,7 @@ async def scan_remaining(runner, requirement, supplier_id, fragments):
         ]
         return await scan_remaining(runner, requirement, supplier_id, children)
     for fragment in fragments:
-        _record_coverage(
+        record_coverage(
             runner.project, runner.store, fragment, "safety", job, requirement["id"], supplier_id
         )
     return response

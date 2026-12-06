@@ -6,6 +6,7 @@ from sys import maxsize
 
 from .budgeting import BudgetExceededError
 from .evidence_models import DocumentGroup, DocumentStructurePlan, DocumentStructureResponse
+from .pipeline_common import record_coverage
 from .prompt_registry import STRUCTURE, STRUCTURE_BOUNDARY
 from .retrieval import (
     assert_complete_coverage,
@@ -483,7 +484,6 @@ def structure_identity(document, runner):
 
 
 async def structure_and_record(project, runner, document, phase="document_structuring"):
-    from .evidence_pipeline import _record_coverage
     from .processing_issues import note_issue, resolve_issue, retryable_failure
 
     runner.check_pause()
@@ -546,7 +546,7 @@ async def structure_and_record(project, runner, document, phase="document_struct
         for group in response["groups"]:
             for identifier in group["primary_ids"]:
                 source_id = plan.model_id_maps.get(job_id, {}).get(identifier, identifier)
-                _record_coverage(project, runner.store, units[source_id], "structure", job_id)
+                record_coverage(project, runner.store, units[source_id], "structure", job_id)
     runner.save()
     return plan
 

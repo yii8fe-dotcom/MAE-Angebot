@@ -1,15 +1,14 @@
 """Source-covered condition plans and deterministic AND reduction."""
 
 from .evidence_models import ConditionResult, ConditionSpec
+from .pipeline_common import check_pause
 from .retrieval import unique_citations
 
 
 async def plan_conditions(project, runner):
-    from .evidence_pipeline import _check_pause
-
     plans = {}
     for requirement in project.requirements:
-        if _check_pause(project, runner.store):
+        if check_pause(project, runner.store):
             return False
         # Extraction already determines the semantic unit.
         plans[requirement.id] = [

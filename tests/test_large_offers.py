@@ -8,12 +8,12 @@ from test_catalogue_comparison import FakeClient, execute, project_fixture
 from test_criterion_evidence import project_with_criteria
 
 from app.budgeting import BudgetExceededError
-from app.catalogue_comparison import offer_projection, requirement_payload
+from app.catalogue_comparison import requirement_payload
 from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
 from app.criterion_evidence import ensure_criterion_evidence
 from app.documents import read_document
 from app.models import Section
-from app.offer_parts import PartBudget, plan_offer
+from app.offer_parts import PartBudget, offer_projection, plan_offer
 from app.processing_issues import open_issues
 from app.scoring import _payload, propose_scores
 from app.store import ProjectStore

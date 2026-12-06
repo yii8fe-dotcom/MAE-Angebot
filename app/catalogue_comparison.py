@@ -36,7 +36,8 @@ from .evidence_models import (
     SupplierPartition,
 )
 from .models import Evidence, Result
-from .offer_parts import PartBudget, offer_sections, plan_offer
+from .offer_parts import PartBudget, offer_projection, plan_offer
+from .pipeline_common import supplier_documents, validate_packet
 from .processing_issues import deferred_unit, issue_key, note_issue, open_issues, resolve_issue
 from .prompt_registry import (
     COMPARE_BATCH,
@@ -47,7 +48,7 @@ from .prompt_registry import (
     prompt_version,
 )
 from .response_validation import json_content, response_shape, validation_feedback
-from .retrieval import fingerprint, model_source_fields, review_source_fingerprint
+from .retrieval import fingerprint, review_source_fingerprint
 from .structured_tasks import ProviderTaskError, TaskValidationError, can_split
 
 
@@ -63,75 +64,6 @@ def requirement_payload(requirement):
             "comparison_uncertainty",
         }
     )
-
-
-def offer_projection(documents):
-    projection = []
-    for document in documents:
-        descriptions = {
-            (s.parent_id, s.text) for s in document.sections if s.kind == "visual_description"
-        }
-        transcriptions = {}
-        sections = []
-        for section in document.sections:
-            data = section.model_dump(
-                exclude={"reader_metadata", "reading_attempts", "id", "label", "text"},
-                exclude_defaults=True,
-            )
-            if document.images:
-                transcriptions[section.id] = section.text
-            for block in data.get("blocks", []):
-                if block.get("type") == "visual_reading" and block.get("description"):
-                    description = (section.id, block["description"])
-                    if description in descriptions:
-                        del block["description"]
-                    descriptions.add(description)
-            if "inline_offset" in section.reader_metadata:
-                data["inline_offset"] = section.reader_metadata["inline_offset"]
-            sections.append(
-                {
-                    "id": section.id,
-                    "label": section.label,
-                    "text": section.text,
-                    **model_source_fields(data),
-                }
-            )
-        images = []
-        for image in document.images:
-            extra = {}
-            if image.transcription and image.transcription != transcriptions.get(image.section_id):
-                extra["transcription"] = image.transcription
-            if image.description and (image.section_id, image.description) not in descriptions:
-                extra["description"] = image.description
-            if extra or image.status != "completed":
-                images.append(
-                    {**image.model_dump(include={"id", "section_id", "status", "reason"}), **extra}
-                )
-        details = model_source_fields(
-            {
-                "images": images,
-                "unprocessed_objects": document.unprocessed_objects,
-                "import_warnings": document.warnings,
-            }
-        )
-        if (
-            not document.read_complete
-            or document.unprocessed_objects
-            or any(image.status != "completed" for image in document.images)
-        ):
-            details["read_complete"] = False
-        projection.append(
-            offer_sections(
-                {
-                    "document_id": document.id,
-                    "name": document.name,
-                    "format_definitions": document.structure_metadata,
-                    **details,
-                },
-                sections,
-            )
-        )
-    return projection
 
 
 def plan_packets(project):
@@ -438,8 +370,6 @@ def _packet_update(project, supplier_id, identifiers, part_rows=None):
 
 
 async def compare_catalogue(project, runner, inputs=None):
-    from .evidence_pipeline import supplier_documents
-
     project.run.stage = "comparing"
     plan = project.analysis.comparison_plan
     if plan is None:
@@ -607,10 +537,8 @@ async def compare_catalogue(project, runner, inputs=None):
                 )
                 and receipt.output_fingerprint == output_receipt(result)
             ):
-                from .evidence_pipeline import _validate_packet
-
                 try:
-                    _validate_packet(result, fragments)
+                    validate_packet(result, fragments)
                 except ValueError:
                     project.results.remove(result)
                     project.analysis.comparison_receipts.pop(

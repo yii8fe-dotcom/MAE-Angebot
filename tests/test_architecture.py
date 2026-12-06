@@ -27,20 +27,6 @@ KNOWN_CYCLES: set[frozenset[str]] = {
             "app.work_pool",
         }
     ),
-    # Pipeline stages import private helpers back from evidence_pipeline.
-    frozenset(
-        {
-            "app.catalogue_comparison",
-            "app.claim_pipeline",
-            "app.comparison_resolution",
-            "app.conditions",
-            "app.criterion_evidence",
-            "app.document_structure",
-            "app.evidence_pipeline",
-            "app.offer_parts",
-            "app.positive_safety",
-        }
-    ),
     # Support tools start the desktop runtime, which starts the server and its routes.
     frozenset(
         {

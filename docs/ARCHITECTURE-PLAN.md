@@ -179,7 +179,14 @@ MAE-Angebotsvergleich/
       ve listede değişen döngü testi kırar (liste sadece küçülebilir)
 
 ### Aşama 1 – Döngüleri yerinde kır (dosya taşımadan)
-- [ ] `evidence_pipeline` ortak yardımcıları → `pipeline_common.py` (Aşama 2'de `pipeline/common.py`)
+- [x] 9'lu pipeline döngüsü kırıldı: `evidence_pipeline` ortak yardımcıları iki yeni modüle taşındı
+      (Aşama 2'de `pipeline/` altına):
+      - `pipeline_common.py`: `supplier_documents`, `check_pause`, `requirement_facts`,
+        `record_coverage`, `validate_packet` (hiçbir aşamayı import etmez)
+      - `source_extraction.py`: `bundle_source_task`, `extract_bundle`, `as_bundles`,
+        `note_partial_failures`, alıntı doğrulama/düzeltme
+      - `offer_projection` → `offer_parts.py`
+      - Taşınan 19 tanımın AST'si orijinaliyle aynı (sadece isimler değişti)
 - [ ] Kanıt doğrulama fonksiyonları `prompts.py`'den çıkarılır
 - [ ] `ModelProvider` portu tanımlanır; `copilot_adapter` artık `prompts`/`store` import etmez
 - [ ] `job_diagnosis`/`provider_probe` → `desktop` bağımlılığı parametre ile verilir

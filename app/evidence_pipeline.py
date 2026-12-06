@@ -1,7 +1,9 @@
 """Complete, resumable source passes followed by bounded supplier comparisons."""
 
 from .budgeting import BudgetExceededError
+from .catalogue_comparison import run_catalogue_comparison
 from .claim_pipeline import extract_claims, route_batches, route_claims
+from .comparison_resolution import resolve_comparison
 from .conditions import aggregate_conditions, plan_conditions
 from .criterion_mapping import map_requirements
 from .diagnostics import diagnostic_context, operation, record
@@ -15,18 +17,21 @@ from .document_structure import (
     structure_documents,
 )
 from .evidence_models import (
-    AtomicRequirementRecord,
     CitationCorrectionResponse,
-    CitationRepairPlan,
-    ClaimDraft,
     ComparisonResolution,
     ConditionPacket,
-    CoverageRecord,
     ReferenceContextResponse,
     ReferenceResponse,
     RequirementDeduplicationResponse,
     SafetyResponse,
-    SourceCitation,
+)
+from .pipeline_common import (
+    check_pause,
+    is_active,
+    record_coverage,
+    requirement_facts,
+    supplier_documents,
+    validate_packet,
 )
 from .positive_safety import GUARD, high_risk, scan_remaining
 from .processing_issues import (
@@ -34,7 +39,6 @@ from .processing_issues import (
     open_issues,
     resolve_issue,
     resolve_issues_after_planning,
-    retryable_failure,
 )
 from .prompt_registry import CITATION_CORRECTION, COMPARE, EXTRACT, REFERENCE_CONTEXT, RESOLVE
 from .requirement_deduplication import DEDUPLICATE, deduplicate_requirements
@@ -46,23 +50,18 @@ from .retrieval import (
     rank_fragments,
     review_source_fingerprint,
     unique_citations,
-    validate_citations,
 )
+from .source_extraction import as_bundles, bundle_source_task, extract_bundle, note_partial_failures
 from .structured_tasks import (
     IncompleteTaskError,
     StructuredTaskRunner,
-    TaskValidationError,
     can_split,
     make_prompt,
 )
-from .validation_feedback import combine_errors, invalid_field, prefix_feedback
+from .validation_feedback import invalid_field, prefix_feedback
 from .work_pool import PauseRequested
 
 EVIDENCE_VERSION = "mae-evidence-v13-catalogue-batched"
-
-
-def _active(document):
-    return getattr(document, "active", True)
 
 
 def result_receipt(result):
@@ -77,16 +76,6 @@ def result_receipt(result):
             }
         )
     )
-
-
-def supplier_documents(project, supplier):
-    identifiers = set(getattr(supplier, "document_ids", []))
-    if supplier.document_id:
-        identifiers.add(supplier.document_id)
-    documents = [d for d in project.documents if _active(d) and d.id in identifiers]
-    if not documents or any(d.kind != "offer" for d in documents):
-        raise ValueError("Das aktive Lieferantenpaket fehlt oder enthält kein Angebotsdokument.")
-    return documents
 
 
 MANUAL_SOURCE = "Manuell festgelegte Anforderung"
@@ -110,22 +99,6 @@ def explicit_catalogue(project):
     ]
 
 
-def _check_pause(project, store):
-    if project.run.pause_requested:
-        project.run.status = "paused"
-        store.save(project)
-        return True
-    return False
-
-
-def _requirement_payload(requirement):
-    # Only factual requirements, never weights, rubric scores or ranking state.
-    return {
-        key: getattr(requirement, key, "")
-        for key in ("id", "title", "text", "conditions", "priority", "source")
-    }
-
-
 def _criterion_payload(criterion):
     return {
         "id": criterion.id,
@@ -134,145 +107,6 @@ def _criterion_payload(criterion):
         "example": getattr(criterion, "example", ""),
         "group_id": getattr(criterion, "group_id", ""),
     }
-
-
-def _record_coverage(
-    project, store, fragment, phase, job_id, requirement_id=None, supplier_id=None
-):
-    key = fingerprint([phase, fragment.id, requirement_id, supplier_id, job_id])
-    if key in project.analysis.coverage and project.analysis.coverage[key].complete:
-        return
-    project.analysis.coverage[key] = CoverageRecord(
-        document_id=fragment.document_id,
-        section_id=fragment.section_id,
-        fragment_id=fragment.id,
-        start=fragment.start,
-        end=fragment.end,
-        phase=phase,
-        job_id=job_id,
-        requirement_id=requirement_id,
-        supplier_id=supplier_id,
-        complete=True,
-    )
-
-
-def _source_evidence(evidence, fragments, primary):
-    valid, reasons = [], []
-    for citation in evidence:
-        try:
-            validate_citations([citation], fragments)
-        except ValueError as error:
-            reasons.extend(entry["reason"] for entry in error.validation_feedback)
-        else:
-            valid.append(citation)
-    if any(
-        citation.document_id == f.document_id
-        and citation.section_id == f.section_id
-        and normalized(citation.quote) in normalized(f.text)
-        for citation in valid
-        for f in primary
-    ):
-        return valid, []
-    reasons.append("At least one exact citation from primary_fragment_ids is required.")
-    return valid, list(dict.fromkeys(reasons))
-
-
-def _validate_source_response(result, fragments, primary=None):
-    if isinstance(result, ReferenceContextResponse):
-        validate_citations(result.evidence, fragments)
-        return
-    field = "requirements" if isinstance(result, ReferenceResponse) else "claims"
-    items = getattr(result, field)
-    drafts, reasons, accepted, id_errors = {}, {}, [], []
-    for index, item in enumerate(items):
-        if isinstance(item, AtomicRequirementRecord) and (item.id or item.criterion_ids):
-            id_errors.append(
-                invalid_field(
-                    "Die Extraktion darf keine Kriterien- oder Anforderungs-IDs erfinden.",
-                    field,
-                    index,
-                    "id" if item.id else "criterion_ids",
-                    rule="no_generated_ids",
-                    model_reason="Do not invent criterion or requirement IDs during extraction.",
-                )
-            )
-            continue
-        if primary is None:
-            validate_citations(item.evidence, fragments)
-            continue
-        item.evidence, errors = _source_evidence(item.evidence, fragments, primary)
-        if errors:
-            drafts[index] = item.model_dump()
-            reasons[index] = errors
-        else:
-            accepted.append(item)
-    if id_errors:
-        raise combine_errors(id_errors)
-    if drafts:
-        setattr(result, field, accepted)
-        return CitationRepairPlan(drafts=drafts, reasons=reasons)
-
-
-async def _correct_citations(runner, bundle, result, job):
-    plan = runner.project.analysis.jobs[job].citation_repair
-    if not plan:
-        return
-    sources = bundle.sources
-    field = "requirements" if isinstance(result, ReferenceResponse) else "claims"
-    model = AtomicRequirementRecord if field == "requirements" else ClaimDraft
-    repaired = {}
-    items = {
-        str(i): {
-            "id": str(i),
-            **{k: draft[k] for k in ("title", "text") if k in draft},
-            "reasons": plan.reasons[i],
-        }
-        for i, draft in plan.drafts.items()
-    }
-
-    def anchored(row):
-        row.evidence, reasons = _source_evidence(row.evidence, sources, bundle.primary)
-        return not reasons
-
-    rows, error = await runner.correct_rows(
-        "citation_correction",
-        CITATION_CORRECTION,
-        bundle.payload(),
-        "items",
-        items,
-        CitationCorrectionResponse,
-        anchored,
-    )
-    for row, _ in rows:
-        index = int(row.id)
-        draft = plan.drafts[index]
-        previous = [SourceCitation.model_validate(e) for e in draft["evidence"]]
-        repaired[index] = model.model_validate(
-            {
-                **draft,
-                "evidence": unique_citations(previous + row.evidence),
-            }
-        )
-    # A draft whose verified citations lie only in context passages keeps them when the
-    # correction found no primary quote: dropping it would lose a requirement that is
-    # verbatim in this packet; at worst it duplicates one that deduplication merges.
-    for index, draft in plan.drafts.items():
-        if index not in repaired and draft["evidence"]:
-            repaired[index] = model.model_validate(draft)
-    if all(index in repaired for index in plan.drafts):
-        error = None
-    accepted = getattr(result, field)
-    originals = iter(accepted)
-    setattr(
-        result,
-        field,
-        [
-            repaired[i] if i in repaired else next(originals)
-            for i in range(len(accepted) + len(plan.drafts))
-            if i not in plan.drafts or i in repaired
-        ],
-    )
-    return error
 
 
 def _validate_condition_packet(result, fragments, request):
@@ -303,35 +137,10 @@ def _validate_condition_packet(result, fragments, request):
                 model_reason="Assess the complete obligation before setting complete=true.",
             )
         try:
-            _validate_packet(condition, fragments)
+            validate_packet(condition, fragments)
         except ValueError as error:
             prefix_feedback(error, "condition_results", index)
             raise
-
-
-def _validate_packet(result, fragments):
-    validate_citations(result.evidence, fragments)
-    offered = unique_citations(
-        [
-            e
-            for e in result.evidence
-            if any(f.document_id == e.document_id and f.kind == "offer" for f in fragments)
-        ]
-    )
-    if result.status != "not_evidenced" and not offered:
-        raise invalid_field(
-            "Für dieses Urteil fehlt ein Angebotsbeleg aus dem Quellenpaket.",
-            "evidence",
-            rule="offer_evidence_required",
-            model_reason="This judgment requires original offer evidence from the supplied source package.",
-        )
-    if result.status == "contradictory" and len(offered) < 2:
-        raise invalid_field(
-            "Widersprüchliche Bewertung benötigt zwei unterschiedliche Angebotsbelege.",
-            "evidence",
-            rule="distinct_contradictory_offer_evidence",
-            model_reason="A contradictory judgment requires two distinct original offer citations.",
-        )
 
 
 async def _reference_pass(project, runner, fragments):
@@ -374,7 +183,7 @@ async def _reference_pass(project, runner, fragments):
         note_partial_failures(project, "reference_extraction", bundle, failures)
         for actual, response, job in results:
             for fragment in actual:
-                _record_coverage(project, runner.store, fragment, "reference", job)
+                record_coverage(project, runner.store, fragment, "reference", job)
             # Global applicability belongs to the model's document structure.
             # Extraction uncertainty does not make an entire local source bundle
             # mandatory context for every unrelated requirement. Its originals,
@@ -402,122 +211,6 @@ async def _reference_pass(project, runner, fragments):
     project.analysis.reference_complete = not open_issues(project, "reference_extraction")
     runner.save()
     return True
-
-
-def as_bundles(sources):
-    return [
-        source
-        if isinstance(source, SourceBundle)
-        else SourceBundle(id=source.id, topic=source.label, role="content", primary=[source])
-        for source in sources
-    ]
-
-
-async def bundle_source_task(runner, bundle, kind, instruction, response_model, extra_payload=None):
-    """Read semantic primary units with their original context. Never truncate."""
-    try:
-        result, job = await runner.run(
-            kind,
-            instruction,
-            {
-                **bundle.payload(),
-                **(extra_payload or {}),
-                **(
-                    {"extraction_scope": "primary_with_context"} if kind in EXTRACTION_KINDS else {}
-                ),
-            },
-            response_model,
-            lambda value: _validate_source_response(
-                value,
-                bundle.sources,
-                bundle.primary if kind in EXTRACTION_KINDS else None,
-            ),
-        )
-        if kind in EXTRACTION_KINDS:
-            error = await _correct_citations(runner, bundle, result, job)
-            if error:
-                # Retain the validated items without certifying full block coverage.
-                raise PartialBundleError([([], result, job)], [(bundle, error)])
-        return [(bundle.primary, result, job)]
-    except (IncompleteTaskError, BudgetExceededError, TaskValidationError) as error:
-        if not (can_split(error) or _rejected_extraction(kind, error)):
-            raise
-        try:
-            parts = split_bundle(bundle)
-        except BudgetExceededError:
-            # Keep the terminal model failure and its durable job identity.
-            # A minimum-sized source is not itself proof of an input overflow.
-            raise error from None
-        children, failures = [], []
-        for child in parts:
-            runner.check_pause()
-            try:
-                children.extend(
-                    await bundle_source_task(
-                        runner, child, kind, instruction, response_model, extra_payload
-                    )
-                )
-            except PartialBundleError as partial:
-                children.extend(partial.results)
-                failures.extend(partial.failures)
-            except (IncompleteTaskError, BudgetExceededError, TaskValidationError) as failure:
-                # Extraction parts are independent catalogue sources: one rejected
-                # part must not discard its validated siblings. Other task kinds
-                # keep their all-or-nothing contract.
-                if kind not in EXTRACTION_KINDS or not _item_failure(failure):
-                    raise
-                runner.allow_retry_on_resume(failure)
-                failures.append((child, failure))
-        if failures:
-            raise PartialBundleError(children, failures)
-        return children
-
-
-EXTRACTION_KINDS = {"reference", "claim_extraction"}
-# Malformed JSON or schema is no evidence of packet size and is not split. A complete=false
-# answer is the model's own size signal, so a smaller part has a real chance to validate.
-_REJECTED_RESPONSES = {"source_validation", "model_incomplete"}
-
-
-class PartialBundleError(Exception):
-    """Some split parts of one source bundle stayed rejected; validated parts remain usable."""
-
-    def __init__(self, results, failures):
-        super().__init__("Teile des Quellenpakets wurden nicht gültig verarbeitet.")
-        self.results = results
-        self.failures = failures
-
-
-def _rejected_extraction(kind, error):
-    return (
-        kind in EXTRACTION_KINDS
-        and isinstance(error, (TaskValidationError, IncompleteTaskError))
-        and getattr(error, "response_failure_reason", None) in _REJECTED_RESPONSES
-    )
-
-
-def _item_failure(error):
-    return isinstance(error, BudgetExceededError) or getattr(error, "recoverable_for_item", False)
-
-
-async def extract_bundle(runner, bundle, kind, instruction, response_model):
-    """Return (validated part results, rejected parts) for one extraction bundle."""
-    try:
-        return await bundle_source_task(runner, bundle, kind, instruction, response_model), []
-    except PartialBundleError as partial:
-        return partial.results, partial.failures
-
-
-def note_partial_failures(project, phase, bundle, failures):
-    if failures:
-        note_issue(
-            project,
-            phase,
-            bundle.id,
-            error=next((e for _, e in failures if retryable_failure(e)), failures[0][1]),
-            document_id=bundle.primary[0].document_id,
-            fragment_ids=[f.id for child, _ in failures for f in child.primary],
-        )
 
 
 async def _map_requirements(project, runner):
@@ -632,7 +325,7 @@ async def _map_requirements(project, runner):
 def _routing_batches(runner, requirements, fragment):
     return route_batches(
         runner,
-        [_requirement_payload(r) for r in requirements],
+        [requirement_facts(r) for r in requirements],
         [{"id": fragment.id, "text": fragment.text}],
     )
 
@@ -648,7 +341,7 @@ def reference_context_bundles(runner, requirement, bundles):
     """Read the original reference scope together; split only the actual full prompt."""
     if not bundles:
         return []
-    extra = {"requirement": _requirement_payload(requirement)}
+    extra = {"requirement": requirement_facts(requirement)}
     if len(bundles) == 1:
         return [(bundles[0], extra)]
     merged = SourceBundle(
@@ -714,7 +407,7 @@ async def _reference_context(requirement, project, runner, reference_fragments):
     for bundle, extra in reference_context_bundles(
         runner, requirement, selected_bundles(project, reference_fragments)
     ):
-        if _check_pause(project, runner.store):
+        if check_pause(project, runner.store):
             return []
         checked = await bundle_source_task(
             runner,
@@ -726,7 +419,7 @@ async def _reference_context(requirement, project, runner, reference_fragments):
         )
         for actual, result, job in checked:
             for fragment in actual:
-                _record_coverage(project, runner.store, fragment, "context", job, requirement.id)
+                record_coverage(project, runner.store, fragment, "context", job, requirement.id)
             for citation in result.evidence:
                 context.update(
                     {
@@ -856,7 +549,6 @@ def selected_bundles(project, fragments):
 
 
 async def _comparison_pass(project, runner, reference_fragments, suppliers):
-    from .comparison_resolution import resolve_comparison
     from .models import Result
 
     def reviewed(requirement, supplier):
@@ -943,7 +635,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
         project.run.current_supplier = supplier.id
         ref = references.get(requirement.id, reference_fragments)
         request = {
-            **_requirement_payload(requirement),
+            **requirement_facts(requirement),
             "condition_specs": [
                 c.model_dump() for c in project.analysis.condition_plans[requirement.id]
             ],
@@ -1012,7 +704,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
                 packet_ids.append(job)
                 originals.update({f.id: f for f in actual})
                 for fragment in actual:
-                    _record_coverage(
+                    record_coverage(
                         project,
                         runner.store,
                         fragment,
@@ -1047,7 +739,7 @@ async def _comparison_pass(project, runner, reference_fragments, suppliers):
         runner.check_pause()
         if resolution_job:
             for fragment in originals.values():
-                _record_coverage(
+                record_coverage(
                     project,
                     runner.store,
                     fragment,
@@ -1137,7 +829,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
     runner = StructuredTaskRunner(project, client, store)
     project.analysis.execution_mode = getattr(project.run, "analysis_mode", "targeted")
     batched = project.run.analysis_mode == "catalogue_batched"
-    reference = [d for d in project.documents if d.kind == "reference" and _active(d)]
+    reference = [d for d in project.documents if d.kind == "reference" and is_active(d)]
     offers = (
         [
             (
@@ -1169,7 +861,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             "manual_requirements": [r.model_dump() for r in matrix.manual_requirements],
         }
         if matrix
-        else [_requirement_payload(r) for r in project.catalog_requirements or project.requirements]
+        else [requirement_facts(r) for r in project.catalog_requirements or project.requirements]
     )
     current = fingerprint(
         [
@@ -1346,8 +1038,6 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
         return False
     project.run.stage = "indexing"
     if batched:
-        from .catalogue_comparison import run_catalogue_comparison
-
         return await run_catalogue_comparison(project, runner, run_stage, dependencies)
     if not await run_stage(
         project,
@@ -1377,7 +1067,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             signature(runner, "claim_routing", ROUTE, ClaimRoutingResponse),
             [c.model_dump() for c in project.analysis.claims],
             project.analysis.uncertain_offer_fragment_ids,
-            [_requirement_payload(r) for r in project.requirements],
+            [requirement_facts(r) for r in project.requirements],
         ],
         lambda: route_claims(project, runner),
         lambda: [
@@ -1394,7 +1084,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
         "condition_planning",
         [
             "whole-extracted-requirement-v1",
-            [_requirement_payload(r) for r in project.requirements],
+            [requirement_facts(r) for r in project.requirements],
         ],
         lambda: plan_conditions(project, runner),
         lambda: {
@@ -1417,7 +1107,7 @@ async def _run_evidence_pipeline(project, client, store) -> bool:
             signature(runner, "reference_context", REFERENCE_CONTEXT, ReferenceContextResponse),
             [[r.id, high_risk(project, r)] for r in project.requirements],
             {k: [c.model_dump() for c in v] for k, v in project.analysis.condition_plans.items()},
-            [_requirement_payload(r) for r in project.requirements],
+            [requirement_facts(r) for r in project.requirements],
             [f.model_dump() for f in reference_fragments],
             [[s.model_dump(), [f.model_dump() for f in fs]] for s, fs in suppliers],
             project.analysis.candidate_graph,

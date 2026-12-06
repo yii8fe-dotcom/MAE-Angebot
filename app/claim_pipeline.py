@@ -7,8 +7,10 @@ from .evidence_models import (
     ClaimRoutingResponse,
     OfferClaim,
 )
+from .pipeline_common import check_pause, record_coverage, requirement_facts
 from .prompt_registry import CLAIMS, ROUTE
 from .retrieval import fingerprint, normalized
+from .source_extraction import as_bundles, extract_bundle, note_partial_failures
 from .structured_tasks import IncompleteTaskError, can_split, make_prompt
 from .validation_feedback import invalid_field
 
@@ -42,13 +44,6 @@ def validate_routes(response, claims, requirements):
 
 
 async def extract_claims(project, runner, fragments):
-    from .evidence_pipeline import (
-        _record_coverage,
-        as_bundles,
-        extract_bundle,
-        note_partial_failures,
-    )
-
     claims, uncertain = {}, set()
     project.analysis.coverage = {
         k: v for k, v in project.analysis.coverage.items() if v.phase != "offer"
@@ -84,7 +79,7 @@ async def extract_claims(project, runner, fragments):
         uncertain.update(f.id for child, _ in failures for f in child.sources)
         for actual, response, job in results:
             for fragment in actual:
-                _record_coverage(project, runner.store, fragment, "offer", job)
+                record_coverage(project, runner.store, fragment, "offer", job)
             if response.uncertainty or bundle.uncertainty or bundle.role == "uncertain":
                 uncertain.update(f.id for f in bundle.sources)
             for draft in response.claims:
@@ -140,9 +135,7 @@ def route_batches(runner, requirements, claims):
 
 
 async def route_claims(project, runner):
-    from .evidence_pipeline import _check_pause, _requirement_payload
-
-    requirements = [_requirement_payload(r) for r in project.requirements]
+    requirements = [requirement_facts(r) for r in project.requirements]
     graph = {r["id"]: set(project.analysis.uncertain_offer_fragment_ids) for r in requirements}
     stored = {c.id: c for c in project.analysis.claims}
     records = []
@@ -193,7 +186,7 @@ async def route_claims(project, runner):
     # is cached independently even if every requirement is later edited.
     claims = [claim_payload(c) for c in stored.values()]
     if claims and requirements:
-        if _check_pause(project, runner.store):
+        if check_pause(project, runner.store):
             return False
         try:
             batches = route_batches(runner, requirements, claims)
@@ -213,7 +206,7 @@ async def route_claims(project, runner):
                     graph[requirement["id"]].update(
                         f for c in stored.values() for f in c.fragment_ids
                     )
-    if _check_pause(project, runner.store):
+    if check_pause(project, runner.store):
         return False
     runner.assert_current()
     project.analysis.claim_routes = records

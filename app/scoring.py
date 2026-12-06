@@ -73,7 +73,7 @@ def _review_required(project, store, criterion, reason):
 
 
 def _payload(project, criterion):
-    from .catalogue_comparison import offer_projection
+    from .offer_parts import offer_projection
 
     batched = project.run.analysis_mode == "catalogue_batched"
     documents = {d.id: d for d in project.documents if d.active}

@@ -11,7 +11,8 @@ from .evidence_models import (
     CriterionEvidenceResponse,
     CriterionEvidenceSheet,
 )
-from .offer_parts import PartBudget, plan_offer
+from .offer_parts import PartBudget, offer_projection, plan_offer
+from .pipeline_common import supplier_documents
 from .processing_issues import note_issue, resolve_issue
 from .prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
 from .response_validation import json_content, response_shape
@@ -245,8 +246,6 @@ def join_sheets(runner, supplier, parts, criteria, identity, plan_job_id):
 async def collect_criterion_evidence(
     project, runner, supplier, documents, conversation=None, fragments=None
 ):
-    from .catalogue_comparison import offer_projection
-
     criteria = unmapped_criteria(project)
     sheets = project.analysis.criterion_evidence
     if not criteria:
@@ -352,8 +351,6 @@ async def collect_criterion_evidence(
 
 async def ensure_criterion_evidence(project, runner):
     """Also cover saved comparison stages from older projects and an empty catalogue."""
-    from .evidence_pipeline import supplier_documents
-
     if not unmapped_criteria(project) and not project.analysis.criterion_evidence:
         return
 

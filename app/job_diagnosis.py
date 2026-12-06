@@ -145,12 +145,9 @@ def _semantic(result, body, model):
     """Reuse production validators, never reconstruct a pipeline coordinator."""
     from .claim_pipeline import validate_routes
     from .criterion_mapping import valid_mapping
-    from .evidence_pipeline import (
-        _source_evidence,
-        _validate_condition_packet,
-        _validate_source_response,
-    )
+    from .evidence_pipeline import _validate_condition_packet
     from .positive_safety import validate_safety
+    from .source_extraction import source_evidence, validate_source_response
 
     data, kind = body["source_data"], body["task"]
 
@@ -175,7 +172,7 @@ def _semantic(result, body, model):
             if data.get("extraction_scope") == "primary_with_context"
             else None
         )
-        if _validate_source_response(result, fragments, primary):
+        if validate_source_response(result, fragments, primary):
             raise ValueError("Einträge benötigen eine Zitatkorrektur.")
     elif (
         kind in {"document_structuring", "document_structure_boundary"}
@@ -196,7 +193,7 @@ def _semantic(result, body, model):
             primary = [f for f in fragments if f.id in data["primary_fragment_ids"]]
             requested = {i["id"] for i in data["items"]}
             result.retain(
-                requested, lambda row: not _source_evidence(row.evidence, fragments, primary)[1]
+                requested, lambda row: not source_evidence(row.evidence, fragments, primary)[1]
             )
         else:
             allowed = {c["id"] for c in data["criteria"]}

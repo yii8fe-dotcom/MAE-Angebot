@@ -183,9 +183,9 @@ def test_extraction_keeps_valid_quotes_and_repairs_only_unanchored_items(
 ):
     from app.document_structure import SourceBundle
     from app.evidence_models import ClaimExtractionResponse, ReferenceResponse
-    from app.evidence_pipeline import extract_bundle
     from app.prompt_registry import CLAIMS
     from app.retrieval import document_fragments
+    from app.source_extraction import extract_bundle
     from app.structured_tasks import StructuredTaskRunner
 
     async def scenario():

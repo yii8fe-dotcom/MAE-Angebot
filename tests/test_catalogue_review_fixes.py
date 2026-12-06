@@ -284,8 +284,9 @@ def test_one_row_reasoning_overhead_does_not_split_or_rotate(tmp_path, correctio
 
 
 def test_oversized_packet_splits_without_closing_the_open_session(tmp_path):
-    from app.catalogue_comparison import offer_projection, requirement_payload
+    from app.catalogue_comparison import requirement_payload
     from app.comparison_sessions import SupplierConversation
+    from app.offer_parts import offer_projection
 
     project, store = project_fixture(20), ProjectStore(tmp_path)
     for requirement in project.requirements[10:]:

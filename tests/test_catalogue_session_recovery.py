@@ -8,9 +8,10 @@ import pytest
 from pydantic import ValidationError
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
-from app.catalogue_comparison import offer_projection, requirement_payload
+from app.catalogue_comparison import requirement_payload
 from app.comparison_sessions import SupplierConversation
 from app.models import Run, StartRequest
+from app.offer_parts import offer_projection
 from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
