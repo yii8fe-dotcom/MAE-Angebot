@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0 devam ediyor** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–2 tamamlandı; sıradaki: port'lar veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -125,7 +125,7 @@ MAE-Angebotsvergleich/
 └── docs/
 ```
 
-### 3.4 Modül eşleme tablosu (taslak, Aşama 2'de kesinleşir)
+### 3.4 Modül eşleme tablosu (Aşama 2'de uygulandı)
 
 | Hedef | Modüller |
 |---|---|
@@ -166,6 +166,10 @@ MAE-Angebotsvergleich/
 6. Frontend build: `scripts/build_frontend.py` `src/main.tsx` yolunu ve lock dosyalarını kullanıyor;
    `web/` manifest hash'leri yeniden üretilmeli.
 7. Davranış değişmez: aşama sonunda test sayısı ve sonuçları başlangıçla aynı.
+8. String içine gömülü kod da güncellenir (ör. `subprocess` ile çalıştırılan test programları:
+   `from app import diagnostics`).
+9. `scripts/build_frontend.py` değişirse arayüz paketi yeniden derlenmeli; aksi halde
+   `frontend_assets` "yeniden derle" hatası verir.
 
 ## 5. Aşamalar
 
@@ -218,9 +222,27 @@ MAE-Angebotsvergleich/
 - [ ] Mimari testindeki izin listesi küçülür
 
 ### Aşama 2 – Backend'i alt paketlere taşı
-- [ ] Önce `infrastructure`, sonra `domain`, `adapters/outbound`, `application`, `adapters/inbound`, `support`
-- [ ] Her paket: `git mv` + import güncelleme + test patch string'leri + spec + değişmez kontrolü
-- [ ] Mimari testi katman kurallarını (bölüm 3.1) denetler
+- [x] Hazırlık: depo kökü artık modülün paket derinliğinden bulunuyor (`paths`, `diagnostic_runtime`,
+      `frontend_assets`); `app/` içinde tüm import'lar mutlak (`app.…`)
+- [x] Sırayla taşındı (her biri ayrı commit, `git mv` ile): `infrastructure` → `domain` →
+      `adapters/outbound` → `application` → `adapters/inbound` → `support`. `app/` kökünde sadece
+      `main.py` kaldı; `app/_release.py` (Windows build'in yazdığı) yerinde kalıyor
+- [x] İmport'lar, test patch string'leri, string içine gömülü kod, `_TRUSTED_MODULES`,
+      `_validation_schema`, teşhis kaynak etiketleri, `desktop_entry.py` ve README komutları güncellendi
+- [x] Frontend paketi yeniden derlendi: `scripts/build_frontend.py` paket kaynak özetine dahil ve
+      içindeki bir import satırı değişti. JavaScript, lisans yorumundaki kendi dosya adı dışında birebir aynı
+- [x] Kontroller: 53 API route'u aynı; sunucu açılıyor, `/api/health` ve arayüz çalışıyor; testler
+      başlangıçla aynı (9 ortam kaynaklı hata dışında hepsi geçiyor)
+- [x] Mimari testi genişledi:
+      - katman kuralları (bölüm 3.1); bugünkü 23 ihlal bilinen listede, liste sadece küçülebilir
+      - `app`, `tests`, `scripts` ve `desktop_entry.py`'deki her `app` import'u (fonksiyon içi dahil) çözülmeli
+      - koddaki string'lerde geçen her `app.…` modül adı (ör. `_TRUSTED_MODULES`) gerçekten var olmalı
+
+Kalan katman ihlalleri (23):
+- 20 adet `application → adapters/outbound`: Copilot'a doğrudan çağrılar (`ModelProvider` portu),
+  `word_reader`/`documents`/`pdf_assets`/`extractor_adapter` (`DocumentReader`) ve `store` (`ProjectRepository`)
+- 3 yanlış yerleşim: `connection_test → structured_tasks`, `report_contract → retrieval`,
+  `matrix_export → project_view` (outbound → inbound, en kötü yön)
 
 ### Aşama 3 – Testleri yeni yapıya göre düzenle
 - [ ] `tests/` alt klasörleri `app/` yapısını yansıtır
