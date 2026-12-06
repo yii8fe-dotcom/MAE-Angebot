@@ -5,7 +5,6 @@ from app.adapters.outbound.documents.extractor_adapter import (
     stored_extraction_current,
 )
 from app.application.analysis.processing_issues import deferred_unit, note_issue, resolve_issue
-from app.application.analysis.retrieval import fingerprint
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.ingestion.vision_reader import (
     read_page,
@@ -15,6 +14,7 @@ from app.application.ingestion.vision_reader import (
 from app.domain.model_policy import session_options
 from app.domain.models import Section
 from app.infrastructure.diagnostics.diagnostics import operation, record
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.work_pool import PauseRequested
 
 VISION_CONCURRENCY = 4

@@ -2,13 +2,9 @@
 
 from app.application.analysis.pipeline.pipeline_common import validate_packet
 from app.application.analysis.prompts.prompt_registry import RESOLVE, RESOLVE_PARTS
-from app.application.analysis.retrieval import (
-    citation_texts,
-    fingerprint,
-    fragment_payloads,
-    validate_citations,
-)
+from app.application.analysis.retrieval import citation_texts, fragment_payloads, validate_citations
 from app.domain.evidence_models import ComparisonResolution, ConditionResult, ResolutionBatch
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 
 

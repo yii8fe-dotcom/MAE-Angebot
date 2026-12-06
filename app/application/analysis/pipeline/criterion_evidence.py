@@ -7,7 +7,7 @@ from app.application.analysis.pipeline.offer_parts import PartBudget, offer_proj
 from app.application.analysis.pipeline.pipeline_common import supplier_documents
 from app.application.analysis.processing_issues import note_issue, resolve_issue
 from app.application.analysis.prompts.prompt_registry import CRITERION_EVIDENCE, PART_EVIDENCE
-from app.application.analysis.retrieval import fingerprint, validate_citations
+from app.application.analysis.retrieval import validate_citations
 from app.application.analysis.tasks.comparison_sessions import (
     OfferBudgetExceeded,
     SupplierConversation,
@@ -20,6 +20,7 @@ from app.domain.evidence_models import (
 )
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, response_shape
 
 NO_STATEMENT = "Keine Aussage im Angebot"

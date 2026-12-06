@@ -10,7 +10,7 @@ from app.application.analysis.pipeline.evidence_pipeline import (
     _reference_pass,
 )
 from app.application.analysis.pipeline.pipeline_common import validate_packet
-from app.application.analysis.retrieval import document_fragments, fingerprint
+from app.application.analysis.retrieval import document_fragments
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import (
     DocumentGroup,
@@ -20,6 +20,7 @@ from app.domain.evidence_models import (
     SourceCitation,
 )
 from app.domain.models import Section
+from app.infrastructure.fingerprint import fingerprint
 
 
 def test_context_only_reference_is_covered_without_becoming_supplier_obligation(tmp_path):

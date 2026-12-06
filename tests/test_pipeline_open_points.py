@@ -17,7 +17,6 @@ from app.application.analysis.pipeline.comparison_resolution import (
 )
 from app.application.analysis.pipeline.document_structure import SourceBundle, source_units
 from app.application.analysis.processing_issues import open_issues
-from app.application.analysis.retrieval import fingerprint
 from app.application.analysis.tasks.structured_tasks import (
     StructuredTaskRunner,
     TaskBudget,
@@ -37,6 +36,7 @@ from app.domain.evidence_models import (
 )
 from app.domain.model_policy import resolve_budgets
 from app.domain.models import Run, Section
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content
 
 

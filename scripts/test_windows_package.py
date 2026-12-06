@@ -100,7 +100,6 @@ def package_diagnosis_job():
         SYSTEM_POLICY_VERSION,
         prompt_version,
     )
-    from app.application.analysis.retrieval import fingerprint
     from app.application.analysis.tasks.structured_tasks import (
         TaskBudget,
         job_key,
@@ -108,6 +107,7 @@ def package_diagnosis_job():
         prompt_schema,
     )
     from app.domain.evidence_models import EvidenceJob, ReferenceResponse
+    from app.infrastructure.fingerprint import fingerprint
 
     data = {"source_fragments": []}
     budget = TaskBudget(32000, 16000, 4096)

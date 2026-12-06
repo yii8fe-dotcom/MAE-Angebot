@@ -70,7 +70,6 @@ KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
         "app.application.analysis.tasks.structured_tasks",
     ),
     ("app.adapters.outbound.reporting.matrix_export", "app.adapters.inbound.api.project_view"),
-    ("app.adapters.outbound.reporting.report_contract", "app.application.analysis.retrieval"),
 }
 
 

@@ -21,13 +21,13 @@ from app.application.analysis.prompts.prompt_registry import (
 )
 from app.application.analysis.retrieval import (
     assert_complete_coverage,
-    fingerprint,
     model_source_fields,
     table_rows_for,
 )
 from app.application.analysis.tasks.comparison_sessions import SupplierConversation, encoded
 from app.domain.evidence_models import OfferPartPlan, OfferSubdivision
 from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field
 
 

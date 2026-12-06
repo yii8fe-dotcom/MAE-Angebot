@@ -1,19 +1,13 @@
 """Lossless source partitioning and exhaustive, ranked evidence packets."""
 
-import hashlib
-import json
 import re
 from itertools import pairwise
 
 from app.domain.evidence_models import SourceCitation, SourceFragment
 from app.infrastructure import quote_match
 from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import combine_errors, invalid_field
-
-
-def fingerprint(value) -> str:
-    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def review_source_fingerprint(project, requirement_id: str, supplier_id: str) -> str:

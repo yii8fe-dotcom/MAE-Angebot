@@ -3,9 +3,9 @@
 import time
 
 from app.application.analysis.processing_issues import open_issues
-from app.application.analysis.retrieval import fingerprint
 from app.domain.evidence_models import StageRecord
 from app.domain.models import now
+from app.infrastructure.fingerprint import fingerprint
 
 
 async def run_stage(

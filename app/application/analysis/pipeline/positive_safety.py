@@ -4,15 +4,11 @@ from collections import Counter
 
 from app.application.analysis.pipeline.pipeline_common import record_coverage
 from app.application.analysis.prompts.prompt_registry import GUARD
-from app.application.analysis.retrieval import (
-    fingerprint,
-    fragment_payloads,
-    partition_text,
-    validate_citations,
-)
+from app.application.analysis.retrieval import fragment_payloads, partition_text, validate_citations
 from app.application.analysis.tasks.structured_tasks import IncompleteTaskError, can_split
 from app.domain.evidence_models import SafetyResponse
 from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 
 

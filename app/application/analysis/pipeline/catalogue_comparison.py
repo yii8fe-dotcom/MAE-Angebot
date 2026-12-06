@@ -41,7 +41,7 @@ from app.application.analysis.prompts.prompt_registry import (
     SYSTEM,
     prompt_version,
 )
-from app.application.analysis.retrieval import fingerprint, review_source_fingerprint
+from app.application.analysis.retrieval import review_source_fingerprint
 from app.application.analysis.tasks.comparison_sessions import (
     OfferBudgetExceeded,
     SupplierConversation,
@@ -67,6 +67,7 @@ from app.domain.evidence_models import (
 from app.domain.models import Evidence, Result
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import record
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
 
 

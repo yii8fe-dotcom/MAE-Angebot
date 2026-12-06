@@ -18,7 +18,6 @@ from app.application.analysis.prompts.prompt_registry import (
     SYSTEM_POLICY_VERSION,
     prompt_version,
 )
-from app.application.analysis.retrieval import fingerprint
 from app.domain import evidence_models
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_capture import (
@@ -27,6 +26,7 @@ from app.infrastructure.diagnostics.diagnostic_capture import (
     load_capture,
 )
 from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.probe_deadline import CLEANUP_SECONDS, STARTUP_SECONDS, deadline
 from app.infrastructure.response_validation import json_content
 from app.support.provider_probe import _save_result, _trace_environment

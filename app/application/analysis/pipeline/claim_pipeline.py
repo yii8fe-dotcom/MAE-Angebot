@@ -11,7 +11,7 @@ from app.application.analysis.pipeline.source_extraction import (
     note_partial_failures,
 )
 from app.application.analysis.prompts.prompt_registry import CLAIMS, ROUTE
-from app.application.analysis.retrieval import fingerprint, normalized
+from app.application.analysis.retrieval import normalized
 from app.application.analysis.tasks.structured_tasks import (
     IncompleteTaskError,
     can_split,
@@ -24,6 +24,7 @@ from app.domain.evidence_models import (
     OfferClaim,
 )
 from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field
 
 

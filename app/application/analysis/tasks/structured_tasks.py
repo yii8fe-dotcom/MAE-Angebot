@@ -20,7 +20,7 @@ from app.application.analysis.processing_issues import (
     resolve_issue,
 )
 from app.application.analysis.prompts.prompt_registry import SYSTEM_POLICY_VERSION, prompt_version
-from app.application.analysis.retrieval import fingerprint, token_upper_bound
+from app.application.analysis.retrieval import token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
 from app.application.ports import model_provider
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
@@ -48,6 +48,7 @@ from app.infrastructure.diagnostics.diagnostics import (
     record,
     record_failure,
 )
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
 from app.infrastructure.work_pool import PauseRequested, bounded_map
 

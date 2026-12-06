@@ -14,7 +14,6 @@ from app.application.analysis.prompts.prompt_registry import STRUCTURE, STRUCTUR
 from app.application.analysis.retrieval import (
     assert_complete_coverage,
     document_fragments,
-    fingerprint,
     fragment_payload,
     fragment_payloads,
     partition_text,
@@ -30,6 +29,7 @@ from app.domain.evidence_models import (
     DocumentStructureResponse,
 )
 from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field
 
 REJECTED_ELEMENT = (

@@ -17,7 +17,6 @@ from app.application.analysis.prompts.prompt_registry import (
     WORD_IMAGE_SYSTEM,
     prompt_version,
 )
-from app.application.analysis.retrieval import fingerprint
 from app.application.analysis.tasks.live_activity import live_call
 from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
@@ -40,6 +39,7 @@ from app.infrastructure.diagnostics.diagnostics import (
     record,
     record_failure,
 )
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, validation_feedback
 from app.infrastructure.validation_feedback import invalid_field
 

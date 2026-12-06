@@ -52,7 +52,6 @@ from app.application.analysis.prompts.prompt_registry import (
 )
 from app.application.analysis.retrieval import (
     assert_complete_coverage,
-    fingerprint,
     fragment_payloads,
     normalized,
     rank_fragments,
@@ -76,6 +75,7 @@ from app.domain.evidence_models import (
 )
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, operation, record
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.validation_feedback import invalid_field, prefix_feedback
 from app.infrastructure.work_pool import PauseRequested
 

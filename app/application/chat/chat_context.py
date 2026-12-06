@@ -13,10 +13,11 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
-from app.application.analysis.retrieval import document_fragments, fingerprint, partition_text
+from app.application.analysis.retrieval import document_fragments, partition_text
 from app.domain.decision import calculate_decision
 from app.domain.requirement_order import display_order, find_requirements, short_references
 from app.infrastructure.budgeting import estimate_tokens
+from app.infrastructure.fingerprint import fingerprint
 
 STATUS_LABELS = {
     "fulfilled": "erfüllt",

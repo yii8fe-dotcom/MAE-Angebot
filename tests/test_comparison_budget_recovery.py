@@ -18,11 +18,11 @@ from app.application.analysis.pipeline.evidence_pipeline import (
     compare_bundle,
     compare_bundles,
 )
-from app.application.analysis.retrieval import fingerprint
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import DocumentGroup, DocumentStructurePlan
 from app.domain.models import Section
 from app.infrastructure.budgeting import BudgetExceededError
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.work_pool import PauseRequested, bounded_map
 
 

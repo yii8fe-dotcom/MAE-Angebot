@@ -16,7 +16,7 @@ from app.application.analysis.prompts.prompt_registry import (
     SYSTEM_POLICY_VERSION,
     prompt_version,
 )
-from app.application.analysis.retrieval import fingerprint, token_upper_bound
+from app.application.analysis.retrieval import token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
 from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
@@ -30,6 +30,7 @@ from app.application.ports import model_provider
 from app.domain.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import job_scope, operation, record, record_failure
+from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.work_pool import PauseRequested
 
 
