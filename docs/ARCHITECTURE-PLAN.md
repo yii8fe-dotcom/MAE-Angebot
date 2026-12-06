@@ -198,7 +198,8 @@ MAE-Angebotsvergleich/
         API yolundaki `connection_test` artık destek aracı `provider_probe`'a bağlı değil
       - `prepare` ve `drop_foreign_github_environment` → `desktop_runtime.py`; destek araçları
         artık `desktop`'u geri import etmiyor
-- [ ] `diagnostic_capture` → `desktop_settings` bağımlılığı tersine çevrilir
+- [x] `diagnostic_capture` → `desktop_settings` bağımlılığı kaldırıldı: DPAPI şifrelemesi (`protect`)
+      → yeni `dpapi.py`; teşhis katmanı artık masaüstü katmanına bağlı değil
 - [x] 11'li altyapı döngüsü kırıldı:
       - `diagnostics` artık `live_activity`'yi import etmiyor; `live_activity` kendini
         `diagnostics.set_live_view(active, observe)` ile kaydediyor (dependency inversion)
