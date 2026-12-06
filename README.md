@@ -281,20 +281,24 @@ Verläufe liegen separat in `analysis-chats.sqlite3` im Datenordner und bleiben 
 
 ## Aufbau
 
-| Bereich                                                      | Dateien                                                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| HTTP-App, Lebenszyklus                                       | `app/main.py`                                                                                       |
-| Projekt-, Analyse-, Dokument-, Download- und Verbindungs-API | `app/routes/`                                                                                       |
-| Datenmodelle und Speicherung                                 | `app/models.py`, `app/store.py`                                                                     |
-| Matrixprofile, Gewichtung, Muss und Punktvorschläge     | `app/matrix_models.py`, `app/matrix_import.py`, `app/decision.py`, `app/scoring.py`                 |
-| Quellenpakete, Indexierung, Zuordnung, Jobhistorie           | `app/evidence_models.py`, `app/evidence_pipeline.py`, `app/retrieval.py`, `app/structured_tasks.py` |
-| Excel-/Textimport und PDF-Originale                          | `app/documents.py`, `app/pdf_assets.py`                                                             |
-| Visuelles Lesen und optionaler Extractor                     | `app/vision_reader.py`, `app/extractor_adapter.py`, `app/preprocessing.py`                          |
-| Ablauf, Prompts, Belegprüfung und Copilot                    | `app/engine.py`, `app/prompts.py`, `app/copilot_adapter.py`                                         |
-| Analyse-Chat, Quellenzugriff und gespeicherte Verläufe        | `app/chat.py`, `app/chat_context.py`, `app/chat_store.py`, `src/views/ChatView.tsx`                  |
-| Demodaten und vollständiger Excel-Export                     | `app/demo.py`, `app/exports.py`, `app/matrix_export.py`                                             |
-| Ansichten, Komponenten, Zustandsverwaltung und Design        | `src/views/`, `src/components/`, `src/hooks/`, `src/styles/`                                        |
-| Verhaltenstests                                              | `tests/`                                                                                            |
+Schichten, Abhängigkeitsregeln und Ports beschreibt [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); `tests/test_architecture.py` prüft sie.
+
+| Bereich                                                        | Ort                                                                        |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| HTTP-App, Lebenszyklus und Verdrahtung der Adapter             | `app/main.py`, `app/bootstrap.py`                                          |
+| Datenmodelle und deterministische Regeln (Entscheidung, Budgets) | `app/domain/`                                                            |
+| Ablauf eines Vergleichs                                        | `app/application/workflow/`                                                |
+| Quellenpakete, Prompts, Modellaufgaben und Pipeline-Stufen      | `app/application/analysis/`                                               |
+| Seitenlesen, Punktvorschläge und Analyse-Chat                   | `app/application/{ingestion,evaluation,chat}/`                             |
+| Was die Anwendung von außen braucht (Ports)                    | `app/application/ports.py`                                                 |
+| HTTP-API und Windows-Programm                                  | `app/adapters/inbound/{api,desktop}/`                                      |
+| GitHub Copilot, Speicherung, Dokumentleser und Excel-Export    | `app/adapters/outbound/{copilot,persistence,documents,reporting}/`         |
+| Gemeinsame Technik und Diagnose                                | `app/infrastructure/`                                                      |
+| Verbindungstest, Provider-Probe und Jobdiagnose                | `app/support/`                                                             |
+| Browseroberfläche (Quellen) und ausgelieferte Oberfläche       | `frontend/`, `web/`                                                        |
+| Mitgelieferte Standardmatrix und Excel-Vorlage                 | `resources/`                                                               |
+| Windows-Paket                                                  | `packaging/`, `build-windows.ps1`                                          |
+| Verhaltenstests (gleiche Ordnerstruktur wie `app/`)            | `tests/`                                                                   |
 
 ## Grenzen des Prototyps
 

@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–4 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 5 (kök dizin temizliği)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–5 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Açık: Windows derleme denemesi, Aşama 6 (büyük modülleri bölmek)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -295,11 +295,19 @@ Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış 
       TypeScript 121 dosya, 55 tarayıcı testi ve Python testleri başlangıçla aynı
 
 ### Aşama 5 – Kök dizin temizliği
-- [ ] `config/` → `resources/` (çalışma zamanı) + `packaging/` (lock dosyaları)
-- [ ] `build-windows.ps1`, `desktop_entry.py` → `packaging/`; CI workflow güncellenir
-- [ ] `scripts/` gruplanır
-- [ ] `docs/ARCHITECTURE.md` (kalıcı mimari belgesi), README "Aufbau" bölümü güncellenir
-- [ ] Versiyon tek kaynaktan okunur (`pyproject.toml`)
+- [x] `config/` ayrıldı (44 dosya içerik değişmeden): `standard-matrix.json` ve `evaluation-template/`
+      → `resources/` (exe de artık `resources/` altında taşıyor); frontend lock'ları → `frontend/build.lock.json`,
+      `frontend/check.lock.json`; Windows lock'u → `packaging/windows-build.lock.json`.
+      *Plandan sapma:* frontend lock'ları `packaging/` yerine hizmet ettikleri kodun yanına kondu
+- [x] `desktop_entry.py` → `packaging/` (sadece PyInstaller kullanıyor)
+- [ ] *Bilerek yapılmadı:* `build-windows.ps1` kökte kaldı. README'nin Windows kullanıcılarına
+      gösterdiği giriş noktası; taşımak `$PSScriptRoot` mantığını değiştirmeyi gerektiriyor ve bu
+      makinede PowerShell yok, test edilemezdi
+- [ ] *Bilerek yapılmadı:* `scripts/` gruplanmadı. 9 dosya, adları işlevini söylüyor; iç içe klasörler
+      README/CI komutlarını uzatır ve `build_frontend.py` paket özetinde olduğu için paketi yeniden derletir
+- [x] `README.md` "Aufbau" yeniden yazıldı; kalıcı mimari belgesi `docs/ARCHITECTURE.md` (Almanca, README gibi)
+- [x] Sürüm tek yerde: `app/infrastructure/release.APP_VERSION`; test `pyproject.toml` ile karşılaştırıyor
+      (exe `pyproject.toml` taşımadığı için çalışma anında oradan okunamıyor)
 
 ### Aşama 6 – Büyük modülleri böl (en riskli, en son)
 - [ ] `diagnostic_errors`, `diagnostics`, `structured_tasks`, `evidence_pipeline`
