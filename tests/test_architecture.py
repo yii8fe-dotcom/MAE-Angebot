@@ -16,7 +16,7 @@ from tests import ROOT
 APP = ROOT / "app"
 # Every Python source that imports from app; scripts are never run by the tests.
 SOURCES = [*APP.rglob("*.py"), *(ROOT / "tests").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]
-SOURCES.append(ROOT / "desktop_entry.py")
+SOURCES.append(ROOT / "packaging" / "desktop_entry.py")
 # Written by the Windows build only; release.py reports no release without it.
 OPTIONAL_MODULES = {"app._release"}
 

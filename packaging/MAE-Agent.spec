@@ -27,7 +27,7 @@ for name in ("github-copilot-sdk", "fastapi", "pypdfium2"):
     data += copy_metadata(name, recursive=True)
 
 a = Analysis(
-    [str(root / "desktop_entry.py")], pathex=[str(root)], binaries=binaries,
+    [str(root / "packaging" / "desktop_entry.py")], pathex=[str(root)], binaries=binaries,
     datas=data, hiddenimports=hidden, hookspath=[], runtime_hooks=[],
     excludes=["pytest", "ruff", "pip", "setuptools"], noarchive=False,
 )
