@@ -29,7 +29,6 @@ from app.application.ports import document_reader, model_provider
 from app.domain.model_policy import task_timeout
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
-from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details
 from app.infrastructure.diagnostics.diagnostics import (
     link_failure,
     operation,
@@ -37,6 +36,7 @@ from app.infrastructure.diagnostics.diagnostics import (
     record,
     record_failure,
 )
+from app.infrastructure.diagnostics.validation_details import attach_validation_details
 from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, validation_feedback
 from app.infrastructure.validation_feedback import invalid_field

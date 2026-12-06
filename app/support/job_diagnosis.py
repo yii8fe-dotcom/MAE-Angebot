@@ -233,7 +233,7 @@ def _semantic(result, body, model):
 
 def validate_response(text, job, body, model, usage=None):
     from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY, output_exceeds_budget
-    from app.infrastructure.diagnostics.diagnostic_errors import safe_validation_details
+    from app.infrastructure.diagnostics.validation_details import safe_validation_details
 
     outcome = {"schema_validation": "not_run", "semantic_validation": "not_run", "valid": False}
     usage = usage or {}

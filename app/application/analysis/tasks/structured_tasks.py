@@ -44,7 +44,6 @@ from app.infrastructure.budgeting import (
     BudgetExceededError,
     output_exceeds_budget,
 )
-from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details
 from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,
     diagnostic_context,
@@ -55,6 +54,7 @@ from app.infrastructure.diagnostics.diagnostics import (
     record,
     record_failure,
 )
+from app.infrastructure.diagnostics.validation_details import attach_validation_details
 from app.infrastructure.fingerprint import fingerprint
 from app.infrastructure.response_validation import json_content, response_shape, validation_feedback
 from app.infrastructure.work_pool import PauseRequested, bounded_map

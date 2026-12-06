@@ -7,9 +7,9 @@ from pydantic import ValidationError, create_model
 from pydantic_core import PydanticCustomError
 
 from app.domain.evidence_models import ReferenceResponse
-from app.infrastructure.diagnostics.diagnostic_errors import (
+from app.infrastructure.diagnostics.diagnostic_errors import error_evidence
+from app.infrastructure.diagnostics.validation_details import (
     attach_validation_details,
-    error_evidence,
     safe_validation_details,
 )
 
