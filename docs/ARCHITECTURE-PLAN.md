@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–2 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–3 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 4 (frontend)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -267,8 +267,14 @@ Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış 
   - `connection_test` → `app/support` (`provider_probe` gibi sentetik bir teşhis aracı)
 
 ### Aşama 3 – Testleri yeni yapıya göre düzenle
-- [ ] `tests/` alt klasörleri `app/` yapısını yansıtır
-- [ ] `test_imports.py` → `test_document_import.py`
+- [x] `tests/` alt klasörleri `app/` yapısını yansıtıyor (`domain`, `infrastructure/diagnostics`,
+      `application/{workflow,analysis/{pipeline,tasks},ingestion,evaluation,chat}`,
+      `adapters/{inbound/{api,desktop},outbound/{copilot,persistence,documents,reporting}}`, `support`);
+      script testleri `tooling/` altında. `test_architecture.py` ve `conftest.py` kökte, `fixtures/` yerinde
+- [x] `tests` artık bir Python paketi: testler arası import'lar mutlak (`from tests.application… import`),
+      aynı adlı dosyalar çakışmaz; depo kökü `tests.ROOT`
+- [x] `test_imports.py` → `test_document_import.py`
+- [x] Toplanan 1425 testin listesi taşımadan öncekiyle birebir aynı
 
 ### Aşama 4 – Frontend
 - [ ] `src/`, `public/`, `index.html`, `tsconfig.json` → `frontend/`
