@@ -17,7 +17,7 @@ from app.adapters.outbound.documents.pdf_assets import asset_dir
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.adapters.outbound.reporting.evaluation_export import evaluation_workbook
 from app.application.analysis.retrieval import document_fragments, validate_citations
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ingestion.vision_reader import PageReading, WordImageReading
 from app.application.ports import document_reader

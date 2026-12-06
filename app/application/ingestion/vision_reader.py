@@ -16,10 +16,10 @@ from app.application.analysis.prompts.prompt_registry import (
     prompt_version,
 )
 from app.application.analysis.tasks.live_activity import live_call
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import _response_failure
+from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
     TaskValidationError,
-    _response_failure,
     provider_failure_reason,
     retry_delay,
     sdk_retry_budget_exhausted,

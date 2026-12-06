@@ -7,7 +7,7 @@ in claim_pipeline.
 from app.application.analysis.pipeline.document_structure import SourceBundle, split_bundle
 from app.application.analysis.prompts.prompt_registry import CITATION_CORRECTION
 from app.application.analysis.retrieval import normalized, unique_citations, validate_citations
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.task_failures import (
     IncompleteTaskError,
     TaskValidationError,
     can_split,

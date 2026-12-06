@@ -9,11 +9,8 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.tasks import live_activity
-from app.application.analysis.tasks.structured_tasks import (
-    StructuredTaskRunner,
-    TaskValidationError,
-    isolated_json_call,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, isolated_json_call
+from app.application.analysis.tasks.task_failures import TaskValidationError
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.models import Document, Project, Run, Supplier
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, record

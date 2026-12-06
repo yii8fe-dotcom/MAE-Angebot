@@ -9,7 +9,7 @@ from app.application.analysis.pipeline.evidence_pipeline import (
 )
 from app.application.analysis.prompts.prompt_registry import prompt_version
 from app.application.analysis.tasks.live_activity import attach_client, live_run
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import document_reader, model_provider

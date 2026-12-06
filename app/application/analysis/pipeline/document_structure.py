@@ -13,11 +13,8 @@ from app.application.analysis.retrieval import (
     fragment_payloads,
     partition_text,
 )
-from app.application.analysis.tasks.structured_tasks import (
-    IncompleteTaskError,
-    TaskValidationError,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import make_prompt
+from app.application.analysis.tasks.task_failures import IncompleteTaskError, TaskValidationError
 from app.domain.evidence_models import (
     DocumentGroup,
     DocumentStructurePlan,
@@ -302,7 +299,7 @@ async def structure_document(document, runner, rejections=None):
                 split_incomplete=len(window) > 1,
             )
         except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
-            from app.application.analysis.tasks.structured_tasks import can_split
+            from app.application.analysis.tasks.task_failures import can_split
 
             rejected = _rejected_structure(error)
             if not (can_split(error) or rejected):
@@ -389,7 +386,7 @@ async def structure_document(document, runner, rejections=None):
                 )
                 break
             except (BudgetExceededError, IncompleteTaskError, TaskValidationError) as error:
-                from app.application.analysis.tasks.structured_tasks import can_split
+                from app.application.analysis.tasks.task_failures import can_split
 
                 if not (can_split(error) or _rejected_structure(error)):
                     raise

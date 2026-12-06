@@ -119,7 +119,7 @@ def _safe_text(value):
 
 def _error_text(error):
     """Application messages are ours; anything else is reduced to safe phrases."""
-    from app.application.analysis.tasks.structured_tasks import (
+    from app.application.analysis.tasks.task_failures import (
         IncompleteTaskError,
         ProviderTaskError,
         TaskValidationError,
@@ -514,7 +514,7 @@ class LiveFeed:
             self.add("warning", "WebSocket-Verbindung unerwartet getrennt", reason)
 
     def _job_error(self, error, label, target):
-        from app.application.analysis.tasks.structured_tasks import (
+        from app.application.analysis.tasks.task_failures import (
             IncompleteTaskError,
             ProviderTaskError,
             TaskValidationError,

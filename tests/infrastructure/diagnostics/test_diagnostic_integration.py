@@ -6,12 +6,8 @@ from uuid import uuid4
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.tasks.structured_tasks import (
-    ProviderTaskError,
-    StructuredTaskRunner,
-    TaskValidationError,
-    isolated_json_call,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, isolated_json_call
+from app.application.analysis.tasks.task_failures import ProviderTaskError, TaskValidationError
 from app.application.ingestion.vision_reader import read_page
 from app.application.ports import document_reader, model_provider
 from app.application.workflow.demo import create_demo

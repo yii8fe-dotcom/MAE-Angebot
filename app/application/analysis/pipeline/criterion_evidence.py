@@ -11,7 +11,7 @@ from app.application.analysis.tasks.comparison_sessions import (
     OfferBudgetExceeded,
     SupplierConversation,
 )
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.domain.evidence_models import (
     CriterionEvidenceEntry,
     CriterionEvidenceResponse,

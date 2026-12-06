@@ -6,9 +6,9 @@ import json
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
-    StructuredTaskRunner,
     provider_failure_reason,
     retry_delay,
     sdk_retry_budget_exhausted,

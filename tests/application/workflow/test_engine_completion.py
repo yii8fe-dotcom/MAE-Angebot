@@ -8,7 +8,7 @@ import pytest
 
 from app.adapters.outbound.documents.pdf_assets import PageRenderError
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.tasks.structured_tasks import TaskValidationError
+from app.application.analysis.tasks.task_failures import TaskValidationError
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import model_provider
 from app.application.workflow.engine import Engine

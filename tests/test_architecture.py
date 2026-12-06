@@ -1,9 +1,7 @@
-"""Architecture guard for the app package; see docs/ARCHITECTURE-PLAN.md.
+"""Architecture guard for the app package; see docs/ARCHITECTURE.md.
 
-The layer rules hold without exceptions. Import cycles that still exist are listed in
-KNOWN_CYCLES; they may only shrink: a new cycle fails, and so does a listed one that no
-longer exists, so the list stays exact. Imports inside functions count too, since
-they only hide a dependency from Python.
+The layer rules hold and there are no import cycles, without exceptions. Imports
+inside functions count too, since they only hide a dependency from Python.
 """
 
 import ast
@@ -19,19 +17,6 @@ SOURCES = [*APP.rglob("*.py"), *(ROOT / "tests").rglob("*.py"), *(ROOT / "script
 SOURCES.append(ROOT / "packaging" / "desktop_entry.py")
 # Written by the Windows build only; release.py reports no release without it.
 OPTIONAL_MODULES = {"app._release"}
-
-KNOWN_CYCLES: set[frozenset[str]] = {
-    # The live view describes task errors by their classes; tasks report to the live view.
-    # Moving the error classes would change their module in diagnostic output (see the
-    # trusted modules in diagnostic_errors), so this waits for the structured_tasks split.
-    frozenset(
-        {
-            "app.application.analysis.tasks.live_activity",
-            "app.application.analysis.tasks.structured_tasks",
-        }
-    ),
-}
-
 
 # Which layers each layer may import (plan section 3.1). Inbound adapters, support tools
 # and app.main are entry points: they may import every layer but nothing imports them.
@@ -106,13 +91,9 @@ def describe(found) -> str:
     return "\n".join(sorted(", ".join(sorted(component)) for component in found))
 
 
-def test_no_new_import_cycles():
-    new = {
-        component
-        for component in cycles(import_graph())
-        if not any(component <= known for known in KNOWN_CYCLES)
-    }
-    assert not new, f"New import cycles in app:\n{describe(new)}"
+def test_no_import_cycles():
+    found = cycles(import_graph())
+    assert not found, f"Import cycles in app:\n{describe(found)}"
 
 
 def app_imports(path: Path):
@@ -196,14 +177,6 @@ def test_module_names_in_strings_exist():
             if not resolved:
                 missing.append(f"{path.relative_to(ROOT)}:{node.lineno} {node.value}")
     assert not missing, "Strings name app modules that do not exist:\n" + "\n".join(missing)
-
-
-def test_known_cycles_are_exact():
-    stale = KNOWN_CYCLES - cycles(import_graph())
-    assert not stale, (
-        "These listed cycles shrank or disappeared; update KNOWN_CYCLES to the current "
-        f"cycles so they cannot grow back:\n{describe(stale)}"
-    )
 
 
 def test_entry_points_wire_the_ports():

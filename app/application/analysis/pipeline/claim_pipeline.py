@@ -12,11 +12,8 @@ from app.application.analysis.pipeline.source_extraction import (
 )
 from app.application.analysis.prompts.prompt_registry import CLAIMS, ROUTE
 from app.application.analysis.retrieval import normalized
-from app.application.analysis.tasks.structured_tasks import (
-    IncompleteTaskError,
-    can_split,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import make_prompt
+from app.application.analysis.tasks.task_failures import IncompleteTaskError, can_split
 from app.domain.evidence_models import (
     ClaimExtractionResponse,
     ClaimRouteRecord,

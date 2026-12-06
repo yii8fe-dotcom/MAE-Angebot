@@ -5,11 +5,8 @@ import asyncio
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.tasks.structured_tasks import (
-    ProviderTaskError,
-    StructuredTaskRunner,
-    TaskValidationError,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import ProviderTaskError, TaskValidationError
 from app.domain.processing_issues import issue_key, note_issue
 from app.infrastructure.budgeting import BudgetExceededError
 from tests.application.evaluation.test_scoring import Client, project_fixture

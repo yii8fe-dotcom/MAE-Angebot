@@ -7,11 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.application.analysis.pipeline.document_structure import expand_context, source_units
 from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
 from app.application.analysis.retrieval import normalized
-from app.application.analysis.tasks.structured_tasks import (
-    StructuredTaskRunner,
-    TaskValidationError,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, make_prompt
+from app.application.analysis.tasks.task_failures import TaskValidationError
 from app.application.evaluation.scoring_payload import (
     SCORING_PAYLOAD_INSTRUCTION,
     SCORING_PAYLOAD_VERSION,

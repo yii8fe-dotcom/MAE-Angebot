@@ -6,7 +6,8 @@ from uuid import uuid4
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse

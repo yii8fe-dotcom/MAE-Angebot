@@ -52,12 +52,8 @@ from app.application.analysis.retrieval import (
     review_source_fingerprint,
     unique_citations,
 )
-from app.application.analysis.tasks.structured_tasks import (
-    IncompleteTaskError,
-    StructuredTaskRunner,
-    can_split,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, make_prompt
+from app.application.analysis.tasks.task_failures import IncompleteTaskError, can_split
 from app.domain.evidence_models import (
     CitationCorrectionResponse,
     ComparisonResolution,

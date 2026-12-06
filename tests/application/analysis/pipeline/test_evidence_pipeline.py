@@ -11,11 +11,8 @@ from app.application.analysis.pipeline.evidence_pipeline import (
     run_evidence_pipeline,
 )
 from app.application.analysis.retrieval import document_fragments, review_source_fingerprint
-from app.application.analysis.tasks.structured_tasks import (
-    IncompleteTaskError,
-    StructuredTaskRunner,
-    isolated_json_call,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, isolated_json_call
+from app.application.analysis.tasks.task_failures import IncompleteTaskError
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.matrix_models import (
     Criterion,

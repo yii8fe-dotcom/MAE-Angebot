@@ -37,9 +37,7 @@ app/
 | `adapters/inbound`, `support`, `main`, `bootstrap` | alles; nichts darf sie importieren |
 
 Importe innerhalb von Funktionen zählen mit: sie verbergen eine Abhängigkeit nur vor Python,
-nicht vor dem Test. Neue Importzyklen sind verboten. Ein bekannter Zyklus bleibt:
-`live_activity ↔ structured_tasks` (die Live-Anzeige unterscheidet Fehler nach den Klassen aus
-`structured_tasks`; siehe „Vertrauenswürdige Module“).
+nicht vor dem Test. Importzyklen gibt es keine, und der Test lässt keine neuen zu.
 
 ## Ports
 

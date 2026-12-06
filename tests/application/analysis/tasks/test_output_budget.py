@@ -6,11 +6,8 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.prompts.prompt_registry import PROMPTS
-from app.application.analysis.tasks.structured_tasks import (
-    IncompleteTaskError,
-    StructuredTaskRunner,
-    make_prompt,
-)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, make_prompt
+from app.application.analysis.tasks.task_failures import IncompleteTaskError
 from app.domain.evidence_models import CriteriaMappingResponse, ReferenceResponse
 from app.domain.models import Project, Run
 from app.infrastructure.budgeting import BudgetExceededError

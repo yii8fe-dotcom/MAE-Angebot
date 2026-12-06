@@ -4,7 +4,8 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.infrastructure.work_pool import bounded_map
 from tests.application.analysis.pipeline.test_evidence_pipeline import FakeModel, fixture_project

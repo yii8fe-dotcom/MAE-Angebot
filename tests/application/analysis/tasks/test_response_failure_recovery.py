@@ -9,10 +9,10 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
     StaleTaskError,
-    StructuredTaskRunner,
     TaskValidationError,
 )
 from app.domain.evidence_models import CriteriaMappingResponse

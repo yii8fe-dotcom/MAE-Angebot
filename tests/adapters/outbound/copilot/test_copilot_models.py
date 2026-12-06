@@ -258,7 +258,7 @@ def test_an_unreadable_consent_file_never_breaks_the_check(client, monkeypatch):
 
 
 def test_proxy_and_server_errors_are_neither_retried_wrongly_nor_refusals():
-    from app.application.analysis.tasks.structured_tasks import (
+    from app.application.analysis.tasks.task_failures import (
         provider_failure_reason,
         transient_error,
     )

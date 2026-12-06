@@ -15,9 +15,9 @@ import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.retrieval import review_source_fingerprint
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
-    StructuredTaskRunner,
     provider_failure_reason,
     transient_error,
 )

@@ -13,7 +13,8 @@ from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
 from app.application.analysis.pipeline.offer_parts import offer_projection
 from app.application.analysis.tasks.comparison_sessions import SupplierConversation
-from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.domain.models import Run, StartRequest
 from app.domain.processing_issues import open_issues
 from app.domain.project_view import comparison_diagnostics

@@ -56,7 +56,7 @@ def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, 
 
 
 def test_image_invalid_response_evidence_survives_provider_failure(monkeypatch):
-    from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+    from app.application.analysis.tasks.task_failures import ProviderTaskError
     from app.application.ingestion.vision_reader import (
         WordImageReading,
         validate_word_reading,

@@ -39,7 +39,7 @@ from app.application.analysis.tasks.comparison_sessions import (
     OfferBudgetExceeded,
     SupplierConversation,
 )
-from app.application.analysis.tasks.structured_tasks import (
+from app.application.analysis.tasks.task_failures import (
     ProviderTaskError,
     TaskValidationError,
     can_split,

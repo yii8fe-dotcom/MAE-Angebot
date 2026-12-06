@@ -12,7 +12,7 @@ from websockets.http11 import Response
 
 from app.adapters.outbound.copilot import model_transport
 from app.adapters.outbound.copilot.model_transport import ModelTransport, current_transport_status
-from app.application.analysis.tasks.structured_tasks import provider_failure_reason
+from app.application.analysis.tasks.task_failures import provider_failure_reason
 from tests.adapters.outbound.copilot.test_model_transport import client_for, port, request_context
 
 TOKEN = "PRIVATE_BRIDGE_TOKEN"
