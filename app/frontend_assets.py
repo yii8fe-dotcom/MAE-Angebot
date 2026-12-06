@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 
+from .paths import resource_root
+
 
 def source_files(root: Path) -> list[Path]:
     files = [
@@ -74,7 +76,7 @@ def verify_bundle(root: Path, check_sources: bool = True) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--root", type=Path, default=resource_root())
     args = parser.parse_args()
     try:
         verify_bundle(args.root.resolve())

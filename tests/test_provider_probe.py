@@ -336,9 +336,9 @@ def test_cli_requires_explicit_options_and_routes_packaged_entry(tmp_path, monke
 
 
 def test_build_identity_hashes_only_code_and_lock_not_documents_or_profile(tmp_path, monkeypatch):
-    app = tmp_path / "app"
-    app.mkdir()
-    source = app / "diagnostic_runtime.py"
+    # The module's place inside the checkout, at whatever depth it currently sits.
+    source = tmp_path.joinpath(*runtime.__name__.split(".")).with_suffix(".py")
+    source.parent.mkdir(parents=True)
     source.write_text("first", encoding="utf-8")
     (tmp_path / "uv.lock").write_text("locked-version", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("metadata", encoding="utf-8")

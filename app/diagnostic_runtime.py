@@ -53,7 +53,8 @@ def application_build_identity():
         if frozen:
             files = [("executable", Path(sys.executable))]
         else:
-            root = Path(__file__).resolve().parents[1]
+            # The checkout root lies one level above the app package.
+            root = Path(__file__).resolve().parents[__name__.count(".")]
             files = []
             for file in (root / "app").rglob("*.py"):
                 if file.is_file():

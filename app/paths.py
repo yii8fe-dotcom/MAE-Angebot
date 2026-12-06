@@ -6,7 +6,9 @@ from pathlib import Path
 
 
 def resource_root() -> Path:
-    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    # The checkout root lies one level above the app package, however deep this module sits.
+    source = Path(__file__).resolve().parents[__name__.count(".")]
+    return Path(getattr(sys, "_MEIPASS", source))
 
 
 def desktop_profile() -> Path:
