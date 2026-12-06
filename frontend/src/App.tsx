@@ -1,27 +1,27 @@
-import { useSessionState } from "./sessionState";
-import { PersistenceNotice } from "./components/PersistenceNotice";
+import { useSessionState } from "./shared/sessionState";
+import { PersistenceNotice } from "./shared/components/PersistenceNotice";
 import {
   LoaderCircle,
   Plus,
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useComparison } from "./hooks/useComparison";
-import { useWebMcp } from "./hooks/useWebMcp";
-import { useWorkspacePosition } from "./hooks/useWorkspacePosition";
-import { Sidebar } from "./components/Sidebar";
-import { UploadDialog } from "./components/UploadDialog";
-import { AssessmentDrawer } from "./components/AssessmentDrawer";
-import { DocumentDrawer } from "./components/DocumentDrawer";
-import { LiveAnalysisDialog } from "./components/LiveAnalysisDialog";
-import { MatrixView } from "./views/MatrixView";
-import { DocumentsView } from "./views/DocumentsView";
-import { WorkflowView } from "./views/WorkflowView";
-import { ConnectionView } from "./views/ConnectionView";
-import { DecisionView } from "./views/DecisionView";
-import { ChatView } from "./views/ChatView";
-import { chatTopic, discussInChat } from "./chatDraft";
-import type { Detail, Doc, Requirement, Supplier } from "./types";
+import { useComparison } from "./shared/hooks/useComparison";
+import { useWebMcp } from "./shared/hooks/useWebMcp";
+import { useWorkspacePosition } from "./shared/hooks/useWorkspacePosition";
+import { Sidebar } from "./shared/components/Sidebar";
+import { UploadDialog } from "./features/documents/UploadDialog";
+import { AssessmentDrawer } from "./features/decision/AssessmentDrawer";
+import { DocumentDrawer } from "./features/documents/DocumentDrawer";
+import { LiveAnalysisDialog } from "./features/workflow/LiveAnalysisDialog";
+import { MatrixView } from "./features/matrix/MatrixView";
+import { DocumentsView } from "./features/documents/DocumentsView";
+import { WorkflowView } from "./features/workflow/WorkflowView";
+import { ConnectionView } from "./features/connection/ConnectionView";
+import { DecisionView } from "./features/decision/DecisionView";
+import { ChatView } from "./features/chat/ChatView";
+import { chatTopic, discussInChat } from "./features/chat/chatDraft";
+import type { Detail, Doc, Requirement, Supplier } from "./api/types";
 
 const headings = {
   chat: "Analyse-Chat",

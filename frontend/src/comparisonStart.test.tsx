@@ -2,10 +2,10 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import test, { assert } from "./browserTestHarness.test";
 import App from "./App";
-import { startModelProblem } from "./modelOptions";
-import { runDefaults } from "./workspaceSession";
-import type { AnalysisDefaults } from "./workspaceSession";
-import type { Project } from "./types";
+import { startModelProblem } from "./shared/modelOptions";
+import { runDefaults } from "./shared/workspaceSession";
+import type { AnalysisDefaults } from "./shared/workspaceSession";
+import type { Project } from "./api/types";
 
 const weights = { id: "w", name: "Standard", mode: "direct", main: { quality: .4, performance: .3, service: .1, supplier: .2 }, sub: {},
   rules: { supplier_min: 0, fixed_main: {} }, pairwise_main: {}, pairwise_sub: {} };

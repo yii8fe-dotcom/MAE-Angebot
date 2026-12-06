@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–3 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 4 (frontend)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–4 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 5 (kök dizin temizliği)** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -284,8 +284,15 @@ Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış 
         birebir aynıydı. Exe paketi `public/`'i artık taşımıyor; çalışma zamanı frontend kaynağına bağlı değil
       - `web/` yeniden derlendi: JavaScript kendi dosya adı dışında birebir aynı, CSS değişmedi
       - TypeScript 121 dosya, 55 tarayıcı testi, Python testleri: başlangıçla aynı
-- [ ] Feature klasörleri; tipler `api/` altında toplanır; testler ilgili feature'ın yanına
-- [ ] Build script'leri ve lock dosyaları güncellenir, `web/` yeniden üretilir
+- [x] Feature klasörleri (4b): `api/` (istemci + ortak tipler), `shared/` (oturum durumu, model
+      seçenekleri, gereksinim sırası) + `shared/components`, `shared/hooks`, `features/{workflow,matrix,
+      decision,documents,chat,connection}`. Testler ilgili kodun yanında. Kökte sadece `main.tsx`
+      (build girişi), `App.tsx`, stiller, test harness ve `App` testi kaldı
+      - Aynı klasöre düşen `liveActivity.ts` ve `LiveActivity.tsx` büyük/küçük harf duyarsız dosya
+        sistemlerinde (macOS, Windows) çakışıyordu: mantık modülü `liveActivityFeed.ts` oldu
+      - `matrixLogic.test.mjs` de taşındı (`.mjs` uzantılı tek test)
+- [x] `web/` yeniden derlendi: JavaScript ve CSS öncekiyle birebir aynı (sadece dosya adı değişti).
+      TypeScript 121 dosya, 55 tarayıcı testi ve Python testleri başlangıçla aynı
 
 ### Aşama 5 – Kök dizin temizliği
 - [ ] `config/` → `resources/` (çalışma zamanı) + `packaging/` (lock dosyaları)

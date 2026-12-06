@@ -2,7 +2,7 @@
 
 Nothing here changes the stored order: later analysis stages fingerprint
 `project.requirements` as stored, so sorting the stored list would make finished
-work look outdated. The browser applies the same rule in `src/requirementOrder.ts`.
+work look outdated. The browser applies the same rule in `frontend/src/shared/requirementOrder.ts`.
 """
 
 import re
