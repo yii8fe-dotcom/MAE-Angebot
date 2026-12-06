@@ -13,7 +13,6 @@ from test_criterion_mapping import atomic, candidates, unmapped
 from test_evidence_pipeline import FakeModel
 from test_large_offers import PartClient
 
-from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.criterion_mapping import map_requirements
 from app.application.analysis.pipeline.document_structure import (
@@ -37,6 +36,7 @@ from app.application.ingestion.vision_reader import (
     validated_visual,
 )
 from app.domain.evidence_models import ReferenceResponse
+from app.domain.model_policy import resolve_budgets
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 

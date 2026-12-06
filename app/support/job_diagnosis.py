@@ -282,12 +282,9 @@ def validate_response(text, job, body, model, usage=None):
 
 async def _replay(directory, project_id, job, body, model):
     from app.adapters.outbound.copilot.copilot_adapter import new_client, start_client, stop_client
-    from app.adapters.outbound.copilot.copilot_models import (
-        available_models,
-        task_timeout,
-        validate_options,
-    )
+    from app.adapters.outbound.copilot.copilot_models import available_models, validate_options
     from app.application.analysis.tasks.structured_tasks import isolated_json_call
+    from app.domain.model_policy import task_timeout
 
     client = None
     report = {"status": "failed", "application_calls": 0}

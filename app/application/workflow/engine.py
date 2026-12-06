@@ -11,8 +11,6 @@ from app.adapters.outbound.copilot.copilot_adapter import (
 from app.adapters.outbound.copilot.copilot_models import (
     available_models,
     model_limits,
-    resolve_budgets,
-    session_options,
     validate_options,
 )
 from app.application.analysis.pipeline.evidence_pipeline import (
@@ -28,6 +26,7 @@ from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
+from app.domain.model_policy import resolve_budgets, session_options
 from app.domain.models import Project, Result, StartRequest, now
 from app.infrastructure.diagnostics.diagnostics import (
     cancellation_metadata,

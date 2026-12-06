@@ -32,9 +32,6 @@ from app.adapters.outbound.copilot.copilot_adapter import (
 from app.adapters.outbound.copilot.copilot_models import (
     available_models,
     model_limits,
-    output_budget,
-    positive,
-    session_options,
     validate_options,
 )
 from app.application.chat.chat_changes import (
@@ -44,6 +41,7 @@ from app.application.chat.chat_changes import (
     instructed,
 )
 from app.application.chat.chat_context import AnalysisContext, source_key
+from app.domain.model_policy import output_budget, positive, session_options
 from app.domain.models import now
 from app.infrastructure.budgeting import estimate_tokens
 

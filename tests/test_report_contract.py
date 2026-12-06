@@ -5,7 +5,6 @@ import pytest
 from openpyxl import load_workbook
 from test_matrix_api import import_project
 
-from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.reporting.exports import export_workbook
 from app.adapters.outbound.reporting.report_contract import (
     REPORT_SHA256,
@@ -14,6 +13,7 @@ from app.adapters.outbound.reporting.report_contract import (
     validate_contract,
 )
 from app.application.workflow.demo import create_demo
+from app.domain.model_policy import resolve_budgets
 
 
 def test_report_tables_provenance_and_deterministic_archive(client):

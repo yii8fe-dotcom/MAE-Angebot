@@ -13,12 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from app.adapters.outbound.copilot.copilot_models import (
-    available_models,
-    task_timeout,
-    validate_options,
-)
+from app.adapters.outbound.copilot.copilot_models import available_models, validate_options
 from app.application.analysis.tasks.structured_tasks import isolated_json_call
+from app.domain.model_policy import task_timeout
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
 from app.infrastructure.probe_deadline import (

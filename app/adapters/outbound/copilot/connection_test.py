@@ -16,7 +16,6 @@ from app.adapters.outbound.copilot.copilot_adapter import new_client, start_clie
 from app.adapters.outbound.copilot.copilot_models import (
     available_models,
     model_choice,
-    task_timeout,
     validate_options,
 )
 from app.adapters.outbound.copilot.model_transport import transport_report
@@ -24,6 +23,7 @@ from app.application.analysis.tasks.structured_tasks import (
     isolated_json_call,
     provider_failure_reason,
 )
+from app.domain.model_policy import task_timeout
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_errors import (
     safe_technical_identifier,

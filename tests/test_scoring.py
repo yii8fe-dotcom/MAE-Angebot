@@ -3,7 +3,6 @@ from copy import deepcopy
 
 import pytest
 
-from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.application.evaluation.scoring import propose_scores
 from app.domain.matrix_models import (
     Criterion,
@@ -13,6 +12,7 @@ from app.domain.matrix_models import (
     ScoreReview,
     WeightScenario,
 )
+from app.domain.model_policy import resolve_budgets
 from app.domain.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
 
 

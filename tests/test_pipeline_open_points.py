@@ -10,7 +10,6 @@ import pytest
 from pydantic import ValidationError
 from test_scoring import Client, project_fixture
 
-from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.comparison_resolution import (
     resolve_comparison,
@@ -36,6 +35,7 @@ from app.domain.evidence_models import (
     SafetyResponse,
     SourceCitation,
 )
+from app.domain.model_policy import resolve_budgets
 from app.domain.models import Run, Section
 from app.infrastructure.response_validation import json_content
 

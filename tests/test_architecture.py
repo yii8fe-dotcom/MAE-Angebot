@@ -62,15 +62,9 @@ KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
         "app.application.analysis.tasks.structured_tasks",
         "app.adapters.outbound.copilot.copilot_adapter",
     ),
-    (
-        "app.application.analysis.tasks.structured_tasks",
-        "app.adapters.outbound.copilot.copilot_models",
-    ),
     ("app.application.chat.chat", "app.adapters.outbound.copilot.copilot_adapter"),
     ("app.application.chat.chat", "app.adapters.outbound.copilot.copilot_models"),
-    ("app.application.ingestion.preprocessing", "app.adapters.outbound.copilot.copilot_models"),
     ("app.application.ingestion.vision_reader", "app.adapters.outbound.copilot.copilot_adapter"),
-    ("app.application.ingestion.vision_reader", "app.adapters.outbound.copilot.copilot_models"),
     ("app.application.workflow.engine", "app.adapters.outbound.copilot.copilot_adapter"),
     ("app.application.workflow.engine", "app.adapters.outbound.copilot.copilot_models"),
     # Use cases read documents and storage directly; DocumentReader and the repository port.

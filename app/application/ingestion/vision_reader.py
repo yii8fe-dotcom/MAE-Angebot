@@ -11,7 +11,6 @@ from contextlib import suppress
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.adapters.outbound.copilot.copilot_adapter import session_transport_options
-from app.adapters.outbound.copilot.copilot_models import task_timeout
 from app.adapters.outbound.documents.pdf_assets import render_page
 from app.adapters.outbound.persistence.store import DATA_DIR
 from app.application.analysis.prompts.prompt_registry import (
@@ -30,6 +29,7 @@ from app.application.analysis.tasks.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
+from app.domain.model_policy import task_timeout
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
 from app.infrastructure.diagnostics.diagnostic_errors import attach_validation_details

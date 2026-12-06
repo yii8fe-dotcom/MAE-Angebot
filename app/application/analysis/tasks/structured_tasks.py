@@ -14,7 +14,6 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.adapters.outbound.copilot.copilot_adapter import session_transport_options
-from app.adapters.outbound.copilot.copilot_models import session_options, task_timeout
 from app.application.analysis.processing_issues import (
     deferred_response,
     issue_key,
@@ -25,6 +24,7 @@ from app.application.analysis.prompts.prompt_registry import SYSTEM_POLICY_VERSI
 from app.application.analysis.retrieval import fingerprint, token_upper_bound
 from app.application.analysis.tasks.live_activity import live_call
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
+from app.domain.model_policy import session_options, task_timeout
 from app.domain.models import Run
 from app.infrastructure.budgeting import (
     DEFAULT_BUDGET_STRATEGY,

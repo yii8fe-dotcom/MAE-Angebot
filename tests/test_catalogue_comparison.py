@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.analysis.pipeline.catalogue_comparison import (
     compare_catalogue,
@@ -25,6 +24,7 @@ from app.application.analysis.processing_issues import open_issues
 from app.application.analysis.retrieval import validate_citations
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import SourceCitation
+from app.domain.model_policy import resolve_budgets
 from app.domain.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
 from app.infrastructure.work_pool import PauseRequested
 
