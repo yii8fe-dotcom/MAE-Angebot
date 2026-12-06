@@ -4,6 +4,7 @@ The composition root (app.bootstrap) connects the adapters; the application neve
 imports an adapter itself.
 """
 
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 
@@ -49,7 +50,26 @@ class ModelProvider(Protocol):
     def credential_stamp(self) -> str: ...
 
 
+class DocumentReader(Protocol):
+    """Stored originals: re-reading uploaded files, their images and the PDF extractor."""
+
+    def data_root(self) -> Path: ...
+
+    def read_document(self, name: str, data: bytes, kind: str) -> Any: ...
+
+    def original_word_bytes(self, document: Any, root: Path) -> bytes: ...
+
+    def word_image_bytes(self, document: Any, image: Any, root: Path) -> bytes: ...
+
+    def render_page(self, document: Any, page_number: int, root: Path) -> Path: ...
+
+    def stored_extraction_current(self, document: Any, root: Path) -> bool: ...
+
+    async def extract_document(self, document: Any, root: Path) -> tuple: ...
+
+
 _model_provider: ModelProvider | None = None
+_document_reader: DocumentReader | None = None
 
 
 def use_model_provider(provider: ModelProvider) -> None:
@@ -62,3 +82,15 @@ def model_provider() -> ModelProvider:
     if _model_provider is None:
         raise RuntimeError("Kein Modellanbieter verbunden (app.bootstrap.wire fehlt).")
     return _model_provider
+
+
+def use_document_reader(reader: DocumentReader) -> None:
+    """Called by the composition root before any use case runs."""
+    global _document_reader
+    _document_reader = reader
+
+
+def document_reader() -> DocumentReader:
+    if _document_reader is None:
+        raise RuntimeError("Kein Dokumentleser verbunden (app.bootstrap.wire fehlt).")
+    return _document_reader

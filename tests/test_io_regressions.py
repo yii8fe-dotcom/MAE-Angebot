@@ -24,6 +24,7 @@ from app.application.analysis.retrieval import document_fragments, validate_cita
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ingestion.vision_reader import PageReading, WordImageReading
+from app.application.ports import document_reader
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Project, Run
 from app.domain.processing_issues import issue_key
@@ -146,7 +147,7 @@ def stored_extractor(monkeypatch, payload_for):
         sections, warnings = canonical_sections(payload, document)
         return sections, warnings, "navidc"
 
-    monkeypatch.setattr("app.application.ingestion.preprocessing.extract_document", extract)
+    monkeypatch.setattr(document_reader(), "extract_document", extract)
     return calls
 
 

@@ -1,13 +1,10 @@
-from app.adapters.outbound.documents.extractor_adapter import (
-    extract_document,
-    stored_extraction_current,
-)
 from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.ingestion.vision_reader import (
     read_page,
     read_word_image,
     word_image_fingerprint,
 )
+from app.application.ports import document_reader
 from app.domain.model_policy import session_options
 from app.domain.models import Section
 from app.domain.pdf_extraction import canonical_read_complete, replace_extractor_warnings
@@ -225,10 +222,12 @@ async def prepare_documents(project, client, store):
             # A stored canonical result for this exact PDF that covers every page is
             # final for capture; open review states stay warnings instead of
             # triggering a complete new (possibly different) extraction on each start.
-            if not stored_extraction_current(document, store.directory):
+            if not document_reader().stored_extraction_current(document, store.directory):
                 store.save(project)
                 with operation("pdf.extractor", document_id=document.id, stage="reading"):
-                    sections, warnings, provider = await extract_document(document, store.directory)
+                    sections, warnings, provider = await document_reader().extract_document(
+                        document, store.directory
+                    )
                 guard.assert_current()
                 document.sections = sections
                 document.warnings = replace_extractor_warnings(document.warnings, warnings)

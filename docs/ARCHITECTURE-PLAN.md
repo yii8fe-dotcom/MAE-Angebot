@@ -1,6 +1,6 @@
 # MAE Agent – Mimari Yeniden Yapılandırma Planı
 
-Durum: **Aşama 0–2, `ModelProvider` portu ve yanlış yerleşimler tamamlandı; sıradaki: kalan 8 katman ihlali (`DocumentReader`, `ProjectRepository`) veya Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
+Durum: **Aşama 0–2 ve port'lar tamamlandı; katman kuralları istisnasız sağlanıyor. Sıradaki: Aşama 3** · Branch: `architecture-plan` · Başlangıç: `origin/main` @ `77d9994`
 
 Bu belge, kodun davranışını değiştirmeden klasör yapısını ve bağımlılıkları düzene sokma planıdır.
 Her aşama ayrı bir PR'dır, her adımdan sonra tüm testler yeşil kalır.
@@ -210,8 +210,18 @@ MAE-Angebotsvergleich/
         `scripts/evaluate_mapping.py` çağırıyor. Bir test, giriş noktalarının bağladığını denetliyor
       - Uygulama katmanı artık hiçbir Copilot modülünü import etmiyor. Oturum çağrıları
         (`create_session` → `send_and_wait`) ve teşhis işlem adları aynen kaldı
-- [ ] `copilot_adapter → store.DATA_DIR`: `pdf_assets`, `vision_reader`, `extractor_adapter`,
-      `connection_trace` de kullanıyor; `ProjectRepository` portuyla birlikte ele alınacak
+- [x] `DocumentReader` portu:
+      - Saklanan Word blok meta verisini okuyan saf fonksiyonlar (`format_fields`, `word_blocks`,
+        `word_blocks_for_span`, `WORD_IMPORT_VERSION`) → `app/domain/word_blocks.py`; sürüm değişmedi
+      - PDF yakalamanın tamlık/uyarı kuralları → `app/domain/pdf_extraction.py`
+      - `DocumentReader` (orijinal Word'ü yeniden okuma, Word resimleri, PDF sayfası çizme, extractor,
+        `data_root`) → `app/adapters/outbound/documents/reader.py` (`FileDocumentReader`, tembel yükleme)
+- [x] `ProjectRepository` gereksiz çıktı: uygulamanın `store`'dan aldığı tek şey `DATA_DIR` yoluydu
+      (artık `DocumentReader.data_root()`); store nesnesi zaten dışarıdan veriliyor
+      (`Engine(store)`, `StructuredTaskRunner(project, client, store)`)
+- [ ] Bilerek bırakılan: adapter'lar kendi içinde `store.DATA_DIR`'ı import anında okumaya devam ediyor
+      (`copilot_adapter`, `pdf_assets`, `extractor_adapter`, `connection_trace`). Exe'deki profil sırası
+      buna dayanıyor; değiştirmek ayrı bir karar
 - [x] 8'li masaüstü döngüsü kırıldı:
       - Yeni `probe_deadline.py`: `STARTUP_SECONDS`, `CLEANUP_SECONDS`, `ProbeFailure`, `deadline`;
         API yolundaki `connection_test` artık destek aracı `provider_probe`'a bağlı değil
@@ -248,9 +258,8 @@ MAE-Angebotsvergleich/
       - `app`, `tests`, `scripts` ve `desktop_entry.py`'deki her `app` import'u (fonksiyon içi dahil) çözülmeli
       - koddaki string'lerde geçen her `app.…` modül adı (ör. `_TRUSTED_MODULES`) gerçekten var olmalı
 
-Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış yerleşimler düzeltildikten sonra **8**.
-- Kalan 8'in hepsi `application → adapters/outbound`: `word_reader`/`documents`/`pdf_assets`/
-  `extractor_adapter` (`DocumentReader`) ve `store` (`ProjectRepository`)
+Katman ihlalleri: başta 23 → `ModelProvider` portundan sonra 11 → yanlış yerleşimlerden sonra 8 →
+`DocumentReader` portundan sonra **0**. Mimari testi artık istisna listesi tutmuyor; her ihlal testi kırar.
 - Düzeltilen 3 yanlış yerleşim:
   - `fingerprint` (kararlı JSON hash'i) `retrieval`'dan `app/infrastructure/fingerprint.py`'ye; hash aynı
   - `processing_issues` ve `project_view` → `app/domain` (ikisi de sadece domain'e bağlı; böylece hem API

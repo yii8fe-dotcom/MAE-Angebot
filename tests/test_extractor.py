@@ -12,6 +12,7 @@ from app.adapters.outbound.documents.extractor_adapter import (
 )
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.application.ingestion.preprocessing import prepare_documents
+from app.application.ports import document_reader
 from app.domain.models import Document, Project, Run
 from app.domain.pdf_extraction import canonical_read_complete
 
@@ -136,9 +137,7 @@ def test_partial_pdf_preparation_keeps_original_content_and_visible_warning(
         sections, warnings = canonical_sections(payload, document)
         return sections, warnings, "navidc"
 
-    monkeypatch.setattr(
-        "app.application.ingestion.preprocessing.extract_document", partial_document
-    )
+    monkeypatch.setattr(document_reader(), "extract_document", partial_document)
     project = Project(
         name="Partial capture",
         is_demo=False,

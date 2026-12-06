@@ -12,7 +12,7 @@ from app.application.analysis.tasks.live_activity import attach_client, live_run
 from app.application.analysis.tasks.structured_tasks import ProviderTaskError
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
-from app.application.ports import model_provider
+from app.application.ports import document_reader, model_provider
 from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
 from app.domain.model_policy import resolve_budgets, session_options
@@ -202,14 +202,11 @@ class Engine:
         before = project.model_copy(deep=True)
         archive_reason = None
         if request.mode == "copilot":
-            from app.adapters.outbound.documents.documents import read_document
-            from app.adapters.outbound.documents.word_reader import original_word_bytes
-
             reparsed = {}
             change = settings_change(project, request)
             for document in change.reimports:
-                data = original_word_bytes(document, self.store.directory)
-                fresh = read_document(document.name, data, document.kind)
+                data = document_reader().original_word_bytes(document, self.store.directory)
+                fresh = document_reader().read_document(document.name, data, document.kind)
                 fresh.id = document.id
                 fresh.original_path = document.original_path
                 fresh.revision = document.revision

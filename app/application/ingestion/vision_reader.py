@@ -10,8 +10,6 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.adapters.outbound.documents.pdf_assets import render_page
-from app.adapters.outbound.persistence.store import DATA_DIR
 from app.application.analysis.prompts.prompt_registry import (
     VISION_SYSTEM,
     WORD_IMAGE_SYSTEM,
@@ -27,7 +25,7 @@ from app.application.analysis.tasks.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
-from app.application.ports import model_provider
+from app.application.ports import document_reader, model_provider
 from app.domain.model_policy import task_timeout
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
@@ -81,9 +79,7 @@ def word_image_fingerprint(document, image, model, options):
 async def read_word_image(client, document, image, model, root, **options):
     from PIL import Image
 
-    from app.adapters.outbound.documents.word_reader import image_bytes
-
-    binary = await asyncio.to_thread(image_bytes, document, image, root)
+    binary = await asyncio.to_thread(document_reader().word_image_bytes, document, image, root)
     with Image.open(io.BytesIO(binary)) as source:
         stream = io.BytesIO()
         source.convert("RGBA").save(stream, format="PNG")
@@ -221,13 +217,17 @@ async def read_page(
     document,
     page_number,
     model,
-    root=DATA_DIR,
+    root=None,
     *,
     reasoning_effort=None,
     context_tier="default",
 ):
     with operation("pdf.render", document_id=document.id, page_number=page_number):
-        image_path = await asyncio.to_thread(render_page, document, page_number, root)
+        if root is None:
+            root = document_reader().data_root()
+        image_path = await asyncio.to_thread(
+            document_reader().render_page, document, page_number, root
+        )
         image_bytes = await asyncio.to_thread(image_path.read_bytes)
     if len(image_bytes) > 18 * 1024 * 1024:
         raise BudgetExceededError(

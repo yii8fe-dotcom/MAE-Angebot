@@ -6,8 +6,10 @@ adapter module eagerly, so it is safe before the desktop profile is prepared.
 """
 
 from app.adapters.outbound.copilot.provider import CopilotModelProvider
-from app.application.ports import use_model_provider
+from app.adapters.outbound.documents.reader import FileDocumentReader
+from app.application.ports import use_document_reader, use_model_provider
 
 
 def wire() -> None:
     use_model_provider(CopilotModelProvider())
+    use_document_reader(FileDocumentReader())

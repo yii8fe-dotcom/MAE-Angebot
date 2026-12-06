@@ -13,7 +13,7 @@ from app.application.analysis.tasks.structured_tasks import (
     isolated_json_call,
 )
 from app.application.ingestion.vision_reader import read_page
-from app.application.ports import model_provider
+from app.application.ports import document_reader, model_provider
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse
@@ -88,7 +88,7 @@ def test_vision_timeout_keeps_original_evidence_and_sdk_counts(tmp_path, monkeyp
     project_id = str(uuid4())
     image = tmp_path / "page.png"
     image.write_bytes(PRIVATE.encode())
-    monkeypatch.setattr("app.application.ingestion.vision_reader.render_page", lambda *_: image)
+    monkeypatch.setattr(document_reader(), "render_page", lambda *_: image)
     document = SimpleNamespace(id="document-1", page_count=2)
     client = SessionClient(TimeoutError(PRIVATE))
 
@@ -127,7 +127,7 @@ def test_local_render_failure_is_distinct_from_provider_failure(tmp_path, monkey
     def fail(*_):
         raise FileNotFoundError(PRIVATE)
 
-    monkeypatch.setattr("app.application.ingestion.vision_reader.render_page", fail)
+    monkeypatch.setattr(document_reader(), "render_page", fail)
     client = SessionClient()
 
     async def scenario():

@@ -1,9 +1,9 @@
 """Architecture guard for the app package; see docs/ARCHITECTURE-PLAN.md.
 
-Import cycles and layer violations that already exist are listed in KNOWN_CYCLES and
-KNOWN_LAYER_VIOLATIONS. They may only shrink: a new entry fails, and so does a listed
-one that no longer exists, so the lists stay exact. Imports inside functions count
-too, since they only hide a dependency from Python.
+The layer rules hold without exceptions. Import cycles that still exist are listed in
+KNOWN_CYCLES; they may only shrink: a new cycle fails, and so does a listed one that no
+longer exists, so the list stays exact. Imports inside functions count too, since
+they only hide a dependency from Python.
 """
 
 import ast
@@ -43,19 +43,6 @@ LAYERS = {
     "app.support": None,
     "app.main": None,
     "app.bootstrap": None,
-}
-
-KNOWN_LAYER_VIOLATIONS: set[tuple[str, str]] = {
-    # Use cases read documents and storage directly; DocumentReader and the repository port.
-    (
-        "app.application.ingestion.preprocessing",
-        "app.adapters.outbound.documents.extractor_adapter",
-    ),
-    ("app.application.ingestion.vision_reader", "app.adapters.outbound.documents.pdf_assets"),
-    ("app.application.ingestion.vision_reader", "app.adapters.outbound.documents.word_reader"),
-    ("app.application.ingestion.vision_reader", "app.adapters.outbound.persistence.store"),
-    ("app.application.workflow.engine", "app.adapters.outbound.documents.documents"),
-    ("app.application.workflow.engine", "app.adapters.outbound.documents.word_reader"),
 }
 
 
@@ -175,17 +162,10 @@ def layer_violations() -> set[tuple[str, str]]:
     return found
 
 
-def test_no_new_layer_violations():
-    new = layer_violations() - KNOWN_LAYER_VIOLATIONS
-    assert not new, "New imports against the layer rules:\n" + "\n".join(
-        f"{source} -> {target}" for source, target in sorted(new)
-    )
-
-
-def test_known_layer_violations_are_exact():
-    stale = KNOWN_LAYER_VIOLATIONS - layer_violations()
-    assert not stale, "These listed violations are gone; remove them from the list:\n" + "\n".join(
-        f"{source} -> {target}" for source, target in sorted(stale)
+def test_layer_rules_hold():
+    found = layer_violations()
+    assert not found, "Imports against the layer rules:\n" + "\n".join(
+        f"{source} -> {target}" for source, target in sorted(found)
     )
 
 
@@ -225,20 +205,20 @@ def test_known_cycles_are_exact():
     )
 
 
-def test_entry_points_wire_the_model_provider():
+def test_entry_points_wire_the_ports():
     """conftest wires every test process, so a missing wire() would only fail in production."""
     import subprocess
     import sys
 
     program = (
         "import app.main\n"
-        "from app.application.ports import model_provider\n"
-        "print(type(model_provider()).__name__)\n"
+        "from app.application.ports import document_reader, model_provider\n"
+        "print(type(model_provider()).__name__, type(document_reader()).__name__)\n"
     )
     done = subprocess.run(
         [sys.executable, "-c", program], cwd=ROOT, capture_output=True, text=True, check=False
     )
-    assert done.stdout.strip() == "CopilotModelProvider", done.stderr
+    assert done.stdout.strip() == "CopilotModelProvider FileDocumentReader", done.stderr
     desktop = APP / "adapters" / "inbound" / "desktop" / "desktop.py"
     main = next(
         node
