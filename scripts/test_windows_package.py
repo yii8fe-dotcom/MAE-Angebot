@@ -95,10 +95,19 @@ def wait_project(app, identifier, predicate, timeout=35):
 
 
 def package_diagnosis_job():
+    from app.application.analysis.prompts.prompt_registry import (
+        SYSTEM,
+        SYSTEM_POLICY_VERSION,
+        prompt_version,
+    )
+    from app.application.analysis.retrieval import fingerprint
+    from app.application.analysis.tasks.structured_tasks import (
+        TaskBudget,
+        job_key,
+        make_prompt,
+        prompt_schema,
+    )
     from app.domain.evidence_models import EvidenceJob, ReferenceResponse
-    from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-    from app.retrieval import fingerprint
-    from app.structured_tasks import TaskBudget, job_key, make_prompt, prompt_schema
 
     data = {"source_fragments": []}
     budget = TaskBudget(32000, 16000, 4096)

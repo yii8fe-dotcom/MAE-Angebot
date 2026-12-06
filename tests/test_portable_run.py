@@ -143,8 +143,9 @@ def test_corrupt_archive_never_publishes_a_partial_data_directory(tmp_path):
 
 
 def test_normal_application_start_loads_archive_without_model_calls(tmp_path, monkeypatch):
-    from app import engine, main
+    from app import main
     from app.adapters.outbound.persistence import portable_run
+    from app.application.workflow import engine
 
     bundle, expected = recorded_bundle(tmp_path)
     data = tmp_path / "data"

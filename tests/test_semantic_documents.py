@@ -13,7 +13,7 @@ from app.adapters.outbound.copilot.copilot_models import resolve_budgets, task_t
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.word_reader import WORD_IMPORT_VERSION
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.document_structure import (
+from app.application.analysis.pipeline.document_structure import (
     REJECTED_ELEMENT,
     decode_structure,
     document_bundles,
@@ -23,17 +23,17 @@ from app.document_structure import (
     structure_payload,
     validate_structure,
 )
-from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
-from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
-from app.evidence_pipeline import run_evidence_pipeline
-from app.preprocessing import prepare_documents
-from app.retrieval import (
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.retrieval import (
     assert_complete_coverage,
     document_fragments,
     validate_citations,
 )
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner, isolated_json_call
+from app.application.ingestion.preprocessing import prepare_documents
+from app.domain.evidence_models import DocumentStructureResponse, ReferenceResponse, SourceCitation
+from app.domain.models import Project, Requirement, Run, Section, StartRequest, Supplier
 from app.routes.projects import preserve_original
-from app.structured_tasks import StructuredTaskRunner, isolated_json_call
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -133,7 +133,7 @@ def test_unsupported_objects_are_never_reported_as_complete(tmp_path):
 
 
 def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path, monkeypatch):
-    from app.vision_reader import WordImageReading
+    from app.application.ingestion.vision_reader import WordImageReading
 
     data = image_word()
     document = read_document("Bild.docx", data, "reference")
@@ -163,7 +163,7 @@ def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path,
             is_blank=False,
         ), {}
 
-    monkeypatch.setattr("app.preprocessing.read_word_image", read)
+    monkeypatch.setattr("app.application.ingestion.preprocessing.read_word_image", read)
     asyncio.run(prepare_documents(project, object(), store))
     assert document.read_complete and document.images[0].status == "completed"
     assert next(s for s in document.sections if s.kind == "image").text == "24 V"
@@ -179,7 +179,7 @@ def test_word_images_checkpoint_separately_and_bind_model_and_original(tmp_path,
 
 
 def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_path, monkeypatch):
-    from app.vision_reader import WordImageReading
+    from app.application.ingestion.vision_reader import WordImageReading
 
     async def scenario():
         project = project_fixture()
@@ -204,7 +204,7 @@ def test_parallel_word_images_finish_in_flight_and_resume_in_document_order(tmp_
                 is_blank=False,
             ), {}
 
-        monkeypatch.setattr("app.preprocessing.read_word_image", read)
+        monkeypatch.setattr("app.application.ingestion.preprocessing.read_word_image", read)
         assert not await prepare_documents(project, None, store)
         assert calls == ids[:4]
         assert not document.read_complete
@@ -260,8 +260,8 @@ def test_short_quote_accepted_empty_or_invented_quote_rejected():
     [("document_id", "foreign"), ("quote", "Erfundene Aussage")],
 )
 def test_invalid_evidence_identifies_nested_response_field(field, value):
+    from app.application.analysis.pipeline.evidence_pipeline import _validate_condition_packet
     from app.domain.evidence_models import ConditionPacket
-    from app.evidence_pipeline import _validate_condition_packet
 
     doc = read_document("a.txt", b"Montage enthalten", "offer")
     evidence = {
@@ -517,7 +517,7 @@ def test_pipeline_smoke_preserves_context_short_quotes_and_resume(tmp_path):
 
 def test_boundary_split_retains_the_previous_model_group_as_context(tmp_path, monkeypatch):
     """A seam review must not strand the second half of a previously joined sentence."""
-    import app.document_structure as structure
+    import app.application.analysis.pipeline.document_structure as structure
 
     document = read_document(
         "Fortsetzung.docx",
@@ -629,10 +629,13 @@ def test_structure_aliases_preserve_text_provenance_and_exact_context():
 def test_extraction_context_is_kept_but_cannot_be_repeated_as_a_new_primary_statement(
     tmp_path, kind
 ):
-    from app.document_structure import SourceBundle
+    from app.application.analysis.pipeline.document_structure import SourceBundle
+    from app.application.analysis.pipeline.source_extraction import (
+        bundle_source_task,
+        validate_source_response,
+    )
+    from app.application.analysis.prompts.prompt_registry import CLAIMS, EXTRACT
     from app.domain.evidence_models import ClaimExtractionResponse
-    from app.prompt_registry import CLAIMS, EXTRACT
-    from app.source_extraction import bundle_source_task, validate_source_response
 
     async def scenario():
         project = project_fixture()
@@ -899,7 +902,7 @@ def test_large_calls_use_600_seconds_and_keep_explicit_luna_medium():
 
 
 def test_legacy_word_is_archived_before_reimport_without_provider(tmp_path, monkeypatch):
-    from app.engine import Engine
+    from app.application.workflow.engine import Engine
 
     async def scenario():
         project, store = project_fixture(), ProjectStore(tmp_path)
@@ -940,8 +943,8 @@ def test_legacy_word_is_archived_before_reimport_without_provider(tmp_path, monk
 
 
 def test_output_subdivision_retains_required_intro_in_every_packet(tmp_path):
-    from app.document_structure import SourceBundle
-    from app.source_extraction import bundle_source_task
+    from app.application.analysis.pipeline.document_structure import SourceBundle
+    from app.application.analysis.pipeline.source_extraction import bundle_source_task
 
     async def scenario():
         project, store = project_fixture(), ProjectStore(tmp_path)
@@ -979,7 +982,7 @@ def test_word_image_uses_shared_vision_session_with_png_and_separate_fields(tmp_
     import base64
     import json
 
-    from app.vision_reader import read_word_image
+    from app.application.ingestion.vision_reader import read_word_image
 
     data, received = image_word(), {}
     document = read_document("Bild.docx", data, "reference")

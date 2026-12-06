@@ -7,9 +7,9 @@ import pytest
 from test_matrix_api import import_project, seed_evidence
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.workflow.project_changes import record_change
 from app.domain.matrix_models import MandatoryReview
 from app.domain.models import Project
-from app.project_changes import record_change
 
 
 def upload_document(

@@ -30,12 +30,12 @@ from app.adapters.outbound.copilot.model_transport import (
     current_transport_status,
     transport_report,
 )
+from app.application.analysis.tasks.structured_tasks import provider_failure_reason
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_transport import (
     empty_transport,
     summarize_transports,
 )
-from app.structured_tasks import provider_failure_reason
 
 TOKEN = "PRIVATE_FIXTURE_TOKEN"
 

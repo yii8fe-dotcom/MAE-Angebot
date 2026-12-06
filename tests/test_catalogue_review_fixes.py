@@ -15,16 +15,16 @@ import pytest
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.domain.assessment_validation import validate_assessment
-from app.domain.models import Evidence, Result, now
-from app.processing_issues import open_issues
-from app.retrieval import review_source_fingerprint
-from app.structured_tasks import (
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.retrieval import review_source_fingerprint
+from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
     StructuredTaskRunner,
     provider_failure_reason,
     transient_error,
 )
+from app.domain.assessment_validation import validate_assessment
+from app.domain.models import Evidence, Result, now
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +49,9 @@ def offline_sdk(monkeypatch):
             ("copilot.generated.rpc", rpc),
         ):
             monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.setattr("app.comparison_sessions.retry_delay", lambda *_: 0)
+    monkeypatch.setattr(
+        "app.application.analysis.tasks.comparison_sessions.retry_delay", lambda *_: 0
+    )
 
 
 def usage(session, output, *, reasoning=0, finish_reason="stop"):
@@ -165,7 +167,7 @@ def test_review_bound_to_changed_reference_cannot_fall_back_to_machine_receipt(t
 def test_batched_scoring_accepts_reference_quote_of_human_review_only():
     from test_scoring import project_fixture as scoring_fixture
 
-    from app.scoring import _payload
+    from app.application.evaluation.scoring import _payload
 
     project = scoring_fixture()
     project.run.analysis_mode = "catalogue_batched"
@@ -284,9 +286,9 @@ def test_one_row_reasoning_overhead_does_not_split_or_rotate(tmp_path, correctio
 
 
 def test_oversized_packet_splits_without_closing_the_open_session(tmp_path):
-    from app.catalogue_comparison import requirement_payload
-    from app.comparison_sessions import SupplierConversation
-    from app.offer_parts import offer_projection
+    from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
+    from app.application.analysis.pipeline.offer_parts import offer_projection
+    from app.application.analysis.tasks.comparison_sessions import SupplierConversation
 
     project, store = project_fixture(20), ProjectStore(tmp_path)
     for requirement in project.requirements[10:]:
@@ -350,7 +352,7 @@ def test_export_tables_have_data_rows_and_no_overlapping_sheet_filter():
 
     from app.adapters.outbound.reporting.exports import export_workbook
     from app.adapters.outbound.reporting.report_contract import validate_contract
-    from app.demo import create_demo
+    from app.application.workflow.demo import create_demo
 
     data = export_workbook(create_demo())
     with zipfile.ZipFile(io.BytesIO(data)) as archive:

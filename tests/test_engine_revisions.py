@@ -4,11 +4,11 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
+from app.application.analysis.prompts.prompt_registry import prompt_version
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine, start_impact
+from app.application.workflow.project_changes import record_change
 from app.domain.models import StartRequest
-from app.engine import Engine, start_impact
-from app.project_changes import record_change
-from app.prompt_registry import prompt_version
 
 
 def test_switch_to_batches_archives_and_retires_the_legacy_claim_index(tmp_path, monkeypatch):
@@ -47,9 +47,9 @@ def test_pipeline_upgrade_archives_old_results_once_and_preserves_source_bound_r
 ):
     from test_evidence_pipeline import fixture_project
 
+    from app.application.analysis.pipeline.evidence_pipeline import EVIDENCE_VERSION
+    from app.application.analysis.retrieval import review_source_fingerprint
     from app.domain.models import Result
-    from app.evidence_pipeline import EVIDENCE_VERSION
-    from app.retrieval import review_source_fingerprint
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)
@@ -221,17 +221,17 @@ def test_sdk_shutdown_cannot_overwrite_review_after_pause(tmp_path, monkeypatch)
             closing.set()
             await release.wait()
 
-        monkeypatch.setattr("app.engine.new_client", Client)
+        monkeypatch.setattr("app.application.workflow.engine.new_client", Client)
         monkeypatch.setattr(
-            "app.engine.model_limits",
+            "app.application.workflow.engine.model_limits",
             lambda *_: {
                 "context_tokens": 32000,
                 "max_prompt_tokens": None,
                 "max_output_tokens": 8192,
             },
         )
-        monkeypatch.setattr("app.engine.prepare_documents", prepare)
-        monkeypatch.setattr("app.engine.stop_client", close)
+        monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)
+        monkeypatch.setattr("app.application.workflow.engine.stop_client", close)
         engine = Engine(store)
         engine.start(project, StartRequest(mode="copilot", model="test-model", consent=True))
         await closing.wait()

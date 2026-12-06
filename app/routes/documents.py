@@ -10,8 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.pdf_assets import asset_dir, render_page
+from app.application.workflow.project_changes import (
+    editable,
+    invalidate,
+    record_change,
+    supplier_document_ids,
+)
 from app.domain.models import Supplier
-from app.project_changes import editable, invalidate, record_change, supplier_document_ids
 from app.routes.projects import preserve_original, read_upload
 
 router = APIRouter()

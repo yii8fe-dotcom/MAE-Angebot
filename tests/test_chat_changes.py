@@ -6,8 +6,12 @@ import pytest
 from test_scoring import project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.catalogue_comparison import current_human_review, output_receipt, pair_key
-from app.chat_changes import (
+from app.application.analysis.pipeline.catalogue_comparison import (
+    current_human_review,
+    output_receipt,
+    pair_key,
+)
+from app.application.chat.chat_changes import (
     ChangeError,
     ChangeRequest,
     OutdatedChange,

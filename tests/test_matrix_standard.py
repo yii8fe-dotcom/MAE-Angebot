@@ -9,8 +9,8 @@ from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.matrix_standard import MatrixStandardStore, bundled_template
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
 from app.domain.matrix_models import ManualRequirement
-from app.evidence_pipeline import run_evidence_pipeline
 
 
 def create_standard_project(

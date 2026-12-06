@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.adapters.outbound.reporting.exports import catalog_workbook
-from app.demo import create_demo
+from app.application.workflow.demo import create_demo
 
 
 @pytest.fixture(autouse=True)

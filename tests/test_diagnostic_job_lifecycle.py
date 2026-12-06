@@ -7,11 +7,11 @@ import pytest
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
+from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
 from app.domain.evidence_models import CriteriaMappingResponse
-from app.engine import Engine
 from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
-from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 PRIVATE = "private_provider_payload_marker"
 REPLY = {"complete": True, "rows": []}
@@ -106,7 +106,7 @@ def test_each_in_call_retry_retains_job_and_execution_correlation(tmp_path, monk
             return Session(self)
 
     project, store = fixture(tmp_path)
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
 
     async def scenario():
         with diagnostic_run(tmp_path, project.id, project.run.id):

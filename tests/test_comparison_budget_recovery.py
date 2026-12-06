@@ -8,14 +8,22 @@ import pytest
 from test_scoring import project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.document_structure import SourceBundle, project_bundles, source_units
+from app.application.analysis.pipeline.document_structure import (
+    SourceBundle,
+    project_bundles,
+    source_units,
+)
+from app.application.analysis.pipeline.evidence_pipeline import (
+    _reference_pass,
+    compare_bundle,
+    compare_bundles,
+)
+from app.application.analysis.retrieval import fingerprint
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import DocumentGroup, DocumentStructurePlan
 from app.domain.models import Section
-from app.evidence_pipeline import _reference_pass, compare_bundle, compare_bundles
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.work_pool import PauseRequested, bounded_map
-from app.retrieval import fingerprint
-from app.structured_tasks import StructuredTaskRunner
 
 
 @pytest.mark.parametrize("scope", ["local", "global", "uncertain"])
@@ -98,7 +106,9 @@ def test_oversized_reference_does_not_recursively_split_unrelated_offer(
         def wrong_split(_bundle):
             raise AssertionError("Offer splitting cannot shrink the fixed reference")
 
-        monkeypatch.setattr("app.evidence_pipeline.split_bundle", wrong_split)
+        monkeypatch.setattr(
+            "app.application.analysis.pipeline.evidence_pipeline.split_bundle", wrong_split
+        )
         runner = StructuredTaskRunner(project, Model(), ProjectStore(tmp_path))
         request = {"id": "req", "text": "Schutz", "condition_specs": [{"id": "c1"}]}
         operation = compare_bundles if combined else compare_bundle

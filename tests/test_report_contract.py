@@ -13,7 +13,7 @@ from app.adapters.outbound.reporting.report_contract import (
     TABLES,
     validate_contract,
 )
-from app.demo import create_demo
+from app.application.workflow.demo import create_demo
 
 
 def test_report_tables_provenance_and_deterministic_archive(client):

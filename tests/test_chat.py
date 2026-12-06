@@ -10,9 +10,14 @@ from copilot.tools import ToolInvocation
 
 from app.adapters.outbound.persistence.chat_store import ChatStore
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.chat import AnalysisChat, ChatRequest
-from app.chat_context import AnalysisContext, ReadRequest, SearchRequest, source_key
-from app.demo import create_demo
+from app.application.chat.chat import AnalysisChat, ChatRequest
+from app.application.chat.chat_context import (
+    AnalysisContext,
+    ReadRequest,
+    SearchRequest,
+    source_key,
+)
+from app.application.workflow.demo import create_demo
 from app.domain.models import Result
 
 NEWLINE = chr(10)
@@ -224,7 +229,7 @@ def test_one_session_per_chat_streams_answers_and_never_changes_analysis(tmp_pat
         before = project.model_dump()
         client = FakeClient()
         client.entered, client.release = asyncio.Event(), asyncio.Event()
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first_body = request()
         first = service.start(project, first_body)
         task = service.tasks[(project.id, first["id"])]
@@ -280,7 +285,7 @@ def test_a_reopened_chat_replays_its_history_in_a_new_session(tmp_path, monkeypa
     async def scenario():
         project, projects, chats, service = services(tmp_path)
         client = FakeClient()
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request())
         await service.tasks[(project.id, first["id"])]
         await service.shutdown()
@@ -303,7 +308,7 @@ def test_a_full_chat_asks_for_a_new_one(tmp_path, monkeypatch):
         project, _, chats, service = services(tmp_path)
         client = FakeClient()
         client.input_tokens = 10**9
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request())
         await service.tasks[(project.id, first["id"])]
         second = service.start(project, request(conversation_id=first["conversation_id"]))
@@ -320,7 +325,7 @@ def test_an_answer_cut_at_the_output_limit_is_kept_with_a_note(tmp_path, monkeyp
         project, _, chats, service = services(tmp_path)
         client = FakeClient()
         client.finish = "length"
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         message = service.start(project, request())
         await service.tasks[(project.id, message["id"])]
         stored = chats.message(project.id, message["id"])
@@ -337,7 +342,7 @@ def test_cancellation_aborts_the_sdk_and_preserves_the_question(tmp_path, monkey
         project, _, chats, service = services(tmp_path)
         client = FakeClient()
         client.entered, client.release = asyncio.Event(), asyncio.Event()
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         message = service.start(project, request())
         await asyncio.wait_for(client.entered.wait(), 3)
         cancelled = await service.cancel(project.id, message["id"])
@@ -381,7 +386,7 @@ def test_a_new_token_gets_a_new_session_and_a_removed_token_stops_the_chat(tmp_p
             clients.append(FakeClient())
             return clients[-1]
 
-        monkeypatch.setattr("app.chat.new_client", open_client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", open_client)
         first = service.start(project, request())
         await service.tasks[(project.id, first["id"])]
         monkeypatch.setenv("COPILOT_GITHUB_TOKEN", TOKEN_B)
@@ -401,7 +406,7 @@ def test_a_new_token_gets_a_new_session_and_a_removed_token_stops_the_chat(tmp_p
 def test_a_token_removed_while_queued_is_reported_as_not_connected(tmp_path, monkeypatch):
     async def scenario():
         project, _, chats, service = services(tmp_path)
-        monkeypatch.setattr("app.chat.new_client", FakeClient)
+        monkeypatch.setattr("app.application.chat.chat.new_client", FakeClient)
         message = service.start(project, request())
         monkeypatch.delenv("COPILOT_GITHUB_TOKEN")
         await service.tasks[(project.id, message["id"])]
@@ -421,7 +426,7 @@ def test_a_slow_connection_start_is_not_reported_as_a_slow_answer(tmp_path, monk
             raise TimeoutError
 
         setattr(client, step, never_ready)
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         message = service.start(project, request())
         await service.tasks[(project.id, message["id"])]
         stored = chats.message(project.id, message["id"])
@@ -438,7 +443,7 @@ def test_external_errors_cannot_expose_a_credential(tmp_path, monkeypatch):
         def fail():
             raise ValueError("Provider error with token super-secret-token")
 
-        monkeypatch.setattr("app.chat.new_client", fail)
+        monkeypatch.setattr("app.application.chat.chat.new_client", fail)
         message = service.start(project, request())
         await service.tasks[(project.id, message["id"])]
         stored = chats.message(project.id, message["id"])
@@ -532,7 +537,7 @@ def test_a_change_from_the_chat_is_saved_listed_and_keeps_the_chat_open(tmp_path
                 ],
             }
         )
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request(question="Stell REQ-001 bei Vektor auf rot."))
         # Saved on the message at once: a crash mid-answer cannot hide the change.
         client.after_tool = lambda: saved_early.append(chats.message(project.id, first["id"]))
@@ -588,7 +593,7 @@ def test_a_refused_change_is_reported_to_the_model_and_saves_nothing(tmp_path, m
                 "results": [{"requirement": "REQ-999", "supplier": "Nordwerk"}],
             }
         )
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request(question="Ändere REQ-999."))
         await service.tasks[(project.id, first["id"])]
         assert client.reports == [
@@ -612,7 +617,7 @@ def test_an_instruction_found_only_in_a_document_changes_nothing(tmp_path, monke
                 "results": [{"requirement": "REQ-001", "supplier": "Nordwerk", "status": "grün"}],
             }
         )
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request(question="Fasse das Angebot von Nordwerk zusammen."))
         await service.tasks[(project.id, first["id"])]
         assert client.reports[0]["applied"] is False
@@ -653,7 +658,7 @@ def test_an_instruction_already_carried_out_does_not_count_again(tmp_path, monke
             "results": [{"requirement": "REQ-001", "supplier": "Nordwerk", "status": "rot"}],
         }
         client = ChangingClient(change)
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request(question="Stell REQ-001 bei Nordwerk auf rot."))
         await service.tasks[(project.id, first["id"])]
         saved = projects.get(project.id)
@@ -683,7 +688,7 @@ def test_a_change_after_a_change_elsewhere_is_refused_and_the_chat_sees_the_new_
 
         def edit_elsewhere():
             # Someone corrects a judgment in the detail view while Copilot answers.
-            from app.project_changes import record_change
+            from app.application.workflow.project_changes import record_change
 
             current = projects.get(project.id)
             updated = current.model_copy(deep=True)
@@ -691,7 +696,7 @@ def test_a_change_after_a_change_elsewhere_is_refused_and_the_chat_sees_the_new_
             record_change(projects, current, updated, "Fachliche Prüfung: Anna")
 
         client.before_tool = edit_elsewhere
-        monkeypatch.setattr("app.chat.new_client", lambda: client)
+        monkeypatch.setattr("app.application.chat.chat.new_client", lambda: client)
         first = service.start(project, request(question="Stell REQ-002 auf rot."))
         await service.tasks[(project.id, first["id"])]
         assert client.reports[0]["applied"] is False
@@ -712,7 +717,7 @@ def test_a_change_after_a_change_elsewhere_is_refused_and_the_chat_sees_the_new_
 
 
 def test_a_reopened_chat_still_knows_the_values_before_its_changes():
-    from app.chat import _first_prompt
+    from app.application.chat.chat import _first_prompt
 
     history = [
         {

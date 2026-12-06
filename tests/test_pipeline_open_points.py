@@ -12,8 +12,19 @@ from test_scoring import Client, project_fixture
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.comparison_resolution import resolve_comparison, validate_resolution
-from app.document_structure import SourceBundle, source_units
+from app.application.analysis.pipeline.comparison_resolution import (
+    resolve_comparison,
+    validate_resolution,
+)
+from app.application.analysis.pipeline.document_structure import SourceBundle, source_units
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.retrieval import fingerprint
+from app.application.analysis.tasks.structured_tasks import (
+    StructuredTaskRunner,
+    TaskBudget,
+    make_prompt,
+)
+from app.application.evaluation.scoring import PointResponse, _payload, propose_scores
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
     ClaimDraft,
@@ -27,23 +38,19 @@ from app.domain.evidence_models import (
 )
 from app.domain.models import Run, Section
 from app.infrastructure.response_validation import json_content
-from app.processing_issues import open_issues
-from app.retrieval import fingerprint
-from app.scoring import PointResponse, _payload, propose_scores
-from app.structured_tasks import StructuredTaskRunner, TaskBudget, make_prompt
 
 
 @pytest.mark.parametrize("split_for_budget", [False, True])
 def test_reference_context_combines_sources_and_keeps_only_relevant_context(
     tmp_path, split_for_budget
 ):
-    from app.domain.evidence_models import ReferenceContextResponse
-    from app.evidence_pipeline import (
+    from app.application.analysis.pipeline.evidence_pipeline import (
         _reference_context,
         reference_context_bundles,
         selected_bundles,
     )
-    from app.prompt_registry import REFERENCE_CONTEXT
+    from app.application.analysis.prompts.prompt_registry import REFERENCE_CONTEXT
+    from app.domain.evidence_models import ReferenceContextResponse
 
     async def scenario():
         project = project_fixture()
@@ -122,8 +129,11 @@ def test_reference_context_combines_sources_and_keeps_only_relevant_context(
 
 @pytest.mark.parametrize("split_for_budget", [False, True])
 def test_comparison_combines_themes_only_while_actual_prompt_fits(tmp_path, split_for_budget):
-    from app.evidence_pipeline import compare_bundles, comparison_payload
-    from app.prompt_registry import COMPARE
+    from app.application.analysis.pipeline.evidence_pipeline import (
+        compare_bundles,
+        comparison_payload,
+    )
+    from app.application.analysis.prompts.prompt_registry import COMPARE
 
     async def scenario():
         project = project_fixture()
@@ -244,8 +254,8 @@ def test_empty_completed_sdk_answer_receives_one_correction(tmp_path):
 
 
 def test_replacing_failed_source_retires_only_obsolete_issues():
-    from app.processing_issues import note_issue
-    from app.project_changes import invalidate
+    from app.application.analysis.processing_issues import note_issue
+    from app.application.workflow.project_changes import invalidate
 
     project = project_fixture()
     old = next(d for d in project.documents if d.kind == "offer")

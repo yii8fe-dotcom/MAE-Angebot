@@ -2,9 +2,7 @@ from itertools import pairwise
 
 import pytest
 
-from app.domain.evidence_models import SourceCitation
-from app.domain.models import Document, Section
-from app.retrieval import (
+from app.application.analysis.retrieval import (
     assert_complete_coverage,
     document_fragments,
     partition_text,
@@ -12,6 +10,8 @@ from app.retrieval import (
     token_upper_bound,
     validate_citations,
 )
+from app.domain.evidence_models import SourceCitation
+from app.domain.models import Document, Section
 
 
 def document(text):

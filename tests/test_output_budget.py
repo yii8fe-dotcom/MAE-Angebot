@@ -5,11 +5,15 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.prompts.prompt_registry import PROMPTS
+from app.application.analysis.tasks.structured_tasks import (
+    IncompleteTaskError,
+    StructuredTaskRunner,
+    make_prompt,
+)
 from app.domain.evidence_models import CriteriaMappingResponse, ReferenceResponse
 from app.domain.models import Project, Run
 from app.infrastructure.budgeting import BudgetExceededError
-from app.prompt_registry import PROMPTS
-from app.structured_tasks import IncompleteTaskError, StructuredTaskRunner, make_prompt
 
 
 class UsageClient:
@@ -97,7 +101,7 @@ def test_observed_response_budget_retains_byte_limit_and_safe_fallback(tmp_path,
 
 
 def test_retry_usage_totals_do_not_replace_final_response_size(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
 
     async def scenario():
         p, client = project(), UsageClient(output=13000, reasoning=12000)
@@ -169,7 +173,9 @@ def test_version_change_creates_new_job_for_identical_prompt(tmp_path, monkeypat
         if version == "prompt":
             monkeypatch.setitem(PROMPTS, "mapping", ("new", PROMPTS["mapping"][1]))
         else:
-            monkeypatch.setattr("app.structured_tasks.SYSTEM_POLICY_VERSION", "new")
+            monkeypatch.setattr(
+                "app.application.analysis.tasks.structured_tasks.SYSTEM_POLICY_VERSION", "new"
+            )
         _, second = await runner.run("mapping", "Map", {}, CriteriaMappingResponse)
         assert first != second and client.calls == 2
         assert p.analysis.jobs[first].prompt == p.analysis.jobs[second].prompt

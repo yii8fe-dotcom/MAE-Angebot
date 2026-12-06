@@ -11,6 +11,10 @@ import json
 from test_catalogue_comparison import project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.requirement_deduplication import deduplicate_requirements
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.prompts.prompt_registry import DEDUPLICATE, STRUCTURE
+from app.application.analysis.tasks.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
     DocumentStructureResponse,
@@ -18,10 +22,6 @@ from app.domain.evidence_models import (
     SourceCitation,
 )
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
-from app.processing_issues import open_issues
-from app.prompt_registry import DEDUPLICATE, STRUCTURE
-from app.requirement_deduplication import deduplicate_requirements
-from app.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner
 
 
 class DedupClient:
@@ -81,10 +81,10 @@ def test_a_criterion_over_200_kb_is_scored_with_the_full_input(tmp_path):
     """Diagnose 5 (v0.1.10): three criteria exceeded the packet cap and stayed unscored."""
     import pytest
 
+    from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
+    from app.application.analysis.tasks.structured_tasks import make_prompt
+    from app.application.evaluation.scoring import PointResponse, _scoring_input
     from app.infrastructure.budgeting import BudgetExceededError
-    from app.prompt_registry import SCORE_INSTRUCTION
-    from app.scoring import PointResponse, _scoring_input
-    from app.structured_tasks import make_prompt
 
     project = project_fixture(1)
     runner = StructuredTaskRunner(project, None, ProjectStore(tmp_path))

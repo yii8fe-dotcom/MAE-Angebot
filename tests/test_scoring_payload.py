@@ -7,17 +7,22 @@ from copy import deepcopy
 import pytest
 from test_scoring import Client, Store, project_fixture
 
-from app.domain.models import Evidence, Section
-from app.infrastructure.budgeting import BudgetExceededError
-from app.prompt_registry import SCORE_INSTRUCTION
-from app.scoring import PointResponse, _payload, _scoring_input, propose_scores
-from app.scoring_payload import (
+from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
+from app.application.analysis.tasks.structured_tasks import TaskBudget, make_prompt
+from app.application.evaluation.scoring import (
+    PointResponse,
+    _payload,
+    _scoring_input,
+    propose_scores,
+)
+from app.application.evaluation.scoring_payload import (
     SCORING_PAYLOAD_INSTRUCTION,
     SCORING_PAYLOAD_VERSION,
     pack_scoring_payload,
     unpack_scoring_payload,
 )
-from app.structured_tasks import TaskBudget, make_prompt
+from app.domain.models import Evidence, Section
+from app.infrastructure.budgeting import BudgetExceededError
 
 
 def serialized(value):
@@ -213,7 +218,9 @@ def test_ordinary_payload_and_prompt_remain_identical_for_existing_job_cache(mon
     def unexpected_compaction(*_args):
         raise AssertionError("An already fitting input must retain its original job identity.")
 
-    monkeypatch.setattr("app.scoring.pack_scoring_payload", unexpected_compaction)
+    monkeypatch.setattr(
+        "app.application.evaluation.scoring.pack_scoring_payload", unexpected_compaction
+    )
     selected, instruction = _scoring_input(payload, budget)
 
     assert selected is payload and instruction == SCORE_INSTRUCTION

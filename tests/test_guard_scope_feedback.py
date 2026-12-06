@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.application.analysis.pipeline.positive_safety import scan_remaining, validate_safety
 from app.domain.evidence_models import SafetyResponse
-from app.positive_safety import scan_remaining, validate_safety
 
 
 @pytest.mark.parametrize(
@@ -41,7 +41,7 @@ def test_guard_original_scope_remains_strict_and_order_independent():
 
 
 def test_guard_request_distinguishes_review_scope_from_reference_context(monkeypatch):
-    from app import positive_safety
+    from app.application.analysis.pipeline import positive_safety
 
     covered = []
     monkeypatch.setattr(

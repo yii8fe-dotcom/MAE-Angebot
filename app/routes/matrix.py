@@ -9,6 +9,11 @@ from app.adapters.outbound.persistence.matrix_standard import (
     standard_configuration,
     validate_standard_basis,
 )
+from app.application.workflow.project_changes import (
+    editable,
+    record_change,
+    update_matrix_dependencies,
+)
 from app.domain.decision import (
     calculate_decision,
     criteria_without_best,
@@ -22,7 +27,6 @@ from app.domain.scoring_defaults import (
     DEFAULT_SCORING_RUBRIC,
     normalize_rubric_provenance,
 )
-from app.project_changes import editable, record_change, update_matrix_dependencies
 from app.routes.projects import read_upload
 
 router = APIRouter()

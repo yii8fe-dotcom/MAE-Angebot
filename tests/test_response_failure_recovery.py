@@ -9,16 +9,16 @@ import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.domain.evidence_models import CriteriaMappingResponse
-from app.evidence_pipeline import run_evidence_pipeline
-from app.infrastructure.diagnostics import diagnostics
-from app.infrastructure.work_pool import IncompletePoolError, PauseRequested, bounded_map
-from app.structured_tasks import (
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
     StaleTaskError,
     StructuredTaskRunner,
     TaskValidationError,
 )
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.infrastructure.diagnostics import diagnostics
+from app.infrastructure.work_pool import IncompletePoolError, PauseRequested, bounded_map
 
 GOOD = {"complete": True, "rows": []}
 

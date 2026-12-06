@@ -14,7 +14,7 @@ from app.adapters.outbound.reporting.evaluation_export import (
     _template_parts,
     evaluation_workbook,
 )
-from app.demo import create_demo
+from app.application.workflow.demo import create_demo
 from app.domain.matrix_models import GROUPS, MandatoryReview, ScoreReview
 from app.domain.models import Supplier
 

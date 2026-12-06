@@ -12,11 +12,21 @@ import pytest
 
 from app import desktop, desktop_runtime
 from app import job_diagnosis as diagnosis
+from app.application.analysis.prompts.prompt_registry import (
+    SYSTEM,
+    SYSTEM_POLICY_VERSION,
+    prompt_version,
+)
+from app.application.analysis.retrieval import fingerprint
+from app.application.analysis.tasks.structured_tasks import (
+    TASK_VERSION,
+    TaskBudget,
+    job_key,
+    make_prompt,
+    prompt_schema,
+)
 from app.domain.evidence_models import CriteriaMappingResponse, EvidenceJob
 from app.infrastructure.diagnostics import diagnostic_capture as captures
-from app.prompt_registry import SYSTEM, SYSTEM_POLICY_VERSION, prompt_version
-from app.retrieval import fingerprint
-from app.structured_tasks import TASK_VERSION, TaskBudget, job_key, make_prompt, prompt_schema
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_TOKEN_NEVER_EXPORT"
 
@@ -398,8 +408,9 @@ def test_offline_validation_preserves_safe_details_and_original_database(
 
 
 def install_client(monkeypatch, response, calls, *, busy=False):
-    from app import desktop_runtime, structured_tasks
+    from app import desktop_runtime
     from app.adapters.outbound.copilot import copilot_adapter, copilot_models
+    from app.application.analysis.tasks import structured_tasks
 
     class Lock:
         def __init__(self, *_):

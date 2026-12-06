@@ -170,7 +170,12 @@ def _validation_schema(response_model):
     # or a model response. A replay must resolve its model from that same registry.
     module = getattr(response_model, "__module__", None)
     if (
-        module not in {"app.domain.evidence_models", "app.scoring", "app.vision_reader"}
+        module
+        not in {
+            "app.domain.evidence_models",
+            "app.application.evaluation.scoring",
+            "app.application.ingestion.vision_reader",
+        }
         or getattr(sys.modules.get(module), getattr(response_model, "__name__", ""), None)
         is not response_model
     ):
@@ -813,14 +818,14 @@ _TRUSTED_MODULES = {
     "pydantic.error_wrappers",
     "pydantic_core._pydantic_core",
     "json.decoder",
-    "app.engine",
-    "app.vision_reader",
-    "app.structured_tasks",
+    "app.application.workflow.engine",
+    "app.application.ingestion.vision_reader",
+    "app.application.analysis.tasks.structured_tasks",
     "app.infrastructure.work_pool",
-    "app.preprocessing",
+    "app.application.ingestion.preprocessing",
     "app.adapters.outbound.copilot.copilot_adapter",
     "app.infrastructure.budgeting",
-    "app.chat",
+    "app.application.chat.chat",
     "app.adapters.outbound.documents.extractor_adapter",
     "app.infrastructure.diagnostics.diagnostics",
     "app.infrastructure.diagnostics.diagnostic_errors",

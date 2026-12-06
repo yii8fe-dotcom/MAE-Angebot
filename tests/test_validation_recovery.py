@@ -4,15 +4,15 @@ import pytest
 from test_output_budget import project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.domain.evidence_models import CriteriaMappingResponse, PacketAssessment, SourceFragment
-from app.retrieval import validate_citations
-from app.structured_tasks import (
+from app.application.analysis.retrieval import validate_citations
+from app.application.analysis.tasks.structured_tasks import (
     IncompleteTaskError,
     ProviderTaskError,
     StaleTaskError,
     StructuredTaskRunner,
     TaskValidationError,
 )
+from app.domain.evidence_models import CriteriaMappingResponse, PacketAssessment, SourceFragment
 
 
 @pytest.mark.parametrize("failure", ["schema", "id", "citation"])

@@ -5,12 +5,12 @@ import asyncio
 from test_best_ten_rule import scored_project
 from test_scoring import Client, Store, project_fixture
 
+from app.application.evaluation.scoring import propose_scores
+from app.application.workflow.engine import start_impact
+from app.application.workflow.project_changes import invalidate
 from app.domain.decision import calculate_decision
 from app.domain.matrix_models import ScoreReview
 from app.domain.models import StartRequest
-from app.engine import start_impact
-from app.project_changes import invalidate
-from app.scoring import propose_scores
 
 
 def test_changed_supplier_notes_mark_points_outdated_until_scoring_runs(client):

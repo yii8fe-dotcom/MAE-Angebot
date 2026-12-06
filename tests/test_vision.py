@@ -8,17 +8,17 @@ import pytest
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.documents.pdf_assets import render_page
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
+from app.application.ingestion.vision_reader import parse_page_reading, read_page
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
 from app.domain.models import Evidence, Result, StartRequest
-from app.engine import Engine
-from app.vision_reader import parse_page_reading, read_page
 
 
 def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, monkeypatch):
+    from app.application.analysis.processing_issues import open_issues
+    from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+    from app.application.ingestion.vision_reader import read_visual
     from app.domain.models import Run
-    from app.processing_issues import open_issues
-    from app.structured_tasks import StructuredTaskRunner
-    from app.vision_reader import read_visual
 
     async def scenario():
         calls = []
@@ -29,8 +29,8 @@ def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, 
                 raise TimeoutError("Timeout after 600s waiting for session.idle")
             return "Valid second image"
 
-        monkeypatch.setattr("app.vision_reader._read_visual_once", single)
-        monkeypatch.setattr("app.vision_reader.retry_delay", lambda *args: 0)
+        monkeypatch.setattr("app.application.ingestion.vision_reader._read_visual_once", single)
+        monkeypatch.setattr("app.application.ingestion.vision_reader.retry_delay", lambda *args: 0)
         project = create_demo()
         project.run = Run(
             model="chosen-model",
@@ -55,8 +55,12 @@ def test_exhausted_vision_timeout_keeps_next_independent_unit_running(tmp_path, 
 
 
 def test_image_invalid_response_evidence_survives_provider_failure(monkeypatch):
-    from app.structured_tasks import ProviderTaskError
-    from app.vision_reader import WordImageReading, validate_word_reading, validated_visual
+    from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+    from app.application.ingestion.vision_reader import (
+        WordImageReading,
+        validate_word_reading,
+        validated_visual,
+    )
 
     async def scenario():
         calls = []
@@ -74,7 +78,7 @@ def test_image_invalid_response_evidence_survives_provider_failure(monkeypatch):
             failure.response_attempts = 3
             raise failure
 
-        monkeypatch.setattr("app.vision_reader.read_visual", read)
+        monkeypatch.setattr("app.application.ingestion.vision_reader.read_visual", read)
         with pytest.raises(ProviderTaskError) as caught:
             await validated_visual(
                 object(),
@@ -183,7 +187,7 @@ def test_page_reaches_copilot_as_actual_png(scan_pdf, tmp_path, effort, timeout)
     assert section.id == "p2" and "28 Sekunden" in section.text
     assert section.reader_metadata["model"] == "test-vision"
     assert len(section.reader_metadata["image_sha256"]) == 64
-    from app.prompt_registry import prompt_version
+    from app.application.analysis.prompts.prompt_registry import prompt_version
 
     assert section.reader_metadata["prompt_version"] == prompt_version("vision")
     assert not warnings and fake.disconnected == 1
@@ -246,7 +250,7 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
     project.documents = [project.documents[0], reference, offer]
     project.suppliers[0].document_id = offer.id
     fake = FakeClient()
-    monkeypatch.setattr("app.engine.new_client", lambda: fake)
+    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: fake)
 
     async def pause_after_page(*args, **kwargs):
         result = await read_page(*args, **kwargs)
@@ -254,7 +258,7 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
             project.run.pause_requested = True
         return result
 
-    monkeypatch.setattr("app.preprocessing.read_page", pause_after_page)
+    monkeypatch.setattr("app.application.ingestion.preprocessing.read_page", pause_after_page)
 
     async def compare_after_reading(current, client, store):
         assert all(d.read_complete for d in current.documents)
@@ -277,7 +281,9 @@ def test_full_pipeline_reads_all_pages_before_comparison(scan_pdf, tmp_path, mon
         return True
 
     # The evidence pipeline itself is exercised with full fixtures in test_evidence_pipeline.
-    monkeypatch.setattr("app.engine.run_evidence_pipeline", compare_after_reading)
+    monkeypatch.setattr(
+        "app.application.workflow.engine.run_evidence_pipeline", compare_after_reading
+    )
 
     async def scenario():
         engine = Engine(ProjectStore(tmp_path))
@@ -302,7 +308,7 @@ def test_nonvision_model_stops_before_pdf_call(scan_pdf, tmp_path, monkeypatch):
     project = create_demo()
     project.documents[1] = read_document("R.pdf", scan_pdf, "reference", root=tmp_path)
     fake = FakeClient(vision=False)
-    monkeypatch.setattr("app.engine.new_client", lambda: fake)
+    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: fake)
 
     async def scenario():
         engine = Engine(ProjectStore(tmp_path))
@@ -330,9 +336,9 @@ def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypa
     from test_evidence_pipeline import fixture_project
 
     from app.adapters.outbound.documents.pdf_assets import PageRenderError
+    from app.application.analysis.processing_issues import open_issues
+    from app.application.ingestion.preprocessing import prepare_documents
     from app.domain.models import Section
-    from app.preprocessing import prepare_documents
-    from app.processing_issues import open_issues
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)
@@ -361,7 +367,7 @@ def test_parallel_pages_keep_order_and_retry_only_failed_page(tmp_path, monkeypa
                 raise PageRenderError("Seite 2 überschreitet das Bildlimit.")
             return Section(id=f"p{page}", label=str(page), text="Text", page_number=page), []
 
-        monkeypatch.setattr("app.preprocessing.read_page", read)
+        monkeypatch.setattr("app.application.ingestion.preprocessing.read_page", read)
         assert await prepare_documents(project, None, store)
         assert peak == 4 and sorted(calls) == list(range(1, 9))
         assert [s.page_number for s in document.sections] == [1, 3, 4, 5, 6, 7, 8]

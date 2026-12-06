@@ -11,10 +11,10 @@ from app.adapters.outbound.persistence.chat_store import ChatStore
 from app.adapters.outbound.persistence.matrix_standard import MatrixStandardStore
 from app.adapters.outbound.persistence.portable_run import open_store
 from app.adapters.outbound.persistence.store import ROOT
-from app.chat import AnalysisChat
-from app.demo import create_demo
+from app.application.chat.chat import AnalysisChat
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
 from app.desktop_bridge import router as desktop_router
-from app.engine import Engine
 from app.infrastructure.diagnostics.diagnostics import flush_diagnostics
 from app.routes import analysis, chat, connection, documents, downloads, matrix, projects
 

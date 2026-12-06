@@ -12,10 +12,10 @@ from app.adapters.outbound.copilot.copilot_models import (
     validate_options,
 )
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
+from app.application.analysis.tasks.structured_tasks import isolated_json_call
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
 from app.domain.models import StartRequest
-from app.engine import Engine
-from app.structured_tasks import isolated_json_call
 
 
 def model_fixture(**changes):
@@ -257,7 +257,10 @@ def test_an_unreadable_consent_file_never_breaks_the_check(client, monkeypatch):
 
 
 def test_proxy_and_server_errors_are_neither_retried_wrongly_nor_refusals():
-    from app.structured_tasks import provider_failure_reason, transient_error
+    from app.application.analysis.tasks.structured_tasks import (
+        provider_failure_reason,
+        transient_error,
+    )
 
     assert not transient_error(ConnectionError("Proxy Authentication Required"))
     assert provider_failure_reason(ConnectionError("HTTP 407")) == "proxy_auth"
@@ -341,13 +344,13 @@ def test_settings_change_versions_and_only_rereads_affected_pdfs(
         original_sections = list(document.sections)
         store.save(project)
         client = CatalogueClient([model_fixture()])
-        monkeypatch.setattr("app.engine.new_client", lambda: client)
+        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
 
         async def pause(current, *_):
             current.run.status = "paused"
             return False
 
-        monkeypatch.setattr("app.engine.prepare_documents", pause)
+        monkeypatch.setattr("app.application.workflow.engine.prepare_documents", pause)
         request = StartRequest(
             mode="copilot",
             model="fixture",
@@ -377,12 +380,12 @@ def test_settings_change_versions_and_only_rereads_affected_pdfs(
 def test_invalid_effort_stops_before_any_document_is_sent(tmp_path, monkeypatch):
     async def scenario():
         client = CatalogueClient([model_fixture()])
-        monkeypatch.setattr("app.engine.new_client", lambda: client)
+        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
 
         async def forbidden(*_):
             pytest.fail("Documents must not be sent with invalid model options")
 
-        monkeypatch.setattr("app.engine.prepare_documents", forbidden)
+        monkeypatch.setattr("app.application.workflow.engine.prepare_documents", forbidden)
         project = create_demo()
         engine = Engine(ProjectStore(tmp_path))
         engine.start(

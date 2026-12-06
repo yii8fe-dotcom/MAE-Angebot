@@ -9,16 +9,19 @@ from test_criterion_evidence import project_with_criteria
 
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.catalogue_comparison import requirement_payload
-from app.comparison_sessions import OfferBudgetExceeded, SupplierConversation
-from app.criterion_evidence import ensure_criterion_evidence
+from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
+from app.application.analysis.pipeline.criterion_evidence import ensure_criterion_evidence
+from app.application.analysis.pipeline.offer_parts import PartBudget, offer_projection, plan_offer
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.tasks.comparison_sessions import (
+    OfferBudgetExceeded,
+    SupplierConversation,
+)
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.application.evaluation.scoring import _payload, propose_scores
 from app.domain.models import Section
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.work_pool import PauseRequested
-from app.offer_parts import PartBudget, offer_projection, plan_offer
-from app.processing_issues import open_issues
-from app.scoring import _payload, propose_scores
-from app.structured_tasks import StructuredTaskRunner
 
 
 @pytest.mark.parametrize("count", [500, 501])
@@ -468,7 +471,7 @@ def test_resolution_budget_halves_requirements_and_keeps_all_part_judgments(tmp_
 
 
 def test_review_survives_incomplete_split_pair(tmp_path):
-    from app.retrieval import review_source_fingerprint
+    from app.application.analysis.retrieval import review_source_fingerprint
 
     project, store = large_project(2), ProjectStore(tmp_path)
     execute(project, PartClient(), store)

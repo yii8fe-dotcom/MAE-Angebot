@@ -4,11 +4,15 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.claim_pipeline import extract_claims, route_claims, validate_routes
+from app.application.analysis.pipeline.claim_pipeline import (
+    extract_claims,
+    route_claims,
+    validate_routes,
+)
+from app.application.analysis.retrieval import document_fragments
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import ClaimRoutingResponse, OfferClaim, SourceCitation
 from app.domain.models import Requirement
-from app.retrieval import document_fragments
-from app.structured_tasks import StructuredTaskRunner
 
 
 def test_many_requirement_batches_never_reextract_source_and_preserve_claim_kinds(tmp_path):

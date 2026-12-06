@@ -5,9 +5,9 @@ import pytest
 from test_evidence_pipeline import FakeModel, RoutingModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.conditions import aggregate_conditions
+from app.application.analysis.pipeline.conditions import aggregate_conditions
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
 from app.domain.evidence_models import ConditionPacket
-from app.evidence_pipeline import run_evidence_pipeline
 
 
 def packet(statuses, section="p1"):
@@ -181,7 +181,7 @@ def test_changed_derived_result_is_not_blessed_by_a_new_stage_receipt(tmp_path):
 
 def test_system_policy_change_invalidates_pair_cache_even_when_sources_match(tmp_path, monkeypatch):
     async def scenario():
-        from app import structured_tasks
+        from app.application.analysis.tasks import structured_tasks
 
         project, store, model = fixture_project(), ProjectStore(tmp_path), FakeModel()
         assert await run_evidence_pipeline(project, model, store)

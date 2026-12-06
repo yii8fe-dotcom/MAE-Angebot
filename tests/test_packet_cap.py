@@ -15,17 +15,30 @@ from test_large_offers import PartClient
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.criterion_mapping import map_requirements
-from app.document_structure import SourceBundle, source_units, structure_document
+from app.application.analysis.pipeline.criterion_mapping import map_requirements
+from app.application.analysis.pipeline.document_structure import (
+    SourceBundle,
+    source_units,
+    structure_document,
+)
+from app.application.analysis.pipeline.evidence_pipeline import _reference_pass
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.prompts.prompt_registry import SYSTEM
+from app.application.analysis.tasks.structured_tasks import (
+    FULL_CONTEXT_KINDS,
+    StructuredTaskRunner,
+    TaskBudget,
+    make_prompt,
+)
+from app.application.evaluation.scoring import propose_scores
+from app.application.ingestion.vision_reader import (
+    WordImageReading,
+    validate_word_reading,
+    validated_visual,
+)
 from app.domain.evidence_models import ReferenceResponse
 from app.domain.models import Section
-from app.evidence_pipeline import _reference_pass
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
-from app.processing_issues import open_issues
-from app.prompt_registry import SYSTEM
-from app.scoring import propose_scores
-from app.structured_tasks import FULL_CONTEXT_KINDS, StructuredTaskRunner, TaskBudget, make_prompt
-from app.vision_reader import WordImageReading, validate_word_reading, validated_visual
 
 
 @pytest.mark.parametrize("strategy, tokens", [("calibrated-v2", 80_000), ("utf8-bound", 200_000)])
@@ -272,7 +285,7 @@ def test_vision_correction_uses_the_original_image_after_an_oversized_rejected_a
             }
         )
 
-    monkeypatch.setattr("app.vision_reader.read_visual", read)
+    monkeypatch.setattr("app.application.ingestion.vision_reader.read_visual", read)
     result, _ = asyncio.run(
         validated_visual(
             None,

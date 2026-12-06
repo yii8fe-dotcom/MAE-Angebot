@@ -4,10 +4,10 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.application.analysis.retrieval import assert_complete_coverage, document_fragments
+from app.application.analysis.tasks.structured_tasks import TaskBudget
 from app.domain.models import Run, StartRequest
 from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY, estimate_tokens
-from app.retrieval import assert_complete_coverage, document_fragments
-from app.structured_tasks import TaskBudget
 
 
 @pytest.mark.parametrize(

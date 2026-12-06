@@ -12,7 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.catalogue_comparison import validate_rows
+from app.application.analysis.pipeline.catalogue_comparison import validate_rows
+from app.application.analysis.pipeline.source_extraction import correct_citations, source_evidence
+from app.application.analysis.retrieval import validate_citations
 from app.domain.evidence_models import (
     AtomicRequirementRecord,
     CitationRepairPlan,
@@ -22,8 +24,6 @@ from app.domain.evidence_models import (
 )
 from app.infrastructure.quote_match import anchor, locate
 from app.infrastructure.response_validation import json_content, response_shape
-from app.retrieval import validate_citations
-from app.source_extraction import correct_citations, source_evidence
 
 TEXT = (
     "Die Anlage muss mit „Druckluft“ (6 bar) betrieben werden – ohne Öl.\n"

@@ -7,12 +7,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import live_activity
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.tasks import live_activity
+from app.application.analysis.tasks.structured_tasks import (
+    StructuredTaskRunner,
+    TaskValidationError,
+    isolated_json_call,
+)
 from app.domain.evidence_models import CriteriaMappingResponse
 from app.domain.models import Document, Project, Run, Supplier
 from app.infrastructure.diagnostics.diagnostics import diagnostic_context, record
-from app.structured_tasks import StructuredTaskRunner, TaskValidationError, isolated_json_call
 
 
 def event(name, **data):

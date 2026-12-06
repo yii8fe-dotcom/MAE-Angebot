@@ -7,18 +7,18 @@ import pytest
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
-from app.domain.evidence_models import CriteriaMappingResponse
-from app.domain.models import StartRequest
-from app.engine import Engine
-from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
-from app.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
     StructuredTaskRunner,
     TaskValidationError,
     isolated_json_call,
 )
-from app.vision_reader import read_page
+from app.application.ingestion.vision_reader import read_page
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.domain.models import StartRequest
+from app.infrastructure.diagnostics.diagnostics import diagnostic_run, export_diagnostics
 
 PRIVATE = "private_document_and_token_sentinel"
 
@@ -87,7 +87,7 @@ def test_vision_timeout_keeps_original_evidence_and_sdk_counts(tmp_path, monkeyp
     project_id = str(uuid4())
     image = tmp_path / "page.png"
     image.write_bytes(PRIVATE.encode())
-    monkeypatch.setattr("app.vision_reader.render_page", lambda *_: image)
+    monkeypatch.setattr("app.application.ingestion.vision_reader.render_page", lambda *_: image)
     document = SimpleNamespace(id="document-1", page_count=2)
     client = SessionClient(TimeoutError(PRIVATE))
 
@@ -126,7 +126,7 @@ def test_local_render_failure_is_distinct_from_provider_failure(tmp_path, monkey
     def fail(*_):
         raise FileNotFoundError(PRIVATE)
 
-    monkeypatch.setattr("app.vision_reader.render_page", fail)
+    monkeypatch.setattr("app.application.ingestion.vision_reader.render_page", fail)
     client = SessionClient()
 
     async def scenario():
@@ -152,7 +152,7 @@ def test_structured_attempts_preserve_timeout_before_friendly_error(tmp_path, mo
     store = ProjectStore(tmp_path)
     store.save(project)
     client = SessionClient(TimeoutError(PRIVATE))
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
 
     async def scenario():
         with diagnostic_run(tmp_path, project.id, project.run.id):
@@ -242,7 +242,7 @@ def test_engine_records_swallowed_outcome_after_client_cleanup(tmp_path, monkeyp
             self.stopped = True
 
     client = Client()
-    monkeypatch.setattr("app.engine.new_client", lambda: client)
+    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
 
     async def catalogue(_):
         return {"fixture": SimpleNamespace()}
@@ -256,15 +256,15 @@ def test_engine_records_swallowed_outcome_after_client_cleanup(tmp_path, monkeyp
     async def complete(*_):
         return True
 
-    monkeypatch.setattr("app.engine.available_models", catalogue)
-    monkeypatch.setattr("app.engine.validate_options", lambda *_: None)
+    monkeypatch.setattr("app.application.workflow.engine.available_models", catalogue)
+    monkeypatch.setattr("app.application.workflow.engine.validate_options", lambda *_: None)
     monkeypatch.setattr(
-        "app.engine.model_limits",
+        "app.application.workflow.engine.model_limits",
         lambda *_: {"context_tokens": 32_000, "max_output_tokens": 8192, "max_prompt_tokens": None},
     )
-    monkeypatch.setattr("app.engine.prepare_documents", prepare)
-    monkeypatch.setattr("app.engine.run_evidence_pipeline", complete)
-    monkeypatch.setattr("app.engine.propose_scores", complete)
+    monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)
+    monkeypatch.setattr("app.application.workflow.engine.run_evidence_pipeline", complete)
+    monkeypatch.setattr("app.application.workflow.engine.propose_scores", complete)
     project = create_demo()
     engine = Engine(ProjectStore(tmp_path))
 

@@ -7,9 +7,13 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.prompts.prompt_registry import (
+    EXTRACT,
+    SYSTEM_POLICY_VERSION,
+    prompt_version,
+)
 from app.domain.models import Section
-from app.evidence_pipeline import run_evidence_pipeline
-from app.prompt_registry import EXTRACT, SYSTEM_POLICY_VERSION, prompt_version
 
 
 def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):
@@ -181,12 +185,12 @@ def test_grouped_requirement_reaches_comparison_intact_and_resumes(tmp_path):
 def test_extraction_keeps_valid_quotes_and_repairs_only_unanchored_items(
     tmp_path, kind, needs_correction
 ):
-    from app.document_structure import SourceBundle
+    from app.application.analysis.pipeline.document_structure import SourceBundle
+    from app.application.analysis.pipeline.source_extraction import extract_bundle
+    from app.application.analysis.prompts.prompt_registry import CLAIMS
+    from app.application.analysis.retrieval import document_fragments
+    from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
     from app.domain.evidence_models import ClaimExtractionResponse, ReferenceResponse
-    from app.prompt_registry import CLAIMS
-    from app.retrieval import document_fragments
-    from app.source_extraction import extract_bundle
-    from app.structured_tasks import StructuredTaskRunner
 
     async def scenario():
         project, store = fixture_project(), ProjectStore(tmp_path)

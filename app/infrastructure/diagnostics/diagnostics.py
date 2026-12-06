@@ -588,14 +588,17 @@ class RunDiagnostics:
                     "sdk_trace": self._sdk_trace.snapshot(),
                     "retry_policy": {
                         "application": {
-                            "source": "app.structured_tasks.StructuredTaskRunner",
+                            "source": "app.application.analysis.tasks.structured_tasks.StructuredTaskRunner",
                             "scope": "one_job_execution",
                             "max_attempts": 3,
                             "condition": "transient_error_predicate",
                             "delay_source": "retry_delay_retry_after_or_exponential",
                             "cooldown_scope": "shared_by_runner",
                         },
-                        "vision": {"source": "app.vision_reader", "max_attempts": 1},
+                        "vision": {
+                            "source": "app.application.ingestion.vision_reader",
+                            "max_attempts": 1,
+                        },
                         "sdk_transport": {
                             "attempts": None,
                             "backoff": None,

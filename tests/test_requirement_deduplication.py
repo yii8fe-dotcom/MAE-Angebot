@@ -9,23 +9,23 @@ from pydantic import ValidationError
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.domain.evidence_models import (
-    AtomicRequirementRecord,
-    EvidenceState,
-    RequirementDeduplicationResponse,
-)
-from app.domain.models import Result, Section
-from app.evidence_pipeline import run_evidence_pipeline
-from app.processing_issues import note_issue, open_issues
-from app.project_view import project_view
-from app.requirement_deduplication import (
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.pipeline.requirement_deduplication import (
     PHASE,
     catalogue_payload,
     deduplicate_requirements,
     merge_duplicates,
     validate_duplicates,
 )
-from app.structured_tasks import StructuredTaskRunner
+from app.application.analysis.processing_issues import note_issue, open_issues
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
+from app.domain.evidence_models import (
+    AtomicRequirementRecord,
+    EvidenceState,
+    RequirementDeduplicationResponse,
+)
+from app.domain.models import Result, Section
+from app.project_view import project_view
 
 
 def requirement(identifier, text, conditions=""):

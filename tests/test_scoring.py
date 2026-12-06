@@ -4,6 +4,7 @@ from copy import deepcopy
 import pytest
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
+from app.application.evaluation.scoring import propose_scores
 from app.domain.matrix_models import (
     Criterion,
     MaterialProfile,
@@ -13,12 +14,11 @@ from app.domain.matrix_models import (
     WeightScenario,
 )
 from app.domain.models import Document, Evidence, Project, Requirement, Result, Section, Supplier
-from app.scoring import propose_scores
 
 
 def test_missing_atomic_condition_is_marked_without_blocking_a_numeric_proposal():
+    from app.application.evaluation.scoring import PointResponse, _payload, _validate_proposals
     from app.domain.evidence_models import ConditionResult
-    from app.scoring import PointResponse, _payload, _validate_proposals
 
     project = project_fixture()
     project.results[0].condition_results = [
@@ -325,7 +325,7 @@ def test_pause_stops_before_a_new_job_and_preserves_state():
 
 
 def test_changed_source_rejects_stale_citation_without_stopping_another_criterion():
-    from app.scoring import _payload
+    from app.application.evaluation.scoring import _payload
 
     project, client = project_fixture(), Client()
     project.documents[1].sections[0].text = "The document no longer contains the quoted statement."
@@ -353,10 +353,10 @@ def test_changed_source_rejects_stale_citation_without_stopping_another_criterio
 
 
 def test_batched_prompt_contains_only_cited_offer_sections_once_including_condition_sources():
+    from app.application.analysis.prompts.prompt_registry import SCORE_INSTRUCTION
+    from app.application.analysis.tasks.structured_tasks import TaskBudget, make_prompt
+    from app.application.evaluation.scoring import PointResponse, _payload
     from app.domain.evidence_models import ConditionResult, SourceCitation
-    from app.prompt_registry import SCORE_INSTRUCTION
-    from app.scoring import PointResponse, _payload
-    from app.structured_tasks import TaskBudget, make_prompt
 
     project = project_fixture()
     project.run.analysis_mode = "catalogue_batched"
@@ -458,7 +458,7 @@ def test_no_assigned_requirements_still_compares_criterion_against_original_offe
 
 
 def test_upstream_gaps_reach_model_without_flooding_the_matrix():
-    from app.processing_issues import issue_key, note_issue
+    from app.application.analysis.processing_issues import issue_key, note_issue
 
     project, client = project_fixture(), Client()
     note_issue(project, "reference", "ref", reason="Referenz enthält Leselücken.", warning=True)
@@ -512,7 +512,7 @@ def test_upstream_gaps_reach_model_without_flooding_the_matrix():
 
 
 def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier_score():
-    from app.scoring import PointResponse, _payload, _validate_proposals
+    from app.application.evaluation.scoring import PointResponse, _payload, _validate_proposals
 
     project, client = project_fixture(), Client()
     project.documents = [d for d in project.documents if d.id != "offer-b"]
@@ -529,14 +529,14 @@ def test_absent_original_offer_rejects_numeric_points_but_accepts_other_supplier
     assert len(client.calls) == 1
     assert [s.points for s in project.matrix.scores] == [10, None]
     assert any("Keine aktiven Angebotsdokumente" in w for w in project.matrix.scores[1].warnings)
-    from app.processing_issues import open_issues
+    from app.application.analysis.processing_issues import open_issues
 
     # The missing offer is one open point at the supplier; its empty cell is a consequence.
     assert not open_issues(project, "scoring") and not project.analysis.review_required
 
 
 def test_every_readable_offer_receives_points_instead_of_an_open_cell():
-    from app.scoring import PointResponse, _payload, _validate_proposals
+    from app.application.evaluation.scoring import PointResponse, _payload, _validate_proposals
 
     project, client = project_fixture(), Client()
     client.response["scores"][1]["points"] = None
@@ -552,7 +552,7 @@ def test_every_readable_offer_receives_points_instead_of_an_open_cell():
 
 
 def test_points_are_whole_numbers_and_internal_information_reaches_the_model():
-    from app.scoring import PointResponse
+    from app.application.evaluation.scoring import PointResponse
 
     project, client = project_fixture(), Client()
     with pytest.raises(ValueError):

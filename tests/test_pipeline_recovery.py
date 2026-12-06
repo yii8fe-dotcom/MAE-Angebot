@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import CriteriaMappingResponse
-from app.structured_tasks import StructuredTaskRunner
 
 
 def test_process_crash_reuses_completed_job_and_retries_uncommitted_job(tmp_path):
@@ -19,7 +19,7 @@ from app.domain.evidence_models import CriteriaMappingResponse
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.domain.models import Project, Run
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.structured_tasks import StructuredTaskRunner
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 class Model:
     async def run_structured_task(self, kind, payload, *args):
         if payload["index"] == 2:

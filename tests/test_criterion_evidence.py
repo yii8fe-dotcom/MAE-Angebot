@@ -8,9 +8,9 @@ from test_catalogue_comparison import FakeClient, execute, project_fixture
 from test_scoring import project_fixture as scoring_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.processing_issues import note_issue, open_issues
+from app.application.evaluation.scoring import _payload, propose_scores
 from app.infrastructure.work_pool import PauseRequested
-from app.processing_issues import note_issue, open_issues
-from app.scoring import _payload, propose_scores
 
 
 def project_with_criteria(suppliers=1):

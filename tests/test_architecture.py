@@ -22,7 +22,12 @@ KNOWN_CYCLES: set[frozenset[str]] = {
     # The live view describes task errors by their classes; tasks report to the live view.
     # Moving the error classes would change their module in diagnostic output (see the
     # trusted modules in diagnostic_errors), so this waits for the structured_tasks split.
-    frozenset({"app.live_activity", "app.structured_tasks"}),
+    frozenset(
+        {
+            "app.application.analysis.tasks.live_activity",
+            "app.application.analysis.tasks.structured_tasks",
+        }
+    ),
 }
 
 

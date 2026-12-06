@@ -9,11 +9,14 @@ from test_engine_completion import Client, run_project
 from test_provider_failure_scope import SDK_EXHAUSTED
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.document_structure import REJECTED_ELEMENT, structure_documents
-from app.evidence_pipeline import MANUAL_SOURCE
-from app.preprocessing import prepare_documents
-from app.processing_issues import open_issues
-from app.scoring import propose_scores
+from app.application.analysis.pipeline.document_structure import (
+    REJECTED_ELEMENT,
+    structure_documents,
+)
+from app.application.analysis.pipeline.evidence_pipeline import MANUAL_SOURCE
+from app.application.analysis.processing_issues import open_issues
+from app.application.evaluation.scoring import propose_scores
+from app.application.ingestion.preprocessing import prepare_documents
 
 
 class StructureClient(Client):
@@ -36,7 +39,7 @@ class StructureClient(Client):
 @pytest.fixture
 def model(monkeypatch):
     client = StructureClient()
-    monkeypatch.setattr("app.engine.new_client", lambda: client)
+    monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
     return client
 
 
@@ -60,9 +63,9 @@ def test_failed_reference_stops_before_extraction_and_can_resume(
     reference, offer = project.documents
     model.replies[reference.id] = [disconnect(), disconnect()]
     prepare = AsyncMock(wraps=prepare_documents)
-    monkeypatch.setattr("app.engine.prepare_documents", prepare)
+    monkeypatch.setattr("app.application.workflow.engine.prepare_documents", prepare)
     score = AsyncMock(wraps=propose_scores)
-    monkeypatch.setattr("app.engine.propose_scores", score)
+    monkeypatch.setattr("app.application.workflow.engine.propose_scores", score)
     store = ProjectStore(tmp_path)
     asyncio.run(run_project(project, store))
 
@@ -93,7 +96,9 @@ def test_retries_only_missing_plan_before_first_extraction(tmp_path, project, mo
     project.documents.append(appendix)
     model.replies[reference.id] = [disconnect()]
     structure = AsyncMock(wraps=structure_documents)
-    monkeypatch.setattr("app.evidence_pipeline.structure_documents", structure)
+    monkeypatch.setattr(
+        "app.application.analysis.pipeline.evidence_pipeline.structure_documents", structure
+    )
     asyncio.run(run_project(project, ProjectStore(tmp_path)))
 
     assert model.tasks[:3] == [

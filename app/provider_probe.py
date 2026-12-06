@@ -18,6 +18,7 @@ from app.adapters.outbound.copilot.copilot_models import (
     task_timeout,
     validate_options,
 )
+from app.application.analysis.tasks.structured_tasks import isolated_json_call
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.diagnostics.diagnostic_runtime import application_build_identity
 from app.infrastructure.probe_deadline import (
@@ -27,7 +28,6 @@ from app.infrastructure.probe_deadline import (
     deadline,
 )
 from app.infrastructure.work_pool import bounded_map
-from app.structured_tasks import isolated_json_call
 
 SESSION_CLEANUP_SECONDS = 10
 FIXTURE_ID = "mae-provider-probe-v1"

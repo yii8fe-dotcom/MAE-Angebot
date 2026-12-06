@@ -9,19 +9,19 @@ from test_output_budget import UsageClient, project
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.demo import create_demo
-from app.domain.evidence_models import CriteriaMappingResponse
-from app.domain.models import Run, StartRequest
-from app.engine import Engine
-from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY
-from app.job_diagnosis import validate_response
-from app.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import (
     IncompleteTaskError,
     StructuredTaskRunner,
     TaskBudget,
     TaskValidationError,
     make_prompt,
 )
+from app.application.workflow.demo import create_demo
+from app.application.workflow.engine import Engine
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.domain.models import Run, StartRequest
+from app.infrastructure.budgeting import PROVIDER_OUTPUT_POLICY
+from app.job_diagnosis import validate_response
 
 LIMITS = {"context_tokens": 328000, "max_prompt_tokens": 200000, "max_output_tokens": 128000}
 
@@ -205,7 +205,7 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             ),
         ]
         client = CatalogueClient(models)
-        monkeypatch.setattr("app.engine.new_client", lambda: client)
+        monkeypatch.setattr("app.application.workflow.engine.new_client", lambda: client)
         prepared = []
 
         async def pause(project, *_):
@@ -222,7 +222,7 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             project.run.status = "paused"
             return False
 
-        monkeypatch.setattr("app.engine.prepare_documents", pause)
+        monkeypatch.setattr("app.application.workflow.engine.prepare_documents", pause)
         engine = Engine(store)
         engine.start(
             current,

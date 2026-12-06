@@ -22,11 +22,11 @@ from app.adapters.outbound.copilot.copilot_models import (
     validate_options,
 )
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.criterion_mapping import map_requirements
+from app.application.analysis.pipeline.criterion_mapping import map_requirements
+from app.application.analysis.retrieval import fingerprint
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import AtomicRequirementRecord
 from app.domain.models import Project, Run
-from app.retrieval import fingerprint
-from app.structured_tasks import StructuredTaskRunner
 
 DEFAULT_FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/mapping_evaluation.json"
 

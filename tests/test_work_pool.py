@@ -4,10 +4,10 @@ import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
 from app.domain.evidence_models import CriteriaMappingResponse
-from app.evidence_pipeline import run_evidence_pipeline
 from app.infrastructure.work_pool import bounded_map
-from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 
 def test_pool_limit_and_order():
@@ -183,7 +183,7 @@ def test_cancel_aborts_every_running_worker_and_keeps_no_partial_result(tmp_path
         )
         await model.ready.wait()
         if shutdown:
-            from app.engine import Engine
+            from app.application.workflow.engine import Engine
 
             engine = Engine(store)
             engine.tasks[project.id] = task

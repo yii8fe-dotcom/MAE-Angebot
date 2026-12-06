@@ -19,14 +19,14 @@ from app.adapters.outbound.documents.extractor_adapter import canonical_sections
 from app.adapters.outbound.documents.pdf_assets import asset_dir
 from app.adapters.outbound.persistence.store import ProjectStore
 from app.adapters.outbound.reporting.evaluation_export import evaluation_workbook
+from app.application.analysis.processing_issues import issue_key
+from app.application.analysis.retrieval import document_fragments, validate_citations
+from app.application.analysis.tasks.structured_tasks import ProviderTaskError
+from app.application.ingestion.preprocessing import prepare_documents
+from app.application.ingestion.vision_reader import PageReading, WordImageReading
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Project, Run
-from app.preprocessing import prepare_documents
-from app.processing_issues import issue_key
-from app.retrieval import document_fragments, validate_citations
 from app.routes.projects import preserve_original
-from app.structured_tasks import ProviderTaskError
-from app.vision_reader import PageReading, WordImageReading
 
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 A4, A0 = (595, 842), (2384, 3370)
@@ -67,7 +67,7 @@ def fake_pages(monkeypatch, fail=()):
             )
         return PageReading(markdown=f"Seite {page}", warnings=[], is_blank=False), {"attempts": []}
 
-    monkeypatch.setattr("app.vision_reader.validated_visual", visual)
+    monkeypatch.setattr("app.application.ingestion.vision_reader.validated_visual", visual)
     return calls
 
 
@@ -146,7 +146,7 @@ def stored_extractor(monkeypatch, payload_for):
         sections, warnings = canonical_sections(payload, document)
         return sections, warnings, "navidc"
 
-    monkeypatch.setattr("app.preprocessing.extract_document", extract)
+    monkeypatch.setattr("app.application.ingestion.preprocessing.extract_document", extract)
     return calls
 
 
@@ -271,7 +271,7 @@ def test_word_images_are_read_even_for_a_previously_shortened_name(tmp_path, mon
             complete=True, transcription="24 V", description="", uncertainties=[], is_blank=False
         ), {}
 
-    monkeypatch.setattr("app.preprocessing.read_word_image", read_image)
+    monkeypatch.setattr("app.application.ingestion.preprocessing.read_word_image", read_image)
     project = project_with(document)
     asyncio.run(prepare_documents(project, object(), ProjectStore(tmp_path)))
     assert calls == [1] and document.images[0].status == "completed"
@@ -279,8 +279,8 @@ def test_word_images_are_read_even_for_a_previously_shortened_name(tmp_path, mon
 
 
 def test_saved_vision_document_only_projects_page_and_import_notices():
+    from app.application.analysis.pipeline.offer_parts import offer_projection
     from app.domain.models import Document
-    from app.offer_parts import offer_projection
 
     warnings = ["Seite 2: Einheit in Zeile 3 unleserlich.", "Import mit Ersatzschrift."]
     document = Document.model_validate(

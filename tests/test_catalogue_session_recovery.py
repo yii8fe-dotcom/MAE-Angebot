@@ -9,15 +9,15 @@ from pydantic import ValidationError
 from test_catalogue_comparison import FakeClient, execute, project_fixture
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.catalogue_comparison import requirement_payload
-from app.comparison_sessions import SupplierConversation
+from app.application.analysis.pipeline.catalogue_comparison import requirement_payload
+from app.application.analysis.pipeline.offer_parts import offer_projection
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.tasks.comparison_sessions import SupplierConversation
+from app.application.analysis.tasks.structured_tasks import ProviderTaskError, StructuredTaskRunner
 from app.domain.models import Run, StartRequest
-from app.offer_parts import offer_projection
-from app.processing_issues import open_issues
 from app.project_view import comparison_diagnostics
 from app.routes.analysis import prompt
 from app.routes.downloads import diagnostics
-from app.structured_tasks import ProviderTaskError, StructuredTaskRunner
 
 
 def first_prompt_tokens(project, store, count):
@@ -77,7 +77,9 @@ def test_transport_retry_uses_fresh_original_context(tmp_path, monkeypatch):
             raise ConnectionError("connection reset")
         return response
 
-    monkeypatch.setattr("app.comparison_sessions.retry_delay", lambda *_: 0)
+    monkeypatch.setattr(
+        "app.application.analysis.tasks.comparison_sessions.retry_delay", lambda *_: 0
+    )
     project, client = project_fixture(20), FakeClient(behavior)
     execute(project, client, ProjectStore(tmp_path))
     assert len(project.results) == 20 and len(client.calls) == 3 and len(client.sessions) == 2

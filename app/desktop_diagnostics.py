@@ -57,7 +57,7 @@ def self_test():
         from openpyxl import load_workbook
 
         from app.adapters.outbound.reporting.exports import catalog_workbook
-        from app.demo import create_demo
+        from app.application.workflow.demo import create_demo
 
         workbook = load_workbook(io.BytesIO(catalog_workbook(create_demo())))
         results["excel"] = bool(workbook.sheetnames)

@@ -11,18 +11,18 @@ from test_semantic_documents import W, p, word
 
 from app.adapters.outbound.documents.documents import read_document
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.document_structure import (
+from app.application.analysis.pipeline.document_structure import (
     source_units,
     structure_and_record,
     structure_document,
     structure_payload,
 )
+from app.application.analysis.pipeline.offer_parts import OfferBlocks, offer_projection
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.prompts.prompt_registry import SYSTEM
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import OfferPartPlan
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
-from app.offer_parts import OfferBlocks, offer_projection
-from app.processing_issues import open_issues
-from app.prompt_registry import SYSTEM
-from app.structured_tasks import StructuredTaskRunner
 
 
 def runner_for(document, model=None):

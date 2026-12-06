@@ -140,7 +140,9 @@ def test_weight_only_update_preserves_source_results_jobs_and_never_calls_model(
         calls.append(True)
         raise AssertionError("A weight edit must not invoke a model")
 
-    monkeypatch.setattr("app.structured_tasks.isolated_json_call", forbidden)
+    monkeypatch.setattr(
+        "app.application.analysis.tasks.structured_tasks.isolated_json_call", forbidden
+    )
     body = stored.matrix.model_dump()
     body["scenarios"][0]["mode"] = "direct"
     body["scenarios"][0]["main"] = {
@@ -202,7 +204,7 @@ def test_profile_change_preserves_comparisons_and_resets_mapping_and_scores(clie
 
 @pytest.mark.parametrize("edit", ["add", "text", "remove", "mapping"])
 def test_manual_edit_only_invalidates_its_own_judgments_and_dependent_points(client, edit):
-    from app.catalogue_comparison import pair_key
+    from app.application.analysis.pipeline.catalogue_comparison import pair_key
     from app.domain.evidence_models import ComparisonReceipt
     from app.domain.matrix_models import ManualRequirement
 

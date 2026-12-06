@@ -7,9 +7,7 @@ import pytest
 from test_evidence_pipeline import fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.domain.evidence_models import CriteriaMappingResponse
-from app.infrastructure.budgeting import BudgetExceededError
-from app.structured_tasks import (
+from app.application.analysis.tasks.structured_tasks import (
     ProviderTaskError,
     StructuredTaskRunner,
     provider_failure_reason,
@@ -17,6 +15,8 @@ from app.structured_tasks import (
     sdk_retry_budget_exhausted,
     transient_error,
 )
+from app.domain.evidence_models import CriteriaMappingResponse
+from app.infrastructure.budgeting import BudgetExceededError
 
 PRIVATE = "PRIVATE_CUSTOMER_DOCUMENT_SECRET"
 SDK_EXHAUSTED = (
@@ -154,9 +154,10 @@ def test_provider_boundary_limits_retry_and_declares_item_scope(
     # Private text is kept only in the original in-memory SDK exception.
     error.args = (str(error) + " " + PRIVATE,)
     records = []
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
     monkeypatch.setattr(
-        "app.structured_tasks.record", lambda event, **fields: records.append((event, fields))
+        "app.application.analysis.tasks.structured_tasks.record",
+        lambda event, **fields: records.append((event, fields)),
     )
 
     class Model:
@@ -210,7 +211,7 @@ def test_split_inside_budget_handler_keeps_transport_failure_recoverable(
     # Diagnose 2026-11-18: a document window was split inside `except
     # BudgetExceededError`; Python linked that handled overflow as __context__ of
     # the later TLS drop, which was then misread as an unknown fatal cause.
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
 
     class SdkError(Exception):
         pass

@@ -8,21 +8,25 @@ import pytest
 
 from app.adapters.outbound.copilot.copilot_models import resolve_budgets
 from app.adapters.outbound.persistence.store import ProjectStore
-from app.catalogue_comparison import (
+from app.application.analysis.pipeline.catalogue_comparison import (
     compare_catalogue,
     plan_packets,
     run_catalogue_comparison,
 )
-from app.document_structure import SourceBundle, source_units, structure_payload
+from app.application.analysis.pipeline.document_structure import (
+    SourceBundle,
+    source_units,
+    structure_payload,
+)
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.pipeline.offer_parts import offer_projection
+from app.application.analysis.pipeline.pipeline_stages import run_stage
+from app.application.analysis.processing_issues import open_issues
+from app.application.analysis.retrieval import validate_citations
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.domain.evidence_models import SourceCitation
 from app.domain.models import Document, DocumentImage, Project, Requirement, Run, Section, Supplier
-from app.evidence_pipeline import run_evidence_pipeline
 from app.infrastructure.work_pool import PauseRequested
-from app.offer_parts import offer_projection
-from app.pipeline_stages import run_stage
-from app.processing_issues import open_issues
-from app.retrieval import validate_citations
-from app.structured_tasks import StructuredTaskRunner
 
 
 def project_fixture(count=100, suppliers=1):
@@ -530,7 +534,7 @@ def test_complete_pipeline_skips_offer_indexing_and_reuses_checkpoints(tmp_path)
 def test_scoring_contains_no_reference_blocks_but_retains_relative_rule():
     from test_scoring import project_fixture as scoring_fixture
 
-    from app.scoring import PointResponse, _payload, _validate_proposals
+    from app.application.evaluation.scoring import PointResponse, _payload, _validate_proposals
 
     project = scoring_fixture()
     project.run.analysis_mode = "catalogue_batched"

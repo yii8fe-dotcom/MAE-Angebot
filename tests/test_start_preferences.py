@@ -1,4 +1,4 @@
-from app.engine import Engine
+from app.application.workflow.engine import Engine
 
 
 def test_defaults_survive_requests_without_granting_consent(client):

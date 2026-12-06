@@ -8,11 +8,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from pydantic import TypeAdapter
 
-from app import live_activity
 from app.adapters.outbound.documents.document_files import MAX_FILE_BYTES, clean_name
 from app.adapters.outbound.documents.documents import make_doc, read_catalog, read_document
 from app.adapters.outbound.documents.matrix_import import create_configuration, import_matrix
-from app.demo import create_demo
+from app.application.analysis.tasks import live_activity
+from app.application.workflow.demo import create_demo
 from app.domain.decision import validate_weights
 from app.domain.matrix_models import ManualRequirement, WeightScenario
 from app.domain.models import Project, Section, Supplier

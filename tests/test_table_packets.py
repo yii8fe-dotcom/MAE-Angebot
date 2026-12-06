@@ -6,12 +6,16 @@ import zipfile
 from types import SimpleNamespace
 
 from app.adapters.outbound.documents.documents import read_document
-from app.document_structure import _windows, source_units, structure_payload
+from app.application.analysis.pipeline.document_structure import (
+    _windows,
+    source_units,
+    structure_payload,
+)
+from app.application.analysis.prompts.prompt_registry import STRUCTURE, SYSTEM
+from app.application.analysis.retrieval import fragment_payloads
+from app.application.analysis.tasks.structured_tasks import TaskBudget, make_prompt
 from app.domain.evidence_models import DocumentStructureResponse
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES
-from app.prompt_registry import STRUCTURE, SYSTEM
-from app.retrieval import fragment_payloads
-from app.structured_tasks import TaskBudget, make_prompt
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 

@@ -8,11 +8,15 @@ import pytest
 from test_evidence_pipeline import FakeModel, fixture_project
 
 from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.pipeline.evidence_pipeline import run_evidence_pipeline
+from app.application.analysis.tasks.structured_tasks import (
+    ProviderTaskError,
+    StaleTaskError,
+    StructuredTaskRunner,
+)
 from app.domain.evidence_models import CriteriaMappingResponse
-from app.evidence_pipeline import run_evidence_pipeline
 from app.infrastructure.diagnostics import diagnostics
 from app.infrastructure.work_pool import IncompletePoolError, PauseRequested, bounded_map
-from app.structured_tasks import ProviderTaskError, StaleTaskError, StructuredTaskRunner
 
 
 def item_error():
@@ -274,7 +278,7 @@ def test_stage_remains_incomplete_and_resume_only_calls_missing_reference_job(
                     raise TimeoutError("fixture transport timeout")
             return await super().run_structured_task(kind, payload, schema, model)
 
-    monkeypatch.setattr("app.structured_tasks.retry_delay", lambda *_: 0)
+    monkeypatch.setattr("app.application.analysis.tasks.structured_tasks.retry_delay", lambda *_: 0)
 
     async def scenario():
         project, model, store = fixture_project(), Model(), ProjectStore(tmp_path)
