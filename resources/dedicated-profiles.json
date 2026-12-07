@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "cgp-13-pruefstation",
+      "base_profile_id": "cgp-13",
+      "name": "Prüfstation",
+      "missing_evidence_text": "Not stated in the quotation.",
+      "groups": {
+        "quality": {
+          "weight": "34.28571429",
+          "criteria": [
+            {"key": "1.1", "position": "1.1", "title": "Qualität des Stations- und Prozesskonzepts", "description": "", "weight": "18.75"},
+            {"key": "1.2", "position": "1.2", "title": "Qualität des Layouts", "description": "", "weight": "11.60714286"},
+            {"key": "1.3", "position": "1.3", "title": "Bedienereinfluss", "description": "", "weight": "11.60714286"},
+            {"key": "1.4", "position": "1.4", "title": "Störungserkennung, Störungsvermeidung und Überwachung des Messprozesses", "description": "", "weight": "15.17857143"},
+            {"key": "1.5", "position": "1.5", "title": "Robustheit gegenüber Umgebungsbedingungen", "description": "", "weight": "11.60714286"},
+            {"key": "1.6", "position": "1.6", "title": "Messgenauigkeit", "description": "", "weight": "16.96428571"},
+            {"key": "1.7", "position": "1.7", "title": "Kalibrierkonzept", "description": "", "weight": "6.25"},
+            {"key": "1.8", "position": "1.8", "title": "Emissionen", "description": "", "weight": "8.03571428"}
+          ]
+        },
+        "performance": {
+          "weight": "26.66666667",
+          "criteria": [
+            {"key": "2.1", "position": "2.1", "title": "Technische Verfügbarkeit", "description": "OEE (Ev. + Perf.), Kurz- und Langzeitverluste.", "weight": "9.41176471"},
+            {"key": "2.2", "position": "2.2", "title": "Umrüstzeit", "description": "", "weight": "16.47058824"},
+            {"key": "2.3", "position": "2.3", "title": "Energieeffizienz", "description": "", "weight": "9.41176471"},
+            {"key": "2.4", "position": "2.4", "title": "Reinigungszyklus und Reinigungszeiten", "description": "", "weight": "11.76470588"},
+            {"key": "2.5", "position": "2.5", "title": "Testabbruchverluste", "description": "", "weight": "11.76470588"},
+            {"key": "2.6", "position": "2.6", "title": "Prüfkonzept", "description": "Ausrüstung, Prozessüberwachung, Adapter und Dichtungen.", "weight": "21.17647058"},
+            {"key": "2.7", "position": "2.7", "title": "Tankzuführung", "description": "automatisiertes Handhabungskonzept, Robustheit, Größe und Einstellbarkeit.", "weight": "20"}
+          ]
+        },
+        "service": {
+          "weight": "19.04761904",
+          "criteria": [
+            {"key": "3.1", "position": "3.1", "title": "Deutschsprachiger Service vor Ort und am Telefon", "description": "", "weight": "20.83333333"},
+            {"key": "3.2", "position": "3.2", "title": "Produktionsunterstützung nach SOP", "description": "", "weight": "29.16666667"},
+            {"key": "3.3", "position": "3.3", "title": "Ergonomie für Bedienung und Instandhaltung", "description": "", "weight": "29.16666667"},
+            {"key": "3.4", "position": "3.4", "title": "Konzept für den Prüfmedienwechsel", "description": "", "weight": "20.83333333"}
+          ]
+        },
+        "supplier": {
+          "weight": "20",
+          "criteria": [
+            {"key": "4.1", "position": "4.1", "title": "Erfahrung in der Robotik", "description": "", "weight": "15"},
+            {"key": "4.2", "position": "4.2", "title": "Erfahrung mit dem Lieferanten", "description": "", "weight": "8.33333333"},
+            {"key": "4.3", "position": "4.3", "title": "Know-how, Projekteignung und Qualität", "description": "", "weight": "21.66666667"},
+            {"key": "4.4", "position": "4.4", "title": "Preis-/Kostenergebnis und Vertragssituation", "description": "", "weight": "21.66666667"},
+            {"key": "4.5", "position": "4.5", "title": "Kommunikation und bisherige Leistung des Lieferanten", "description": "", "weight": "15"},
+            {"key": "4.6", "position": "4.6", "title": "Engagement im Angebotsverfahren und Verbindlichkeit für das Projekt", "description": "", "weight": "18.33333333"}
+          ]
+        }
+      },
+      "mandatory": []
+    },
+    {
+      "id": "cgp-13-blechmantel",
+      "base_profile_id": "cgp-13",
+      "name": "V9_Assembly technology with Supplier Evaluation - Blechmantel",
+      "missing_evidence_text": "Not stated in the quotation.",
+      "groups": {
+        "quality": {
+          "weight": "37.5",
+          "criteria": [
+            {"key": "quality_decoiler_straightener_feeder", "position": "1.1", "title": "Quality of Concept Decoiler / Straightener / Feeder", "description": "Accuracy / Capability / Stability / Repeatability", "weight": "11.90476190"},
+            {"key": "quality_laser_cutting", "position": "1.2", "title": "Quality of Concept Laser Cutting", "description": "", "weight": "19.04761905"},
+            {"key": "quality_dmc_marking", "position": "1.3", "title": "Quality of Concept DMC Marking", "description": "", "weight": "7.14285714"},
+            {"key": "quality_bending_station", "position": "1.4", "title": "Quality of Concept Bending Station", "description": "", "weight": "16.66666667"},
+            {"key": "quality_seaming_station", "position": "1.5", "title": "Quality of Concept Seaming Station", "description": "", "weight": "21.42857143"},
+            {"key": "quality_embossing_station", "position": "1.6", "title": "Quality of Concept Embossing Station", "description": "", "weight": "14.28571429"},
+            {"key": "quality_layout_transfer_outbound", "position": "1.7", "title": "Quality of Layout, Transfer and Outbound Concept", "description": "", "weight": "9.52380952"}
+          ]
+        },
+        "performance": {
+          "weight": "29.16666667",
+          "criteria": [
+            {"key": "performance_availability", "position": "2.1", "title": "Availability", "description": "Component reliability / Technical availability for commissioning / handover / Redundancy in case of failure", "weight": "37.5"},
+            {"key": "performance_cycle_time", "position": "2.2", "title": "Cycle Time", "description": "", "weight": "29.16666667"},
+            {"key": "performance_changeover_time", "position": "2.3", "title": "Total Changeover Time", "description": "Total time for change TTNr (tooling, coil, trimming, …)", "weight": "20.83333333"},
+            {"key": "performance_ebhp_standard_components", "position": "2.4", "title": "Experience with EbhP Standard Components (SIEMENS / SEW / FESTO)", "description": "Programming, installation and commissioning, troubleshooting, problem solving", "weight": "12.5"}
+          ]
+        },
+        "service": {
+          "weight": "12.5",
+          "criteria": [
+            {"key": "service_ergonomics", "position": "3.1", "title": "Ergonomics for Operation / Maintenance / Repair", "description": "Accessibility for operation, maintenance and repair as well as usability (lubrication tank access, daily interventions and periodic maintenance activities)", "weight": "50"},
+            {"key": "service_support_after_sop_rsa", "position": "3.2", "title": "Production Support after SOP / RSA", "description": "Technical support team location? (reaction time?) / Remote Access (RSA) to the line (Remote Assistance)", "weight": "33.33333333"},
+            {"key": "service_german_language", "position": "3.3", "title": "Service in German Language (on-site / by phone)", "description": "Communication / Reaction Time (German office? Serviceability team?)", "weight": "16.66666667"}
+          ]
+        },
+        "supplier": {
+          "weight": "20.83333333",
+          "criteria": [
+            {"key": "supplier_outer_jacket_experience", "position": "4.1", "title": "Experience in Outer Jacket Production Lines", "description": "Portfolio projects with similar products", "weight": "37.5"},
+            {"key": "supplier_proposed_line_solution", "position": "4.2", "title": "Proposed Line Solution", "description": "Quality of the technical solution presented in the offer / Disruptive ideas to tackle requirements", "weight": "29.16666667"},
+            {"key": "supplier_rfq_engagement", "position": "4.3", "title": "Technical Engagement in the RFQ Round", "description": "Commitment, validity of the quotation, punctuality, competence of the contact person and team, flexibility and willingness to review changes, reliability of the offer, competence of the project management and reaction times to queries", "weight": "20.83333333"},
+            {"key": "supplier_project_timeline", "position": "4.4", "title": "Overall Project Timeline", "description": "Impact on other production modules", "weight": "12.5"}
+          ]
+        }
+      },
+      "mandatory": [
+        {"key": "mandatory_iso_certification", "title": "Certification according to ISO 9001 and ISO 14001, or equivalent"},
+        {"key": "mandatory_ce_conformity", "title": "CE-conformant construction of the machines"},
+        {"key": "mandatory_requirement_specification", "title": "Confirmation of the requirement specification"},
+        {"key": "mandatory_delivery_schedule", "title": "Delivery schedule of forecasted demand can be met"},
+        {"key": "mandatory_strategic_projects", "title": "No negative impact on the implementation of strategic projects"},
+        {"key": "mandatory_payment_conditions", "title": "Compliance with the required payment conditions"}
+      ]
+    }
+  ]
+}

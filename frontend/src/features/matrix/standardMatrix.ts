@@ -10,7 +10,10 @@ export function standardEntries(config: MatrixConfiguration) {
       : (template.profiles.find((p) => p.id === config.profile_id)?.criteria ??
         []);
   const extras = config.standard_snapshot.additions[config.profile_id];
-  const mandatory = (template.mandatory ?? []) as Array<{ id: string }>;
+  const profile = template.profiles.find((p) => p.id === config.profile_id);
+  const mandatory = (profile?.mandatory ?? template.mandatory ?? []) as Array<{
+    id: string;
+  }>;
   return {
     criteria: [...criteria, ...(extras?.criteria ?? [])],
     mandatory: [...mandatory, ...(extras?.mandatory ?? [])],

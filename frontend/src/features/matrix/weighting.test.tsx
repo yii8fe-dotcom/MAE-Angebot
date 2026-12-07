@@ -81,6 +81,36 @@ test("weight editor preserves exact defaults, validates edits and resets explici
   } finally { close(); }
 });
 
+test("Prüfstation displays rounded default weights without changing saved precision", () => {
+  const pruefstationCriteria: Criterion[] = [{
+    ...criteria[0],
+    id: "cgp-13-pruefstation:1.1",
+    profile_id: "cgp-13-pruefstation",
+    position: "1.1",
+    title: "Qualität des Stations- und Prozesskonzepts",
+  }];
+  const pruefstationDefaults: WeightScenario = {
+    ...structuredClone(defaults),
+    main: { quality: .3428571429, performance: .2666666667, service: .1904761904, supplier: .2 },
+    sub: { [pruefstationCriteria[0].id]: .1875 },
+  };
+  function Probe() {
+    const [value, setValue] = useState<WeightScenario | null>(null);
+    return <WeightingEditor criteria={pruefstationCriteria} defaults={pruefstationDefaults} value={value} onChange={setValue} />;
+  }
+  const { container, close } = mount(<Probe />);
+  try {
+    const summary = container.querySelector(".weighting-summary")!.textContent!.replace(/\s/g, "");
+    assert.ok(summary.includes("34,29%"));
+    assert.ok(summary.includes("20,00%"));
+    flushSync(() => checkbox(container, "Gewichtung anpassen").click());
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    assert.equal(inputs[0].value, "34.29");
+    assert.equal(inputs[4].value, "18.75");
+    assert.equal(pruefstationDefaults.main.quality, .3428571429);
+  } finally { close(); }
+});
+
 test("start dialog blocks invalid weights and passes the chosen weights to the run", () => {
   const started: unknown[][] = [];
   const state = {

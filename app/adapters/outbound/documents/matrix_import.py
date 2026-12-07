@@ -382,7 +382,9 @@ def create_configuration(
     fill_missing_rubrics(criteria)
     normalize_rubric_provenance(criteria)
     scenario = template.initial_weights.model_copy(deep=True)
-    if profile_id != template.selected_profile_id:
+    if profile.weights is not None:
+        scenario = profile.weights.model_copy(deep=True)
+    elif profile_id != template.selected_profile_id:
         # Old row comparisons do not express judgments about another profile's meanings.
         scenario.name = "Neues Profil: Unterkriterien gleich gewichtet"
         scenario.mode = "direct"
@@ -412,6 +414,9 @@ def create_configuration(
         criteria=criteria,
         scenarios=[scenario],
         active_scenario_id=scenario.id,
-        mandatory=[m.model_copy(deep=True) for m in template.mandatory],
+        mandatory=[
+            m.model_copy(deep=True)
+            for m in (template.mandatory if profile.mandatory is None else profile.mandatory)
+        ],
         max_malus=malus,
     )

@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.adapters.outbound.documents.matrix_import import create_configuration
+from app.adapters.outbound.persistence.dedicated_profiles import dedicated_profiles
 from app.domain.decision import validate_weights
 from app.domain.matrix_models import MatrixTemplate, ProfileAdditions, StandardSnapshot
 from app.domain.scoring_defaults import fill_missing_rubrics, normalize_rubric_provenance
@@ -16,11 +17,23 @@ STANDARD_FILE = resource_root() / "resources" / "standard-matrix.json"
 
 @lru_cache(maxsize=1)
 def _bundled_template():
-    return MatrixTemplate.model_validate_json(STANDARD_FILE.read_text(encoding="utf-8"))
+    template = MatrixTemplate.model_validate_json(STANDARD_FILE.read_text(encoding="utf-8"))
+    template.profiles.extend(dedicated_profiles(template.profiles))
+    return template
 
 
 def bundled_template():
     return _bundled_template().model_copy(deep=True)
+
+
+def _without_dedicated(template):
+    return template.model_copy(
+        update={
+            "profiles": [
+                profile for profile in template.profiles if profile.base_profile_id is None
+            ]
+        }
+    )
 
 
 def standard_configuration(template, snapshot, profile_id):
@@ -144,7 +157,9 @@ class MatrixStandardStore:
         return standard_configuration(bundled_template(), snapshot, profile_id)
 
     def _promotion(self, matrix, snapshot):
-        if not matrix.standard_snapshot or matrix.template != bundled_template():
+        if not matrix.standard_snapshot or _without_dedicated(
+            matrix.template
+        ) != _without_dedicated(bundled_template()):
             raise ValueError(
                 "Nur Vergleiche mit der hinterlegten Standardvorlage können sie ergänzen."
             )

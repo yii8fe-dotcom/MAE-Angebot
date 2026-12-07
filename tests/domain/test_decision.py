@@ -215,6 +215,28 @@ def test_manual_must_reviews_and_criteria_without_requirement_links():
     assert calculate_decision(matrix, suppliers, [], []).complete
 
 
+def test_not_evidenced_manual_mandatory_review_does_not_exclude_supplier():
+    matrix = configuration()
+    suppliers = populate(matrix, (10,))
+    matrix.mandatory = [MandatoryCriterion(id="certificate", title="Certificate")]
+    matrix.mandatory_reviews = [
+        MandatoryReview(
+            supplier_id="0",
+            mandatory_id="certificate",
+            status="not_evidenced",
+            rationale="No evidence supplied",
+            confirmed=True,
+        )
+    ]
+
+    decision = calculate_decision(matrix, suppliers, [], [])
+
+    assert decision.rows[0].eligibility == "eligible"
+    assert decision.rows[0].warnings == [
+        "Muss im Angebot nicht ausdrücklich bestätigt (1): Certificate"
+    ]
+
+
 def test_generated_excel_must_is_not_counted_against_confirmed_manual_review():
     matrix = configuration()
     suppliers = populate(matrix, (10,))
