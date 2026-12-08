@@ -261,3 +261,238 @@ def test_export_contains_manual_requirements_before_analysis(client):
     assert any(
         row[2] == "Standardversion" and str(row[4]) == "1" for row in book["Vorlagenquellen"].values
     )
+
+
+def save_profile(client, project, name, standard_revision=None, matrix_revision=None):
+    if standard_revision is None:
+        standard_revision = client.get("/api/matrix/standard").json()["revision"]
+    return client.post(
+        f"/api/projects/{project['id']}/matrix/profile",
+        json={
+            "name": name,
+            "standard_revision": standard_revision,
+            "matrix_revision": matrix_revision or project["matrix"]["revision"],
+        },
+    )
+
+
+def customised_project(client):
+    """A cgp-01 comparison with an own criterion, inactive entries, a linked need and a score."""
+    project = create_standard_project(client).json()
+    matrix = deepcopy(project["matrix"])
+    own = deepcopy(matrix["criteria"][0])
+    own.update(id="custom-service", title="Own criterion", source=[], position="Eigene")
+    matrix["criteria"].append(own)
+    service = [c for c in matrix["criteria"] if c["group_id"] == "service"]
+    service[-1]["active"] = False
+    weights = matrix["scenarios"][0]
+    weights["mode"] = "direct"
+    for group, members in (
+        (own["group_id"], [c for c in matrix["criteria"] if c["group_id"] == own["group_id"]]),
+        ("service", service[:-1]),
+    ):
+        weights["sub"].update({c["id"]: 1 / len(members) for c in members})
+    matrix["mandatory"][0]["active"] = False
+    matrix["manual_requirements"] = [
+        manual(criterion_ids=["custom-service", service[-1]["id"]], priority="Muss")
+    ]
+    matrix["scores"] = [
+        {
+            "supplier_id": project["suppliers"][0]["id"],
+            "criterion_id": matrix["criteria"][0]["id"],
+            "points": 10,
+            "rationale": "Belegt",
+            "confirmed": False,
+        }
+    ]
+    saved = client.put(f"/api/projects/{project['id']}/matrix", json=matrix)
+    assert saved.status_code == 200, saved.text
+    return saved.json()
+
+
+def custom_entry(client, profile_id):
+    return next(
+        (p for p in client.get("/api/matrix/standard").json()["profiles"] if p["id"] == profile_id),
+        None,
+    )
+
+
+def test_saved_profile_lists_after_restart_and_creates_the_same_comparison(client):
+    project = customised_project(client)
+    older = create_standard_project(client).json()
+    result = save_profile(client, project, "  Eigene Montagezelle ")
+    assert result.status_code == 200, result.text
+    created = result.json()
+    assert created["revision"] == 2 and created["name"] == "Eigene Montagezelle"
+    profile_id = created["profile_id"]
+    catalogue = client.get("/api/matrix/standard").json()
+    assert len(catalogue["profiles"]) == 16
+    assert [p["id"] for p in catalogue["profiles"] if p["custom"]] == [profile_id]
+    recovered = MatrixStandardStore(client.app.state.store.directory)
+    entry = next(p for p in recovered.catalogue()["profiles"] if p["id"] == profile_id)
+    assert entry["custom"] and entry["name"] == "Eigene Montagezelle"
+    stored = next(p for p in recovered.snapshot().profiles if p.id == profile_id)
+    base = next(p for p in bundled_template().profiles if p.id == "cgp-01")
+    assert stored.base_profile_id == "cgp-01" and stored.index == base.index
+
+    source = project["matrix"]
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    active = [c for c in source["criteria"] if c["active"]]
+    renamed = {old["id"]: new["id"] for old, new in zip(active, fresh["criteria"], strict=True)}
+    assert len(set(renamed.values()) | set(renamed)) == 2 * len(active)
+    for old, new in zip(active, fresh["criteria"], strict=True):
+        assert new["profile_id"] == profile_id and new["requirement_ids"] == []
+        drop = {"id", "profile_id", "requirement_ids"}
+        assert {k: v for k, v in new.items() if k not in drop} == {
+            k: v for k, v in old.items() if k not in drop
+        }
+    weights, original = fresh["scenarios"][0], source["scenarios"][0]
+    assert weights["main"] == original["main"]
+    assert weights["sub"] == {renamed[k]: v for k, v in original["sub"].items() if k in renamed}
+    assert fresh["mandatory"] == [m for m in source["mandatory"] if m["active"]]
+    assert fresh["manual_requirements"] == [
+        manual(criterion_ids=[renamed["custom-service"]], priority="Muss")
+    ]
+    assert fresh["scores"] == [] and fresh["standard_snapshot"]["revision"] == 2
+    assert client.get(f"/api/projects/{project['id']}").json()["matrix"] == source
+    assert client.get(f"/api/projects/{older['id']}").json()["matrix"] == older["matrix"]
+    assert (
+        create_standard_project(client).json()["matrix"]["criteria"] == older["matrix"]["criteria"]
+    )
+
+
+def test_profile_derived_from_a_custom_profile_keeps_the_bundled_root(client):
+    first = save_profile(client, customised_project(client), "Erste Ableitung").json()
+    derived = create_standard_project(client, first["profile_id"]).json()
+    second = save_profile(client, derived, "Zweite Ableitung")
+    assert second.status_code == 200, second.text
+    stored = MatrixStandardStore(client.app.state.store.directory).snapshot().profiles
+    assert [(p.name, p.base_profile_id) for p in stored] == [
+        ("Erste Ableitung", "cgp-01"),
+        ("Zweite Ableitung", "cgp-01"),
+    ]
+    again = create_standard_project(client, second.json()["profile_id"]).json()["matrix"]
+    assert [c["title"] for c in again["criteria"]] == [
+        c["title"] for c in derived["matrix"]["criteria"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "name,change",
+    [
+        (" 00_general ", {}),
+        ("eigene montagezelle", {}),
+        ("Eigene \t  Montagezelle", {}),
+        ("Pru\u0308fzelle", {}),
+        ("", {}),
+        ("   ", {}),
+        ("x" * 121, {}),
+        ("Neu", {"standard_revision": 1}),
+        ("Neu", {"matrix_revision": 1}),
+    ],
+)
+def test_invalid_or_stale_profile_requests_store_nothing(client, name, change):
+    project = customised_project(client)
+    assert save_profile(client, project, "Eigene Montagezelle").status_code == 200
+    project = client.get(f"/api/projects/{project['id']}").json()
+    assert save_profile(client, project, "Prüfzelle").status_code == 200
+    before = client.get("/api/matrix/standard").json()
+    response = save_profile(client, project, name, **change)
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"]
+    assert client.get("/api/matrix/standard").json() == before
+
+
+def test_excel_comparisons_cannot_become_profiles(client):
+    from tests.adapters.inbound.api.test_matrix_api import import_project
+
+    project = import_project(client)
+    response = save_profile(client, project, "Aus Excel")
+    assert response.status_code == 400
+    assert client.get("/api/matrix/standard").json()["revision"] == 1
+
+
+def test_promotion_from_a_custom_profile_only_extends_that_profile(client):
+    profile_id = save_profile(client, customised_project(client), "Prüfzelle").json()["profile_id"]
+    project = create_standard_project(client, profile_id).json()
+    matrix = deepcopy(project["matrix"])
+    matrix["manual_requirements"].append(manual("manual-added", title="Neu"))
+    saved = client.put(f"/api/projects/{project['id']}/matrix", json=matrix).json()
+    result = client.post(
+        f"/api/projects/{project['id']}/matrix/standard",
+        json={"standard_revision": 2, "matrix_revision": saved["matrix"]["revision"]},
+    )
+    assert result.status_code == 200, result.text
+    snapshot = MatrixStandardStore(client.app.state.store.directory).snapshot()
+    assert list(snapshot.additions) == [profile_id]
+    assert [r.id for r in snapshot.additions[profile_id].requirements] == [
+        "manual-example",
+        "manual-added",
+    ]
+    assert not create_standard_project(client).json()["matrix"]["manual_requirements"]
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    assert [r["id"] for r in fresh["manual_requirements"]] == ["manual-example", "manual-added"]
+
+
+def test_removed_profile_leaves_its_comparisons_usable_but_blocks_promotion(client):
+    profile_id = save_profile(client, customised_project(client), "Prüfzelle").json()["profile_id"]
+    project = create_standard_project(client, profile_id).json()
+    assert client.delete("/api/matrix/profiles/cgp-01?standard_revision=2").status_code == 400
+    assert client.delete("/api/matrix/profiles/unknown?standard_revision=2").status_code == 400
+    stale = client.delete(f"/api/matrix/profiles/{profile_id}?standard_revision=1")
+    assert stale.status_code == 400
+    removed = client.delete(f"/api/matrix/profiles/{profile_id}?standard_revision=2")
+    assert removed.status_code == 200, removed.text
+    assert removed.json() == {"revision": 3}
+    assert custom_entry(client, profile_id) is None
+    assert len(client.get("/api/matrix/standard").json()["profiles"]) == 15
+    assert create_standard_project(client, profile_id).status_code == 400
+    again = client.delete(f"/api/matrix/profiles/{profile_id}?standard_revision=3")
+    assert again.status_code == 400
+
+    base = f"/api/projects/{project['id']}"
+    assert client.get(base).json()["matrix"] == project["matrix"]
+    matrix = deepcopy(project["matrix"])
+    matrix["manual_requirements"].append(manual("manual-added", title="Neu"))
+    saved = client.put(base + "/matrix", json=matrix)
+    assert saved.status_code == 200, saved.text
+    assert client.post(base + "/matrix/standard-preview").status_code == 400
+    promoted = client.post(
+        base + "/matrix/standard",
+        json={"standard_revision": 3, "matrix_revision": saved.json()["matrix"]["revision"]},
+    )
+    assert promoted.status_code == 400
+    assert "entfernt" in promoted.json()["detail"]
+    assert client.get("/api/matrix/standard").json()["revision"] == 3
+    exported = client.get(base + "/export")
+    assert exported.status_code == 200, exported.text
+    general = load_workbook(io.BytesIO(exported.content))["01_General_Data"]
+    assert general["L7"].value == "Prüfzelle" and general["B52"].value == 1
+    assert client.get(base + "/report").status_code == 200
+
+
+def test_pairwise_weights_are_remapped_to_the_new_profile_criteria(client):
+    from app.domain.decision import weights_from_pairwise
+    from app.domain.matrix_models import Criterion, WeightScenario
+
+    project = create_standard_project(client).json()
+    source = project["matrix"]
+    assert source["scenarios"][0]["mode"] == "pairwise"
+    created = save_profile(client, project, "Paarvergleich")
+    assert created.status_code == 200, created.text
+    fresh = create_standard_project(client, created.json()["profile_id"]).json()["matrix"]
+    scenario = fresh["scenarios"][0]
+    assert scenario["mode"] == "pairwise"
+    new_ids = {c["id"] for c in fresh["criteria"]}
+    assert scenario["pairwise_sub"]
+    for choices in scenario["pairwise_sub"].values():
+        for key in choices:
+            left, right = key.split("|")
+            assert left in new_ids and right in new_ids
+    recalculated = weights_from_pairwise(
+        WeightScenario.model_validate(scenario),
+        [Criterion.model_validate(c) for c in fresh["criteria"]],
+    )
+    expected = [source["scenarios"][0]["sub"][c["id"]] for c in source["criteria"] if c["active"]]
+    actual = [recalculated.sub[c["id"]] for c in fresh["criteria"]]
+    assert actual == pytest.approx(expected)

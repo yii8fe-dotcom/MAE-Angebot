@@ -46,6 +46,7 @@ export function UploadDialog({
   const [standard, setStandard] = useState<StandardCatalogue | null>(null);
   const [standardError, setStandardError] = useState("");
   const [reload, setReload] = useState(0);
+  const [removing, setRemoving] = useState(false);
   const [profileId, setProfileId] = useSessionState("upload:profile", "");
   const [requirements, setRequirements] = useSessionState<ManualRequirement[]>("upload:requirements", []);
   const profile = standard?.profiles.find((p) => p.id === profileId);
@@ -78,6 +79,31 @@ export function UploadDialog({
       })),
     );
     setProfileId(id);
+  }
+  async function removeProfile() {
+    if (!standard || !profile?.custom) return;
+    if (
+      !window.confirm(
+        `Eigenes Profil „${profile.name}“ entfernen? Bestehende Vergleiche mit diesem Profil bleiben erhalten.`,
+      )
+    )
+      return;
+    setRemoving(true);
+    setStandardError("");
+    try {
+      await api<{ revision: number }>(
+        `/api/matrix/profiles/${encodeURIComponent(profile.id)}?standard_revision=${standard.revision}`,
+        { method: "DELETE" },
+      );
+      selectProfile("");
+      setReload((value) => value + 1);
+    } catch (e) {
+      setStandardError(
+        e instanceof Error ? e.message : "Das Profil konnte nicht entfernt werden.",
+      );
+    } finally {
+      setRemoving(false);
+    }
   }
   function validate(files: File[]) {
     if (files.some(f => !/\.(pdf|md|txt|docx)$/i.test(f.name))) {
@@ -171,7 +197,7 @@ export function UploadDialog({
             id="machine-type"
             required
             value={profileId}
-            disabled={!standard || loading}
+            disabled={!standard || loading || removing}
             onChange={(e) => selectProfile(e.target.value)}
           >
             <option value="">
@@ -181,7 +207,7 @@ export function UploadDialog({
             </option>
             {standard?.profiles.map((p) => (
               <option value={p.id} key={p.id}>
-                {p.name}
+                {p.custom ? `${p.name} · Eigenes Profil` : p.name}
               </option>
             ))}
           </select>
@@ -195,6 +221,19 @@ export function UploadDialog({
                 onClick={() => setReload((value) => value + 1)}
               >
                 Auswahl aktualisieren
+              </button>
+            </p>
+          )}
+          {profile?.custom && (
+            <p className="field-hint">
+              Eigenes Profil auf diesem Computer.
+              <button
+                type="button"
+                className="text-button"
+                disabled={loading || removing}
+                onClick={() => void removeProfile()}
+              >
+                Eigenes Profil entfernen
               </button>
             </p>
           )}
