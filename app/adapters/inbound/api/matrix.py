@@ -45,6 +45,16 @@ class StandardPromotionRequest(BaseModel):
     matrix_revision: int
 
 
+class CustomProfileRequest(StandardPromotionRequest):
+    name: str
+
+
+class NewProfileRequest(BaseModel):
+    name: str
+    base_profile_id: str
+    standard_revision: int
+
+
 @router.get("/api/matrix/default-rubric")
 def default_rubric():
     return {"rubric": DEFAULT_SCORING_RUBRIC, "version": DEFAULT_RUBRIC_VERSION}
@@ -75,6 +85,30 @@ def promote_standard(project_id: str, body: StandardPromotionRequest, request: R
             )
         result = request.app.state.standards.promote(project.matrix, body.standard_revision)
     return {"revision": result.revision}
+
+
+@router.post("/api/projects/{project_id}/matrix/profile")
+def create_custom_profile(project_id: str, body: CustomProfileRequest, request: Request):
+    with request.app.state.store.lock:
+        project = request.app.state.store.get(project_id)
+        editable(project)
+        if not project.matrix or body.matrix_revision != project.matrix.revision:
+            raise ValueError("Der Vergleich wurde inzwischen geändert. Bitte neu laden.")
+        return request.app.state.standards.create_profile(
+            project.matrix, body.name, body.standard_revision
+        )
+
+
+@router.post("/api/matrix/profiles")
+def create_profile_from_standard(body: NewProfileRequest, request: Request):
+    return request.app.state.standards.create_profile_from(
+        body.base_profile_id, body.name, body.standard_revision
+    )
+
+
+@router.delete("/api/matrix/profiles/{profile_id}")
+def remove_custom_profile(profile_id: str, standard_revision: int, request: Request):
+    return request.app.state.standards.remove_profile(profile_id, standard_revision)
 
 
 @router.post("/api/matrix/preview")
@@ -137,7 +171,9 @@ def profile_preview(project_id: str, body: ProfileRequest, request: Request):
         return (
             criterion.group_id,
             criterion.position,
-            criterion.id if criterion.id.startswith("custom-") else "",
+            criterion.id
+            if criterion.id.startswith("custom-") or criterion.position == "Eigene"
+            else "",
         )
 
     old = {position_key(c): c for c in project.matrix.criteria}

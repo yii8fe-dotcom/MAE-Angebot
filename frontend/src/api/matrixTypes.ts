@@ -85,10 +85,13 @@ export type StandardSnapshot = {
       weights: WeightScenario | null;
     }
   >;
+  profiles?: MaterialProfile[];
 };
 export type StandardProfile = {
   id: string;
   name: string;
+  /** Saved from a comparison on this computer; can be removed again. */
+  custom?: boolean;
   criteria: Criterion[];
   mandatory: MandatoryCriterion[];
   requirements: ManualRequirement[];
@@ -98,6 +101,11 @@ export type StandardCatalogue = {
   revision: number;
   source: string;
   profiles: StandardProfile[];
+};
+export type CustomProfileResult = {
+  revision: number;
+  profile_id: string;
+  name: string;
 };
 export type StandardPromotion = {
   revision: number;
