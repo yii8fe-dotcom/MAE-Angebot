@@ -12,6 +12,7 @@ dependencies = [
   "github-copilot-sdk>=1.0.0,<2",
   "pypdfium2>=5.13.0",
   "pillow>=12.3.0",
+  "reportlab>=4.4.0,<5",
 ]
 
 [dependency-groups]

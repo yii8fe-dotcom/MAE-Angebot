@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useSessionState } from "../../shared/sessionState";
 import {
   ChevronLeft,
@@ -32,6 +32,15 @@ export function MatrixView({
   const [search, updateSearch] = useSessionState(`matrix:${project.id}:search`, "");
   const [filter, updateFilter] = useSessionState(`matrix:${project.id}:filter`, "all");
   const [page, setPage] = useSessionState(`matrix:${project.id}:page`, 0);
+  const [deviationSelection, setDeviationSelection] = useState({
+    projectId: project.id,
+    enabled: false,
+  });
+  const includeDeviations =
+    deviationSelection.projectId === project.id && deviationSelection.enabled;
+  const reportsAvailable = ["completed", "completed_with_warnings"].includes(
+    project.run.status,
+  );
   const setSearch = (value: string) => { updateSearch(value); setPage(0); };
   const setFilter = (value: string) => { updateFilter(value); setPage(0); };
   const { busy, mode, connection, run, control, setView } = state;
@@ -99,6 +108,22 @@ export function MatrixView({
             ))}
           </select>
           <div className="action-group">
+            {reportsAvailable && (
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  aria-label="Bekannte Abweichungen einschließen"
+                  checked={includeDeviations}
+                  onChange={(event) =>
+                    setDeviationSelection({
+                      projectId: project.id,
+                      enabled: event.currentTarget.checked,
+                    })
+                  }
+                />
+                <span>Bekannte Abweichungen einschließen</span>
+              </label>
+            )}
             {project.results.length > 0 && (
               <a
                 className="button secondary"
@@ -166,6 +191,8 @@ export function MatrixView({
           )}
           onDetail={onDetail}
           onDiscuss={onDiscuss}
+          canDownloadReports={reportsAvailable}
+          includeDeviations={includeDeviations}
           onReset={() => {
             setSearch("");
             setFilter("all");

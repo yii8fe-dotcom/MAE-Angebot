@@ -19,12 +19,12 @@ hidden = collect_submodules("uvicorn")
 # Written by scripts/build_windows.py from the release tag; imported lazily.
 if (root / "app" / "_release.py").is_file():
     hidden.append("app._release")
-for package in ("copilot", "pypdfium2", "pypdfium2_raw"):
+for package in ("copilot", "pypdfium2", "pypdfium2_raw", "reportlab"):
     package_data, package_binaries, package_hidden = collect_all(package)
     data += package_data
     binaries += package_binaries
     hidden += package_hidden
-for name in ("github-copilot-sdk", "fastapi", "pypdfium2"):
+for name in ("github-copilot-sdk", "fastapi", "pypdfium2", "reportlab"):
     data += copy_metadata(name, recursive=True)
 
 a = Analysis(

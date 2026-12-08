@@ -1,4 +1,4 @@
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Download, Search } from "lucide-react";
 import type { Detail, Project, Requirement } from "../../api/types";
 import { RequirementSummary } from "./RequirementSummary";
 import { StatusBadge, statusLabel } from "../../shared/components/StatusBadge";
@@ -9,12 +9,16 @@ export function MatrixTable({
   onDetail,
   onDiscuss,
   onReset,
+  canDownloadReports,
+  includeDeviations,
 }: {
   project: Project;
   requirements: Requirement[];
   onDetail: (detail: Detail) => void;
   onDiscuss?: (requirement: Requirement) => void;
   onReset: () => void;
+  canDownloadReports: boolean;
+  includeDeviations: boolean;
 }) {
   const results = new Map(
     project.results.map((r) => [`${r.requirement_id}|${r.supplier_id}`, r]),
@@ -37,6 +41,16 @@ export function MatrixTable({
                 {project.results.length > 0 && <small>
                   {project.results.filter(r => r.supplier_id === s.id && r.status === "fulfilled").length} von {project.requirements.length} erfüllt
                 </small>}
+                {canDownloadReports && (
+                  <a
+                    className="supplier-report-link"
+                    aria-label={`Fehlende Informationen als PDF für ${s.name}`}
+                    href={`/api/projects/${encodeURIComponent(project.id)}/suppliers/${encodeURIComponent(s.id)}/missing-information.pdf${includeDeviations ? "?include_deviations=true" : ""}`}
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    Fehlende Angaben PDF
+                  </a>
+                )}
               </th>
             ))}
           </tr>

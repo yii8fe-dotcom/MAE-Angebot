@@ -37,6 +37,18 @@
 .matrix thead th:first-child { left: 0; z-index: 3; }
 .matrix thead th span, .matrix thead small { color: var(--text-muted); font-size: var(--font-meta); font-weight: 400; }
 .matrix thead small { display: block; }
+.matrix thead .supplier-report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  color: var(--accent);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  text-decoration: none;
+}
+.matrix thead .supplier-report-link:hover,
+.matrix thead .supplier-report-link:focus-visible { text-decoration: underline; }
 .matrix tbody th {
   position: sticky;
   left: 0;
