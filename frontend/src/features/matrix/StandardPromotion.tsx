@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/api";
 import {
   groupNames,
+  type CustomProfileResult,
   type MatrixConfiguration,
+  type StandardCatalogue,
   type StandardPromotion as Promotion,
 } from "../../api/matrixTypes";
 
@@ -19,13 +21,66 @@ export function StandardPromotion({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [standardRevision, setStandardRevision] = useState<number | null>(null);
+  const [reloadStandard, setReloadStandard] = useState(0);
+  const hasStandard = !!matrix.standard_snapshot;
   useEffect(() => {
     setPreview(null);
     setMessage("");
     setError("");
   }, [projectId, matrix.revision, disabled]);
+  useEffect(() => {
+    if (!hasStandard) return;
+    const controller = new AbortController();
+    api<StandardCatalogue>("/api/matrix/standard", { signal: controller.signal })
+      .then((value) => {
+        if (!controller.signal.aborted) setStandardRevision(value.revision);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setError(
+            e instanceof Error
+              ? e.message
+              : "Die aktuelle Standardversion konnte nicht geladen werden.",
+          );
+        }
+      });
+    return () => controller.abort();
+  }, [projectId, hasStandard, reloadStandard]);
   if (!matrix.standard_snapshot) return null;
   const base = `/api/projects/${projectId}/matrix`;
+  async function saveProfile() {
+    if (standardRevision === null) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await api<CustomProfileResult>(`${base}/profile`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: profileName,
+          standard_revision: standardRevision,
+          matrix_revision: matrix.revision,
+        }),
+      });
+      setStandardRevision(result.revision);
+      setPreview(null);
+      setProfileName("");
+      setMessage(
+        `Eigenes Profil „${result.name}“ gespeichert. Es steht unter „Neuer Vergleich“ zur Auswahl.`,
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Das Profil konnte nicht gespeichert werden.",
+      );
+      // Read the current standard version again before the next attempt.
+      setStandardRevision(null);
+      setReloadStandard((value) => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function act(publish: boolean) {
     setBusy(true);
     setError("");
@@ -40,6 +95,7 @@ export function StandardPromotion({
           }),
         });
         setPreview(null);
+        setStandardRevision(result.revision);
         setMessage(
           `Standardversion ${result.revision} gespeichert. Gilt für neue Vergleiche dieses Maschinentyps.`,
         );
@@ -137,6 +193,31 @@ export function StandardPromotion({
           </button>
         </div>
       )}
+      <h3>Als neues Profil speichern</h3>
+      <p className="field-hint">
+        Speichert die aktiven Kriterien, Gewichte und Muss-Prüfungen dieses Vergleichs als eigenes Profil auf diesem Computer. Punkte und Analyseergebnisse werden nicht übernommen.
+      </p>
+      <label className="field-label" htmlFor={`custom-profile-${projectId}`}>
+        Profilname
+      </label>
+      <input
+        className="text-input"
+        id={`custom-profile-${projectId}`}
+        maxLength={120}
+        value={profileName}
+        disabled={disabled || busy}
+        onChange={(e) => setProfileName(e.target.value)}
+      />
+      <button
+        type="button"
+        className="button secondary"
+        disabled={
+          disabled || busy || !profileName.trim() || standardRevision === null
+        }
+        onClick={() => void saveProfile()}
+      >
+        Als neues Profil speichern
+      </button>
       {error && (
         <p className="error-banner" role="alert">
           {error}

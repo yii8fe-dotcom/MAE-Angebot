@@ -364,3 +364,157 @@ test("partial decisions rank flagged suppliers and label AI scores, manual revie
     window.fetch = original;
   }
 });
+
+test("a standard comparison is saved as a new profile and a rejection keeps the name", async () => {
+  const criterion = {
+    id: "quality", profile_id: "p", position: "1.1", group_id: "quality",
+    title: "Stabilität", explanation: "", example: "", source: [],
+    active: true, must: false, rubric: "Regel", requirement_ids: [],
+  };
+  const matrix: MatrixConfiguration = {
+    template: { profiles: [{ id: "p", name: "Allgemein", criteria: [criterion] }] },
+    profile_id: "p", criteria: [criterion],
+    scenarios: [{ id: "w", name: "Standard", main: { quality: 1, performance: 0, service: 0, supplier: 0 },
+      sub: { quality: 1 }, mode: "direct", rules: { supplier_min: 0, fixed_main: {} },
+      pairwise_main: {}, pairwise_sub: {} }],
+    active_scenario_id: "w", scores: [], mandatory: [], mandatory_reviews: [],
+    max_malus: 0.05, revision: 7, history: [],
+    standard_snapshot: { revision: 3, template_sha256: "sha", additions: {} },
+  };
+  const project = {
+    id: `custom-profile-ui-${crypto.randomUUID()}`, matrix, suppliers: [{ id: "s", name: "Lieferant A" }],
+    requirements: [], results: [], run: { status: "completed" },
+  } as unknown as Project;
+  const base = `/api/projects/${project.id}`;
+  let standardRevision = 4;
+  const saved: { name: string; standard_revision: number; matrix_revision: number }[] = [];
+  const original = window.fetch;
+  window.fetch = async (input, options) => {
+    const path = String(input);
+    if (path === "/api/matrix/standard") return Response.json({ revision: standardRevision, source: "CGP", profiles: [] });
+    if (path === base + "/decision") return Response.json({ scenario_id: "w", complete: false, warnings: [], rows: [] });
+    if (path === base + "/matrix/profile" && options?.method === "POST") {
+      saved.push(JSON.parse(String(options.body)));
+      if (saved.length === 1) {
+        standardRevision = 5;
+        return Response.json({ detail: "Ein Profil mit dem Namen „Prüfzelle“ gibt es bereits." }, { status: 400 });
+      }
+      return Response.json({ revision: 6, profile_id: "eigen-1", name: "Prüfzelle 2" });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  async function until(check: () => boolean) {
+    for (let step = 0; step < 100 && !check(); step++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(check());
+  }
+  try {
+    flushSync(() => root.render(<DecisionView project={project} onUpdate={() => {}} onStart={() => {}} onDetail={() => {}} />));
+    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent?.trim() === "Kriterien & Gewichtung")!.click());
+    const panel = [...container.querySelectorAll("section")].find(s => s.querySelector("h2")?.textContent === "Standardvorlage ergänzen")!;
+    const name = panel.querySelector<HTMLInputElement>(`#custom-profile-${project.id}`)!;
+    const save = [...panel.querySelectorAll("button")].find(b => b.textContent?.trim() === "Als neues Profil speichern")!;
+    assert.equal(name.maxLength, 120);
+    await until(() => !name.disabled);
+    assert.ok(save.disabled);
+    editValue(name, "Prüfzelle");
+    await until(() => !save.disabled);
+    flushSync(() => save.click());
+    await until(() => !!panel.querySelector('[role="alert"]'));
+    assert.ok(panel.querySelector('[role="alert"]')!.textContent?.includes("gibt es bereits"));
+    assert.equal(name.value, "Prüfzelle");
+    assert.equal(saved[0].standard_revision, 4);
+    assert.equal(saved[0].matrix_revision, 7);
+    editValue(name, "Prüfzelle 2");
+    await until(() => !save.disabled);
+    flushSync(() => save.click());
+    await until(() => !!panel.querySelector('[role="status"]'));
+    assert.equal(saved[1].standard_revision, 5);
+    assert.equal(saved[1].name, "Prüfzelle 2");
+    assert.ok(panel.querySelector('[role="status"]')!.textContent?.includes("„Prüfzelle 2“ gespeichert"));
+    assert.equal(panel.querySelector('[role="alert"]'), null);
+    assert.equal(name.value, "");
+  } finally {
+    flushSync(() => root.unmount());
+    container.remove();
+    window.fetch = original;
+  }
+});
+
+test("a profile saved after a promotion uses the promoted standard version and closes the preview", async () => {
+  const criterion = {
+    id: "quality", profile_id: "p", position: "1.1", group_id: "quality",
+    title: "Stabilität", explanation: "", example: "", source: [],
+    active: true, must: false, rubric: "Regel", requirement_ids: [],
+  };
+  const matrix: MatrixConfiguration = {
+    template: { profiles: [{ id: "p", name: "Allgemein", criteria: [criterion] }] },
+    profile_id: "p", criteria: [criterion],
+    scenarios: [{ id: "w", name: "Standard", main: { quality: 1, performance: 0, service: 0, supplier: 0 },
+      sub: { quality: 1 }, mode: "direct", rules: { supplier_min: 0, fixed_main: {} },
+      pairwise_main: {}, pairwise_sub: {} }],
+    active_scenario_id: "w", scores: [], mandatory: [], mandatory_reviews: [],
+    max_malus: 0.05, revision: 7, history: [],
+    standard_snapshot: { revision: 3, template_sha256: "sha", additions: {} },
+  };
+  const project = {
+    id: `promotion-then-profile-${crypto.randomUUID()}`, matrix, suppliers: [{ id: "s", name: "Lieferant A" }],
+    requirements: [], results: [], run: { status: "completed" },
+  } as unknown as Project;
+  const base = `/api/projects/${project.id}`;
+  let standardRevision = 4;
+  const published: { standard_revision: number }[] = [];
+  const profiles: { standard_revision: number }[] = [];
+  const original = window.fetch;
+  window.fetch = async (input, options) => {
+    const path = String(input);
+    if (path === "/api/matrix/standard") return Response.json({ revision: standardRevision, source: "CGP", profiles: [] });
+    if (path === base + "/decision") return Response.json({ scenario_id: "w", complete: false, warnings: [], rows: [] });
+    if (path === base + "/matrix/standard-preview") return Response.json({ revision: standardRevision, criteria: [], mandatory: [],
+      requirements: [{ id: "manual-x", title: "Service", text: "Fernwartung", priority: "Soll", criterion_ids: [] }] });
+    if (path === base + "/matrix/standard" && options?.method === "POST") {
+      published.push(JSON.parse(String(options.body)));
+      standardRevision = 9;
+      return Response.json({ revision: 9 });
+    }
+    if (path === base + "/matrix/profile" && options?.method === "POST") {
+      profiles.push(JSON.parse(String(options.body)));
+      return Response.json({ revision: 10, profile_id: "eigen-1", name: "Prüfzelle" });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  async function until(check: () => boolean) {
+    for (let step = 0; step < 100 && !check(); step++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(check());
+  }
+  try {
+    flushSync(() => root.render(<DecisionView project={project} onUpdate={() => {}} onStart={() => {}} onDetail={() => {}} />));
+    flushSync(() => [...container.querySelectorAll("button")].find(b => b.textContent?.trim() === "Kriterien & Gewichtung")!.click());
+    const panel = [...container.querySelectorAll("section")].find(s => s.querySelector("h2")?.textContent === "Standardvorlage ergänzen")!;
+    const button = (text: string) => [...panel.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+    const check = () => flushSync(() => button("Ergänzungen prüfen")!.click());
+    check();
+    await until(() => !!button("In Standardvorlage übernehmen"));
+    flushSync(() => button("In Standardvorlage übernehmen")!.click());
+    await until(() => !!panel.querySelector('[role="status"]')?.textContent?.includes("Standardversion 9"));
+    assert.equal(published[0].standard_revision, 4);
+    check();
+    await until(() => !!button("In Standardvorlage übernehmen"));
+    editValue(panel.querySelector<HTMLInputElement>(`#custom-profile-${project.id}`)!, "Prüfzelle");
+    const save = button("Als neues Profil speichern")!;
+    await until(() => !save.disabled);
+    flushSync(() => save.click());
+    await until(() => !!panel.querySelector('[role="status"]')?.textContent?.includes("„Prüfzelle“ gespeichert"));
+    assert.equal(profiles[0].standard_revision, 9);
+    assert.equal(button("In Standardvorlage übernehmen"), undefined);
+  } finally {
+    flushSync(() => root.unmount());
+    container.remove();
+    window.fetch = original;
+  }
+});
