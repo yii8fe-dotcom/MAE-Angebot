@@ -373,6 +373,19 @@ class MatrixStandardStore:
         )
         return {"revision": updated.revision, "profile_id": profile.id, "name": profile.name}
 
+    def create_profile_from(self, base_profile_id, name, expected_revision):
+        """Copy an existing profile's current standard configuration into a new profile."""
+
+        def change(snapshot):
+            template = standard_template(snapshot)
+            if base_profile_id not in {p.id for p in template.profiles}:
+                raise ValueError("Das gewählte Basisprofil ist nicht bekannt.")
+            source = standard_configuration(template, snapshot, base_profile_id)
+            return _custom_profile(source, snapshot, name)
+
+        profile, updated = self._append(change, expected_revision)
+        return {"revision": updated.revision, "profile_id": profile.id, "name": profile.name}
+
     def remove_profile(self, profile_id, expected_revision):
         def change(snapshot):
             if any(p.id == profile_id for p in bundled_template().profiles):

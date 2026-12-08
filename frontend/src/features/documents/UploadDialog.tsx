@@ -15,6 +15,7 @@ import { useSessionFiles } from "./useSessionFiles";
 import type { Project } from "../../api/types";
 import {
   groupNames,
+  type CustomProfileResult,
   type ManualRequirement,
   type StandardCatalogue,
   type WeightScenario,
@@ -47,6 +48,11 @@ export function UploadDialog({
   const [standardError, setStandardError] = useState("");
   const [reload, setReload] = useState(0);
   const [removing, setRemoving] = useState(false);
+  const [typeFormOpen, setTypeFormOpen] = useState(false);
+  const [typeName, setTypeName] = useState("");
+  const [typeBase, setTypeBase] = useState("");
+  const [typeError, setTypeError] = useState("");
+  const [creatingType, setCreatingType] = useState(false);
   const [profileId, setProfileId] = useSessionState("upload:profile", "");
   const [requirements, setRequirements] = useSessionState<ManualRequirement[]>("upload:requirements", []);
   const profile = standard?.profiles.find((p) => p.id === profileId);
@@ -103,6 +109,42 @@ export function UploadDialog({
       );
     } finally {
       setRemoving(false);
+    }
+  }
+  function openTypeForm() {
+    setTypeBase(profile?.id ?? standard?.profiles[0]?.id ?? "");
+    setTypeName("");
+    setTypeError("");
+    setTypeFormOpen(true);
+  }
+  function closeTypeForm() {
+    setTypeFormOpen(false);
+    setTypeName("");
+    setTypeError("");
+  }
+  async function createType() {
+    if (!standard || loading || creatingType || !typeName.trim() || !typeBase) return;
+    setCreatingType(true);
+    setTypeError("");
+    try {
+      const result = await api<CustomProfileResult>("/api/matrix/profiles", {
+        method: "POST",
+        body: JSON.stringify({
+          name: typeName,
+          base_profile_id: typeBase,
+          standard_revision: standard.revision,
+        }),
+      });
+      selectProfile(result.profile_id);
+      closeTypeForm();
+    } catch (e) {
+      setTypeError(
+        e instanceof Error ? e.message : "Der Maschinentyp konnte nicht angelegt werden.",
+      );
+    } finally {
+      setCreatingType(false);
+      // A stale revision is the usual cause of a rejection; reload so a retry works.
+      setReload((value) => value + 1);
     }
   }
   function validate(files: File[]) {
@@ -170,7 +212,7 @@ export function UploadDialog({
       title="Neuen Vergleich anlegen"
       wide
       onClose={() => {
-        if (!loading) onClose();
+        if (!loading && !creatingType && !removing) onClose();
       }}
     >
       <form className="modal-body" onSubmit={submit}>
@@ -197,7 +239,7 @@ export function UploadDialog({
             id="machine-type"
             required
             value={profileId}
-            disabled={!standard || loading || removing}
+            disabled={!standard || loading || removing || creatingType}
             onChange={(e) => selectProfile(e.target.value)}
           >
             <option value="">
@@ -217,12 +259,85 @@ export function UploadDialog({
               <button
                 type="button"
                 className="text-button"
-                disabled={loading}
+                disabled={loading || creatingType || removing}
                 onClick={() => setReload((value) => value + 1)}
               >
                 Auswahl aktualisieren
               </button>
+              {!typeFormOpen && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={loading || removing}
+                  onClick={openTypeForm}
+                >
+                  Neuen Maschinentyp anlegen
+                </button>
+              )}
             </p>
+          )}
+          {typeFormOpen && (
+            <div className="new-machine-type" role="group" aria-labelledby="new-machine-type-title">
+              <h3 id="new-machine-type-title">Neuen Maschinentyp anlegen</h3>
+              <p className="field-hint">
+                Übernimmt Kriterien, Gewichtung, Muss-Prüfungen und Anforderungen der Basis als eigenes Profil auf diesem Computer.
+              </p>
+              <label className="field-label" htmlFor="new-machine-type-name">
+                Name
+              </label>
+              <input
+                className="text-input"
+                id="new-machine-type-name"
+                autoFocus
+                maxLength={120}
+                value={typeName}
+                readOnly={creatingType}
+                onChange={(e) => setTypeName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  void createType();
+                }}
+              />
+              <label className="field-label" htmlFor="new-machine-type-base">
+                Basis
+              </label>
+              <select
+                id="new-machine-type-base"
+                value={typeBase}
+                disabled={!standard || creatingType}
+                onChange={(e) => setTypeBase(e.target.value)}
+              >
+                {standard?.profiles.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.custom ? `${p.name} · Eigenes Profil` : p.name}
+                  </option>
+                ))}
+              </select>
+              {typeError && (
+                <p className="error-banner" role="alert">
+                  {typeError}
+                </p>
+              )}
+              <div className="new-machine-type-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={!standard || loading || creatingType || !typeName.trim() || !typeBase}
+                  onClick={() => void createType()}
+                >
+                  {creatingType ? "Wird angelegt …" : "Anlegen"}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={creatingType}
+                  onClick={closeTypeForm}
+                >
+                  Abbrechen
+                </button>
+              </div>
+            </div>
           )}
           {profile?.custom && (
             <p className="field-hint">
@@ -230,7 +345,7 @@ export function UploadDialog({
               <button
                 type="button"
                 className="text-button"
-                disabled={loading || removing}
+                disabled={loading || removing || creatingType}
                 onClick={() => void removeProfile()}
               >
                 Eigenes Profil entfernen
