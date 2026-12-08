@@ -49,6 +49,12 @@ class CustomProfileRequest(StandardPromotionRequest):
     name: str
 
 
+class NewProfileRequest(BaseModel):
+    name: str
+    base_profile_id: str
+    standard_revision: int
+
+
 @router.get("/api/matrix/default-rubric")
 def default_rubric():
     return {"rubric": DEFAULT_SCORING_RUBRIC, "version": DEFAULT_RUBRIC_VERSION}
@@ -91,6 +97,13 @@ def create_custom_profile(project_id: str, body: CustomProfileRequest, request: 
         return request.app.state.standards.create_profile(
             project.matrix, body.name, body.standard_revision
         )
+
+
+@router.post("/api/matrix/profiles")
+def create_profile_from_standard(body: NewProfileRequest, request: Request):
+    return request.app.state.standards.create_profile_from(
+        body.base_profile_id, body.name, body.standard_revision
+    )
 
 
 @router.delete("/api/matrix/profiles/{profile_id}")

@@ -496,3 +496,164 @@ def test_pairwise_weights_are_remapped_to_the_new_profile_criteria(client):
     expected = [source["scenarios"][0]["sub"][c["id"]] for c in source["criteria"] if c["active"]]
     actual = [recalculated.sub[c["id"]] for c in fresh["criteria"]]
     assert actual == pytest.approx(expected)
+
+
+def new_type(client, name, base_profile_id="cgp-01", standard_revision=None):
+    if standard_revision is None:
+        standard_revision = client.get("/api/matrix/standard").json()["revision"]
+    return client.post(
+        "/api/matrix/profiles",
+        json={
+            "name": name,
+            "base_profile_id": base_profile_id,
+            "standard_revision": standard_revision,
+        },
+    )
+
+
+def assert_same_apart_from_ids(fresh, basis, profile_id):
+    """A comparison from the new type equals one from its basis once its own ids are mapped back."""
+    assert fresh["profile_id"] == profile_id
+    shared = ("template", "standard_snapshot")
+    for key in shared:
+        assert fresh[key] == basis[key]
+    renamed = {
+        new["id"]: old["id"] for new, old in zip(fresh["criteria"], basis["criteria"], strict=True)
+    }
+    assert all(key.startswith(f"{profile_id}:") for key in renamed)
+    renamed[profile_id] = basis["profile_id"]
+    renamed[fresh["active_scenario_id"]] = basis["active_scenario_id"]
+
+    def back(value):
+        if isinstance(value, dict):
+            return {back(key): back(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [back(item) for item in value]
+        if isinstance(value, str):
+            return "|".join(renamed.get(part, part) for part in value.split("|"))
+        return value
+
+    mapped = back({k: v for k, v in fresh.items() if k not in shared})
+    expected = {k: v for k, v in basis.items() if k not in shared}
+    for scenario in mapped["scenarios"] + expected["scenarios"]:
+        scenario.pop("name")
+    assert mapped == expected
+
+
+def test_new_type_copies_the_basis_profile_and_creates_the_same_comparison(client):
+    before = client.get("/api/matrix/standard").json()
+    response = new_type(client, "  Neue   Montagezelle ")
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert created["revision"] == before["revision"] + 1
+    assert created["name"] == "Neue Montagezelle"
+    profile_id = created["profile_id"]
+    entry = custom_entry(client, profile_id)
+    assert entry["custom"] and entry["name"] == "Neue Montagezelle"
+    stored = next(
+        p
+        for p in MatrixStandardStore(client.app.state.store.directory).snapshot().profiles
+        if p.id == profile_id
+    )
+    base = next(p for p in bundled_template().profiles if p.id == "cgp-01")
+    assert stored.base_profile_id == "cgp-01" and stored.index == base.index
+
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    basis = create_standard_project(client, "cgp-01").json()["matrix"]
+    assert fresh["scenarios"][0]["mode"] == "pairwise"
+    assert profile_id in {p["id"] for p in fresh["template"]["profiles"]}
+    assert_same_apart_from_ids(fresh, basis, profile_id)
+
+    removed = client.delete(
+        f"/api/matrix/profiles/{profile_id}?standard_revision={created['revision']}"
+    )
+    assert removed.status_code == 200, removed.text
+    assert custom_entry(client, profile_id) is None
+    assert create_standard_project(client, profile_id).status_code == 400
+
+
+def test_new_type_carries_over_the_stored_additions_of_its_basis(client):
+    project = create_standard_project(client).json()
+    base = f"/api/projects/{project['id']}/matrix"
+    matrix = deepcopy(project["matrix"])
+    criterion = deepcopy(matrix["criteria"][0])
+    criterion.update(id="custom-service", title="Own criterion", source=[], position="Eigene")
+    matrix["criteria"].append(criterion)
+    weights = matrix["scenarios"][0]
+    group = [c for c in matrix["criteria"] if c["group_id"] == criterion["group_id"]]
+    weights["mode"] = "direct"
+    weights["sub"].update({c["id"]: 1 / len(group) for c in group})
+    matrix["manual_requirements"] = [manual(criterion_ids=["custom-service"])]
+    saved = client.put(base, json=matrix)
+    assert saved.status_code == 200, saved.text
+    promoted = client.post(
+        base + "/standard",
+        json={"standard_revision": 1, "matrix_revision": saved.json()["matrix"]["revision"]},
+    )
+    assert promoted.status_code == 200, promoted.text
+
+    created = new_type(client, "Mit Ergänzungen")
+    assert created.status_code == 200, created.text
+    profile_id = created.json()["profile_id"]
+    snapshot = MatrixStandardStore(client.app.state.store.directory).snapshot()
+    requirements = snapshot.additions[profile_id].requirements
+    assert [(r.id, r.criterion_ids) for r in requirements] == [
+        ("manual-example", [f"{profile_id}:{len(matrix['criteria'])}"])
+    ]
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    basis = create_standard_project(client, "cgp-01").json()["matrix"]
+    assert basis["criteria"][-1]["id"] == "custom-service"
+    assert fresh["criteria"][-1]["title"] == "Own criterion"
+    assert fresh["scenarios"][0]["mode"] == "direct"
+    assert_same_apart_from_ids(fresh, basis, profile_id)
+
+
+def test_new_type_from_a_custom_basis_keeps_the_bundled_root(client):
+    first = save_profile(client, customised_project(client), "Erste Ableitung").json()
+    response = new_type(client, "Aus eigenem Profil", first["profile_id"])
+    assert response.status_code == 200, response.text
+    profile_id = response.json()["profile_id"]
+    stored = MatrixStandardStore(client.app.state.store.directory).snapshot().profiles
+    assert [(p.name, p.base_profile_id) for p in stored] == [
+        ("Erste Ableitung", "cgp-01"),
+        ("Aus eigenem Profil", "cgp-01"),
+    ]
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    basis = create_standard_project(client, first["profile_id"]).json()["matrix"]
+    assert_same_apart_from_ids(fresh, basis, profile_id)
+
+
+@pytest.mark.parametrize(
+    "base_profile_id,root", [("cgp-13-pruefstation", "cgp-13"), ("cgp-05", "cgp-05")]
+)
+def test_new_type_from_other_bundled_bases_keeps_their_root(client, base_profile_id, root):
+    response = new_type(client, "Andere Basis", base_profile_id)
+    assert response.status_code == 200, response.text
+    profile_id = response.json()["profile_id"]
+    stored = MatrixStandardStore(client.app.state.store.directory).snapshot().profiles
+    assert [(p.id, p.base_profile_id) for p in stored] == [(profile_id, root)]
+    fresh = create_standard_project(client, profile_id).json()["matrix"]
+    basis = create_standard_project(client, base_profile_id).json()["matrix"]
+    assert_same_apart_from_ids(fresh, basis, profile_id)
+
+
+@pytest.mark.parametrize(
+    "name,base_profile_id,revision",
+    [
+        ("", "cgp-01", None),
+        ("   ", "cgp-01", None),
+        ("x" * 121, "cgp-01", None),
+        (" 00_general ", "cgp-01", None),
+        ("vorhandener \t typ", "cgp-01", None),
+        ("Neu", "unknown", None),
+        ("Neu", "", None),
+        ("Neu", "cgp-01", 1),
+    ],
+)
+def test_invalid_new_type_requests_store_nothing(client, name, base_profile_id, revision):
+    assert new_type(client, "Vorhandener Typ").status_code == 200
+    before = client.get("/api/matrix/standard").json()
+    response = new_type(client, name, base_profile_id, revision)
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"]
+    assert client.get("/api/matrix/standard").json() == before

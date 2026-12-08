@@ -103,6 +103,21 @@
   margin-left: 12px;
   font-size: var(--font-meta);
 }
+.new-machine-type {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.new-machine-type h3 {
+  margin: 0 0 4px;
+}
+.new-machine-type-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-top: 12px;
+}
 .manual-requirements .section-heading {
   display: flex;
   flex-wrap: wrap;
