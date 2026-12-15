@@ -1,6 +1,8 @@
 import io
+import json
 import warnings
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -195,6 +197,22 @@ def test_score_warnings_are_exported_alongside_numeric_points():
     assert "Servicefrist muss geklärt werden." in sheet["F8"].value
     # A note on a score is information, not a reason to keep the result provisional.
     assert "Vorläufig" not in sheet["E4"].value
+
+
+def test_excel_and_kriterienmatrix_share_the_same_reason_text():
+    # scoreExplanation.test.tsx checks the app against this same file.
+    root = Path(__file__).resolve().parents[4]
+    fixture = root / "frontend/src/features/decision/scoreExplanations.fixture.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))
+    project = evaluated_project(supplier_count=len(cases))
+    first = project.matrix.criteria[0].id
+    scores = [s for s in project.matrix.scores if s.criterion_id == first]
+    for score, case in zip(scores, cases, strict=True):
+        for field, value in case["score"].items():
+            setattr(score, field, value)
+    sheet = read(evaluation_workbook(project))["06_Evaluation"]
+    for column, case in zip(("F", "H", "J"), cases, strict=True):
+        assert sheet[f"{column}8"].value == case["text"]
 
 
 def test_analysis_must_results_fill_the_template_without_a_manual_release():

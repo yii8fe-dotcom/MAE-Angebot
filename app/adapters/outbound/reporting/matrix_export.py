@@ -159,7 +159,7 @@ def append_matrix_sheets(book, project, write, style):
                     contribution.points if contribution else None,
                     contribution.contribution if contribution else None,
                     review.confirmed if review else False,
-                    "\n".join([review.rationale, *review.warnings]).strip() if review else "",
+                    review.explanation if review else "",
                     "\n".join(f"{s.sheet}!{s.cell}" for s in criterion.source) if first else "",
                 ],
             )

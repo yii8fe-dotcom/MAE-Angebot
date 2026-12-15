@@ -329,11 +329,8 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
                     reviews.get((supplier.id, criterion.id)) if supplier and criterion else None
                 )
                 points = review.points if review else None
-                reason = review.rationale if review else ""
-                if review:
-                    reason = "\n".join([reason, *getattr(review, "warnings", [])]).strip()
                 sheet.set(f"{column}{row}", points)
-                sheet.set(f"{reason_column}{row}", reason or None)
+                sheet.set(f"{reason_column}{row}", (review.explanation or None) if review else None)
                 if criterion and criterion.id in summary.comparison_criterion_ids:
                     comparison_terms.append(f"{column}{row}*$U{row}*$D{heading}*100")
                     comparison_checks.append(f"NOT(ISNUMBER({column}{row}))")
@@ -409,13 +406,7 @@ def _evaluation(sheet, matrix, scenario, project, summary, groups):
             texts = [(criterion.title, 25), (criterion.explanation, 25)]
             for supplier in project.suppliers:
                 review = reviews.get((supplier.id, criterion.id))
-                texts.append(
-                    (
-                        (review.rationale if review else "")
-                        + ("\n" + "\n".join(getattr(review, "warnings", [])) if review else ""),
-                        38,
-                    )
-                )
+                texts.append((review.explanation if review else "", 38))
             sheet.fit_row(HEADERS[group_index] + 2 + offset, texts)
 
 

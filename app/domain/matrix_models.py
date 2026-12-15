@@ -81,6 +81,11 @@ class ScoreReview(MatrixModel):
     manual: bool = False
     warnings: list[str] = Field(default_factory=list)
 
+    @property
+    def explanation(self) -> str:
+        """The exported reason; the app's Kriterienmatrix shows the same text."""
+        return "\n".join([self.rationale, *self.warnings]).strip()
+
 
 class MandatoryReview(MatrixModel):
     supplier_id: str

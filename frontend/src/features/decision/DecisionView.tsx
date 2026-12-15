@@ -26,6 +26,7 @@ import {
   configurationProblems,
   matrixStamp,
   missingBestHint,
+  scoreExplanation,
   scoreLabel,
   normalizeDirectScenario,
   withValidMandatoryReviews,
@@ -707,10 +708,8 @@ export function DecisionView({
                                   {scoreLabel(contribution.confirmed ?? score?.confirmed, score?.manual)}
                                 </small>
                               )}
-                              {!!score?.warnings?.length && (
-                                <ul className="decision-warnings">
-                                  {score.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-                                </ul>
+                              {score && scoreExplanation(score) && (
+                                <p className="score-explanation">{scoreExplanation(score)}</p>
                               )}
                               <small>
                                 Beitrag: {number(contribution?.contribution)} ·

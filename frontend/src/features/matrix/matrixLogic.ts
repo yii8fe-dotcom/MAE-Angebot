@@ -18,6 +18,11 @@ export function scoreLabel(confirmed?: boolean, manual?: boolean) {
   return confirmed ? "Manuell geprüft" : manual ? "Manuell korrigiert" : "KI-Bewertung";
 }
 
+/** The reason for the points, the same text as `ScoreReview.explanation` writes into the Excel. */
+export function scoreExplanation(score: ScoreReview) {
+  return [score.rationale, ...score.warnings ?? []].join("\n").trim();
+}
+
 export function configurationProblems(config: MatrixConfiguration, saved?: MatrixConfiguration | null): string[] {
   const problems: string[] = [];
   const cellKey = (score: ScoreReview) => JSON.stringify([score.criterion_id, score.supplier_id]);
