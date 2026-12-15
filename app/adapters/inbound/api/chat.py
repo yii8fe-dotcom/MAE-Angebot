@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 
+from app.adapters.outbound.reporting.chat_answer_pdf import chat_answer_pdf
 from app.application.chat.chat import ChatRequest
 from app.application.chat.chat_context import source_key
 
@@ -33,3 +35,18 @@ async def chat_message(project_id: str, body: ChatRequest, request: Request):
 async def cancel_message(project_id: str, message_id: str, request: Request):
     request.app.state.store.get(project_id)
     return await request.app.state.chat.cancel(project_id, message_id)
+
+
+@router.get("/api/projects/{project_id}/chat/messages/{message_id}/pdf")
+def chat_message_pdf(project_id: str, message_id: str, request: Request):
+    project = request.app.state.store.get(project_id)
+    chats = request.app.state.chat.chats
+    message = chats.message(project_id, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Chatantwort nicht gefunden.")
+    revision = chats.conversation(project_id, message["conversation_id"])["revision"]
+    return Response(
+        chat_answer_pdf(project.name, revision, message),
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="MAE-Chatantwort.pdf"'},
+    )

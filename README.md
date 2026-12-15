@@ -277,6 +277,8 @@ Modell, Effort und Kontext stammen aus **Copilot verbinden** und lassen sich auc
 
 Der Chat verändert keine Analysewerte. Er verfügt ausschließlich über zwei selbst definierte Lesefunktionen zum Suchen und Lesen der gespeicherten Dokumentabschnitte, Anforderungen, Bewertungen und Matrixdaten dieses Vergleichs. Dateisystem-, Shell- und MCP-Tools bleiben gesperrt. Jedes veröffentlichte Quellenzitat muss in einem tatsächlich gelesenen Abschnitt nachweisbar sein. Vorschläge und Lieferantennachrichten bleiben Entwürfe.
 
+Jede abgeschlossene Antwort lässt sich über **Als PDF herunterladen** einzeln exportieren. Das PDF enthält Frage, Antwort, gespeicherte Änderungen und Quellen; Überschriften, Listen und Tabellen werden formatiert. Es entsteht lokal, ohne weitere KI-Anfrage. Symbole, die der PDF-Schrift fehlen, erscheinen als Text, zum Beispiel ✅ als „[Ja]“.
+
 Verläufe liegen separat in `analysis-chats.sqlite3` im Datenordner und bleiben nach einem Serverneustart erhalten. Jeder Chat gehört zu einer bestimmten Prüfversion; ältere Verläufe bleiben lesbar, während **Neuer Chat** die aktuelle Datengrundlage verwendet. Überschreitet der vollständige Verlauf das Kontextbudget, fordert die App einen neuen Chat oder ein größeres verfügbares Kontextfenster an. Sie schneidet keine alten Nachrichten still ab.
 
 ## Aufbau
