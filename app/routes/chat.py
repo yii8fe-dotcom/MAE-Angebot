@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request
 
-from ..chat import ChatRequest
-from ..chat_context import source_key
+from ..conversations.context import source_key
+from ..conversations.service import ChatRequest
 
 router = APIRouter()
 

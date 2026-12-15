@@ -9,6 +9,7 @@ data = [
     (str(root / "web"), "web"),
     (str(root / "public"), "public"),
     (str(root / "config" / "standard-matrix.json"), "config"),
+    (str(root / "config" / "dedicated-profiles.json"), "config"),
     (str(root / "config" / "evaluation-template"), "config/evaluation-template"),
     (str(inputs / "copilot-runtime"), "copilot-runtime"),
     (str(inputs / "runtime-manifest.json"), "."),
@@ -19,7 +20,7 @@ hidden = collect_submodules("uvicorn")
 # Written by scripts/build_windows.py from the release tag; imported lazily.
 if (root / "app" / "_release.py").is_file():
     hidden.append("app._release")
-for package in ("copilot", "pypdfium2", "pypdfium2_raw"):
+for package in ("copilot", "pypdfium2", "pypdfium2_raw", "reportlab"):
     package_data, package_binaries, package_hidden = collect_all(package)
     data += package_data
     binaries += package_binaries

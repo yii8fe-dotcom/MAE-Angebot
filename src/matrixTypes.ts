@@ -30,6 +30,7 @@ export type MaterialProfile = {
   id: string;
   name: string;
   criteria: Criterion[];
+  mandatory?: MandatoryCriterion[] | null;
   [key: string]: unknown;
 };
 export type MatrixTemplate = {
@@ -107,7 +108,7 @@ export type StandardPromotion = {
 export type MandatoryReview = {
   supplier_id: string;
   mandatory_id: string;
-  status: "fulfilled" | "not_fulfilled" | "unclear";
+  status: "fulfilled" | "not_fulfilled" | "not_evidenced" | "unclear";
   rationale: string;
   confirmed: boolean;
 };

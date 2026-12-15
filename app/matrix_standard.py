@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .decision import validate_weights
+from .dedicated_profiles import dedicated_profiles
 from .matrix_import import create_configuration
 from .matrix_models import MatrixTemplate, ProfileAdditions, StandardSnapshot
 from .paths import resource_root
@@ -16,11 +17,20 @@ STANDARD_FILE = resource_root() / "config" / "standard-matrix.json"
 
 @lru_cache(maxsize=1)
 def _bundled_template():
-    return MatrixTemplate.model_validate_json(STANDARD_FILE.read_text(encoding="utf-8"))
+    template = MatrixTemplate.model_validate_json(STANDARD_FILE.read_text(encoding="utf-8"))
+    template.profiles.extend(dedicated_profiles(template.profiles))
+    return template
 
 
 def bundled_template():
     return _bundled_template().model_copy(deep=True)
+
+
+def _without_dedicated(template):
+    """Older projects predate dedicated profiles; they can still extend the standard."""
+    return template.model_copy(
+        update={"profiles": [p for p in template.profiles if p.base_profile_id is None]}
+    )
 
 
 def standard_configuration(template, snapshot, profile_id):
@@ -144,7 +154,9 @@ class MatrixStandardStore:
         return standard_configuration(bundled_template(), snapshot, profile_id)
 
     def _promotion(self, matrix, snapshot):
-        if not matrix.standard_snapshot or matrix.template != bundled_template():
+        if not matrix.standard_snapshot or _without_dedicated(
+            matrix.template
+        ) != _without_dedicated(bundled_template()):
             raise ValueError(
                 "Nur Vergleiche mit der hinterlegten Standardvorlage können sie ergänzen."
             )

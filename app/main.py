@@ -6,14 +6,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .chat import AnalysisChat
-from .chat_store import ChatStore
+from .conversations import AnalysisChat, ChatStore
 from .demo import create_demo
 from .desktop_bridge import router as desktop_router
 from .diagnostics import flush_diagnostics
-from .documents import MAX_FILE_BYTES
+from .document_io.documents import MAX_FILE_BYTES
 from .engine import Engine
-from .matrix_standard import MatrixStandardStore
+from .matrix.matrix_standard import MatrixStandardStore
 from .portable_run import open_store
 from .routes import analysis, chat, connection, documents, downloads, matrix, projects
 from .store import ROOT

@@ -9,6 +9,7 @@ export function NumericField({
   value,
   onChange,
   percent = false,
+  displayPrecision = 8,
   max,
   min = 0,
   step = "any",
@@ -17,6 +18,7 @@ export function NumericField({
   value: number | null | undefined;
   onChange: (value: number | null) => void;
   percent?: boolean;
+  displayPrecision?: number;
   max?: number;
   min?: number;
   step?: number | "any";
@@ -30,7 +32,9 @@ export function NumericField({
         max={max}
         step={step}
         value={
-          value == null ? "" : Number((value * (percent ? 100 : 1)).toFixed(8))
+          value == null
+            ? ""
+            : Number((value * (percent ? 100 : 1)).toFixed(displayPrecision))
         }
         placeholder="Nicht gesetzt"
         onChange={(e) =>

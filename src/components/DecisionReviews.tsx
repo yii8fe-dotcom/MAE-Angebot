@@ -187,6 +187,7 @@ export function DecisionReviews({
                   <option value="unclear">Ungeklärt</option>
                   <option value="fulfilled">Erfüllt</option>
                   <option value="not_fulfilled">Nicht erfüllt</option>
+                  <option value="not_evidenced">Nicht belegt</option>
                 </select>
               </label>
               <label className="compact-field">

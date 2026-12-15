@@ -6,8 +6,8 @@ from fastapi.responses import Response
 from ..connection_trace import recent as recent_connection_checks
 from ..demo import create_demo
 from ..diagnostics import export_diagnostics
-from ..evaluation_export import evaluation_workbook
-from ..exports import catalog_workbook, export_workbook, sample_zip
+from ..reporting.evaluation_export import evaluation_workbook
+from ..reporting.exports import catalog_workbook, export_workbook, sample_zip
 from ..project_view import comparison_diagnostics
 
 router = APIRouter()

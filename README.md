@@ -151,6 +151,11 @@ Ein frischer GitHub-Download enthält die fertige Oberfläche. Für einen manuel
 
 Die maximal erreichbare technische Summe ist **1000 = 100 × Summe(Punkte × Hauptgewicht × Untergewicht)**, genau wie in der Excel-Vorlage. Das Ergebnis ist vollständig, sobald alle gewichteten Kriterien Punkte haben, jede Kriterienzeile eine 10 enthält und die Analyse ohne Verarbeitungsfehler durchlaufen ist; eine manuelle Freigabe ist nicht nötig. Muss-Anforderungen werden aus dem Analyseergebnis beurteilt: Ein laut Angebot nicht erfüllter Muss-Punkt wird beim Lieferanten markiert („Muss-Hinweis“), der Lieferant bleibt aber in der Rangfolge. Ausgeschlossen wird nur bei einem manuell bestätigten Verstoß. Muss-Hinweise werden je Lieferant in einer Zeile zusammengefasst. Höhere Punktesummen stehen vorn; Gleichstände erhalten denselben Rang. Fehlende Werte bleiben offen. Der technische Malus aus `06_Evaluation` bleibt erhalten; gleiche Punktesummen beziehungsweise ein einzelner Lieferant erhalten Malus null.
 
+Im Analyse-Chat lässt sich jede abgeschlossene Antwort über **Als PDF herunterladen**
+einzeln exportieren. Das PDF enthält die Frage, die Antwort, gespeicherte Änderungen
+und die zugehörigen Quellen; Überschriften, Listen und Tabellen werden formatiert. Der Export erfolgt
+lokal und benötigt eine geeignete Unicode-Schrift auf dem Rechner.
+
 Referenzen, Angebote und spätere Anlagen können als **PDF, Markdown (.md), TXT oder
 Word (.docx)** hochgeladen werden, jeweils bis zu 50 MB. Markdown und TXT werden
 als Text eingelesen; bei Word werden Absätze und Tabellen aus dem Dokumentinhalt

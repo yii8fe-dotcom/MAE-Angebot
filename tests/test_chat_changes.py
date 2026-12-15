@@ -6,7 +6,7 @@ import pytest
 from test_scoring import project_fixture
 
 from app.catalogue_comparison import current_human_review, output_receipt, pair_key
-from app.chat_changes import (
+from app.conversations.changes import (
     ChangeError,
     ChangeRequest,
     OutdatedChange,
@@ -14,7 +14,7 @@ from app.chat_changes import (
     instructed,
 )
 from app.evidence_models import ComparisonReceipt
-from app.matrix_models import ScoreReview
+from app.matrix.matrix_models import ScoreReview
 from app.models import ConditionResult
 from app.store import ProjectStore
 

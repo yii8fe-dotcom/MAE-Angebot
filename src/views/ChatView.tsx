@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, BookOpen, LoaderCircle, PencilLine, Plus, Settings2, Square } from "lucide-react";
-import { api } from "../api";
+import { ArrowUp, BookOpen, Download, LoaderCircle, PencilLine, Plus, Settings2, Square } from "lucide-react";
+import { api, errorMessage } from "../api";
 import { updateSession, useSessionState } from "../sessionState";
 import type { ChatMessage, ChatState } from "../chatTypes";
 import { ChatAnswerText } from "../components/ChatAnswerText";
@@ -24,6 +24,7 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
   latestQuestion.current = question;
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [source, setSource] = useState<{ doc: Doc; page: number } | null>(null);
   const [pendingRequest, setPendingRequest] = useSessionState<{ key: string; id: string } | null>(`chat:${project.id}:request`, null);
   const messageArea = useRef<HTMLDivElement | null>(null);
@@ -156,6 +157,32 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
     finally { setPosting(false); }
   }
 
+  async function downloadAnswer(message: ChatMessage) {
+    setExporting(message.id);
+    setError("");
+    try {
+      const response = await fetch(`${base}/messages/${encodeURIComponent(message.id)}/pdf`);
+      if (!response.ok) {
+        let detail: unknown;
+        try { detail = (await response.json()).detail; } catch { /* Non-JSON server error. */ }
+        throw new Error(errorMessage(detail) ?? "Die PDF-Datei konnte nicht erstellt werden.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "MAE-Chatantwort.pdf";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Die PDF-Datei konnte nicht erstellt werden.");
+    } finally { setExporting(null); }
+  }
+
   return (
     <section className="chat-panel" aria-label="Freier Analyse-Chat">
       <div className="chat-toolbar">
@@ -182,7 +209,10 @@ export function ChatView({ state, project }: { state: ComparisonController; proj
         </div>}
         {messages.map(message => <div key={message.id} className="chat-turn">
           <article className="chat-question" aria-label="Deine Frage"><p>{message.question}</p></article>
-          <article className="chat-answer"><div className="chat-answer-label"><strong>GitHub Copilot</strong><span>{message.model} · {effortLabel(message.reasoning_effort)}</span></div>
+          <article className="chat-answer"><div className="chat-answer-label"><strong>GitHub Copilot</strong><span>{message.model} · {effortLabel(message.reasoning_effort)}</span>
+            {message.status === "completed" && !!message.answer && <button type="button" className="text-button chat-pdf" disabled={exporting !== null}
+              onClick={() => void downloadAnswer(message)}><Download size={15} /> {exporting === message.id ? "PDF wird erstellt …" : "Als PDF herunterladen"}</button>}
+          </div>
             {message.status === "running" ? <>
                 {message.partial && <ChatAnswerText text={message.partial} streaming />}
                 {(message.activity || !message.partial) && <p className="chat-working"><LoaderCircle className="spin" size={17} /> {message.activity ?? "Copilot antwortet …"}</p>}

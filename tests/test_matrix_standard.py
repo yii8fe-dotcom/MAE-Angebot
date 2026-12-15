@@ -46,7 +46,7 @@ def manual(identifier="manual-example", **kwargs):
 
 def test_bundled_profiles_create_independent_projects_without_excel(client):
     catalogue = client.get("/api/matrix/standard").json()
-    assert len(catalogue["profiles"]) == 13
+    assert len(catalogue["profiles"]) == 15
     assert catalogue["source"] == "CGP_ohne_TCO_Decision_Risk(1).xlsx"
     for profile in catalogue["profiles"]:
         response = create_standard_project(client, profile["id"])
@@ -64,7 +64,7 @@ def test_bundled_profiles_create_independent_projects_without_excel(client):
         assert original.json()["template"]["sha256"] == bundled_template().sha256
     template = bundled_template()
     template.profiles.clear()
-    assert len(bundled_template().profiles) == 13
+    assert len(bundled_template().profiles) == 15
 
 
 def test_creation_accepts_project_weights_without_changing_standard_or_other_projects(client):

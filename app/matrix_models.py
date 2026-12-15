@@ -22,6 +22,8 @@ class CellSource(MatrixModel):
 
 class Criterion(MatrixModel):
     id: str
+    # Stable machine key of profiles defined in config/dedicated-profiles.json.
+    key: str = ""
     profile_id: str
     position: str
     group_id: str
@@ -34,13 +36,6 @@ class Criterion(MatrixModel):
     rubric: str = ""
     rubric_default_version: str | None = None
     requirement_ids: list[str] = Field(default_factory=list)
-
-
-class MaterialProfile(MatrixModel):
-    id: str
-    name: str
-    index: int
-    criteria: list[Criterion]
 
 
 class WeightRules(MatrixModel):
@@ -61,9 +56,21 @@ class WeightScenario(MatrixModel):
 
 class MandatoryCriterion(MatrixModel):
     id: str
+    key: str = ""
     title: str
     source: list[CellSource] = Field(default_factory=list)
     active: bool = True
+
+
+class MaterialProfile(MatrixModel):
+    id: str
+    name: str
+    index: int
+    criteria: list[Criterion]
+    # Set only for dedicated copies of a bundled profile; the base profile stays untouched.
+    base_profile_id: str | None = None
+    weights: WeightScenario | None = None
+    mandatory: list[MandatoryCriterion] | None = None
 
 
 class ScoreReview(MatrixModel):
@@ -80,7 +87,7 @@ class ScoreReview(MatrixModel):
 class MandatoryReview(MatrixModel):
     supplier_id: str
     mandatory_id: str
-    status: Literal["fulfilled", "not_fulfilled", "unclear"] = "unclear"
+    status: Literal["fulfilled", "not_fulfilled", "not_evidenced", "unclear"] = "unclear"
     rationale: str = ""
     confirmed: bool = False
 
