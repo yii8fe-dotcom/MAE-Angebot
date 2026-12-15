@@ -244,3 +244,25 @@ export const readerLabels = {
   copilot_vision: "Copilot · visuelles Lesen",
   pdf_extractor: "Lokaler PDF-Extractor",
 };
+
+/** Sums of what Copilot reported; cache is part of the input, reasoning part of the output. */
+export type TokenTotals = {
+  calls: number;
+  incomplete_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  /** AI Credits, the unit Copilot is billed in; null when Copilot reported none. */
+  credits: number | null;
+  credit_calls: number;
+  areas: { area: string; calls: number; total_tokens: number; credits: number | null }[];
+};
+export type TokenUsageSummary = {
+  available: boolean;
+  since: string | null;
+  comparison: TokenTotals | null;
+  today: TokenTotals | null;
+  month: TokenTotals | null;
+};

@@ -269,6 +269,14 @@ uv run python scripts/evaluate_mapping.py --live --models gpt-5.6-luna --effort 
 
 Der Befehl sendet ausdrücklich die synthetischen Testfälle über das konfigurierte Copilot-Konto. Modellnamen müssen dort verfügbar sein. Ohne `--live` lässt sich dieselbe Bewertungslogik mit `--predictions` offline verwenden. Kosten können aus beobachtetem Verbrauch und dem kontospezifischen Preiskatalog geschätzt werden; sie sind keine Rechnung.
 
+## Copilot-Verbrauch
+
+Die Seitenleiste zeigt in jeder Ansicht, wie viele **AI Credits** GitHub Copilot für den ausgewählten Vergleich gemeldet hat: Seiten lesen, Analyse und Chat, einschließlich Korrekturen und Wiederholungen. In dieser Einheit rechnet GitHub Copilot ab; [1 AI Credit entspricht 0,01 US-Dollar](https://docs.github.com/en/copilot/concepts/billing-and-usage/organizations-and-enterprises/billing). Wie viele Credits ein Token kostet, hängt vom Modell ab und davon, ob es Eingabe, Cache oder Ausgabe ist. Meldet Copilot für einen Zugang keine Credits, zeigt die Seitenleiste stattdessen Token.
+
+Ein Klick öffnet Gegenwert, Token und Aufteilung sowie den Verbrauch von heute und diesem Monat; dort zählt auch der Verbindungstest mit. Der Monat beginnt wie das Kontingent von GitHub am Ersten um 00:00 Uhr UTC. Gezählt wird nur MAE auf diesem Computer, nicht die Copilot-Nutzung in anderen Programmen. Der Gegenwert ist der Listenwert, auch wenn die Credits im Tarif enthalten sind; maßgeblich ist die Abrechnung von GitHub.
+
+Die Zahl steigt, sobald ein Modellaufruf endet. Es werden nur gemeldete Werte gezählt, keine Schätzungen. Frühere Analysen werden nicht nachgetragen. Die Zahlen liegen in `copilot-usage.sqlite3` im Datenordner, ohne Prompts, Antworten oder Dokumentnamen.
+
 ## Freier Chat nach der Analyse
 
 Nach einer abgeschlossenen Analyse öffnet **Analyse-Chat** in der Seitenleiste einen freien Chat über diesen Vergleich. Fragen können Unterschiede, Anforderungen, Belege, offene Punkte und die berechnete Entscheidung betreffen. Rückfragen beziehen den vollständigen bisherigen Verlauf ein. **Quellen prüfen** zeigt verifizierte Originalzitate; bei Dokumentbelegen lässt sich die Quelle öffnen. **Antwort stoppen** bricht eine laufende Antwort ab und erhält die Frage zum erneuten Bearbeiten.

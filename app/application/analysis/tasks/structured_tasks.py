@@ -37,6 +37,7 @@ from app.application.analysis.tasks.task_prompts import (
     prompt_schema,
 )
 from app.application.ports import model_provider
+from app.application.token_meter import usage_meter
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
 from app.domain.model_policy import session_options, task_timeout
 from app.domain.processing_issues import deferred_response, issue_key, note_issue, resolve_issue
@@ -110,6 +111,7 @@ async def isolated_json_call(
     session = None
     pending_error = None
     usage_events = 0
+    meter = usage_meter("connection_test" if task == "connection_test" else "analysis")
     if usage is not None:
         # Usage totals may include earlier attempts; response size belongs to this call.
         usage["response_tokens"] = None
@@ -119,6 +121,7 @@ async def isolated_json_call(
         nonlocal usage_events
         call.on_sdk_event(event)
         live.on_sdk_event(event)
+        meter(event)
         if (
             usage is None
             or getattr(getattr(event, "type", None), "value", getattr(event, "type", None))

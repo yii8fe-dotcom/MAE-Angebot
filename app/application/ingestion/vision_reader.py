@@ -26,6 +26,7 @@ from app.application.analysis.tasks.task_failures import (
     transient_error,
 )
 from app.application.ports import document_reader, model_provider
+from app.application.token_meter import usage_meter
 from app.domain.model_policy import task_timeout
 from app.domain.models import Section
 from app.infrastructure.budgeting import MAX_CALL_INPUT_BYTES, BudgetExceededError
@@ -327,6 +328,7 @@ async def _read_visual_once(
     session = None
     pending_error = None
     provider_pending = True
+    meter = usage_meter("reading")
     timeout = task_timeout(reasoning_effort, vision=True, task="document_reading")
     with (
         operation(
@@ -350,6 +352,7 @@ async def _read_visual_once(
         def on_event(event):
             call.on_sdk_event(event)
             live.on_sdk_event(event)
+            meter(event)
 
         try:
             with operation("session.create"):

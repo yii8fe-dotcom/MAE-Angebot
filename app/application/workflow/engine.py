@@ -13,6 +13,7 @@ from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import document_reader, model_provider
+from app.application.token_meter import usage_scope
 from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
 from app.domain.model_policy import resolve_budgets, session_options
@@ -336,6 +337,7 @@ class Engine:
             return await self._run_impl(project)
         with (
             live_run(project),
+            usage_scope(project.id, project.run.id),
             diagnostic_run(
                 self.store.directory,
                 project.id,

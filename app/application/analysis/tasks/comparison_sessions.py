@@ -27,6 +27,7 @@ from app.application.analysis.tasks.task_failures import (
 )
 from app.application.analysis.tasks.task_prompts import prompt_schema
 from app.application.ports import model_provider
+from app.application.token_meter import usage_meter
 from app.domain.evidence_models import ComparisonBatchResponse, ComparisonSessionRecord, EvidenceJob
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.diagnostics.diagnostics import job_scope, operation, record, record_failure
@@ -229,7 +230,11 @@ class SupplierConversation:
     async def _open(self):
         from copilot.generated.rpc import PermissionDecisionReject
 
+        # For the whole session: usage may arrive after its call has ended.
+        meter = usage_meter("analysis")
+
         def on_event(event):
+            meter(event)
             if self._event_sink:
                 self._event_sink(event)
 
