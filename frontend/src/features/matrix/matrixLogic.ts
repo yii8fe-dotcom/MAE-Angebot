@@ -1,4 +1,4 @@
-import { groupNames, type Criterion, type MatrixConfiguration, type ScoreReview, type WeightScenario } from "../../api/matrixTypes";
+import { groupNames, type Criterion, type MatrixConfiguration, type ScoreReview, type WeightAdviceItem, type WeightScenario } from "../../api/matrixTypes";
 
 /** Same id set as the backend: overall must checks plus must criteria without mapped requirements. */
 export function withValidMandatoryReviews(config: MatrixConfiguration): MatrixConfiguration {
@@ -104,6 +104,42 @@ export function weightProblems(scenario: WeightScenario, criteria: Criterion[]):
   if ((scenario.main.supplier ?? 0) + 1e-8 < scenario.rules.supplier_min)
     problems.push(`Lieferantenbewertung: Die Vorlagenregel verlangt mindestens ${scenario.rules.supplier_min * 100} %.`);
   return problems;
+}
+
+export function followsAdvice(scenario: WeightScenario, item: WeightAdviceItem) {
+  return Math.abs((scenario.sub[item.criterion_id] ?? -1) - item.suggested_weight) < 1e-9;
+}
+
+/** Puts one suggested weight into its group; the group keeps 100 %.
+ *  The other suggested criteria make room first, so criteria without a suggestion keep
+ *  their weight and accepting one by one ends at the same weights as accepting all. */
+export function applyAdvice(
+  scenario: WeightScenario,
+  criteria: Criterion[],
+  items: WeightAdviceItem[],
+  id: string,
+): WeightScenario {
+  const target = items.find(i => i.criterion_id === id)!.suggested_weight;
+  const group = criteria.find(c => c.id === id)!.group_id;
+  const others = criteria.filter(c => c.active && c.group_id === group && c.id !== id).map(c => c.id);
+  const weight = (key: string) => scenario.sub[key] ?? 0;
+  const open = items.filter(i => others.includes(i.criterion_id) && !followsAdvice(scenario, i)).map(i => i.criterion_id);
+  const unsuggested = others.filter(key => !items.some(i => i.criterion_id === key));
+  const total = others.reduce((sum, key) => sum + weight(key), 0);
+  const missing = 1 - target - total;
+  if (Math.abs(missing) < 1e-12) return { ...scenario, mode: "direct", sub: { ...scenario.sub, [id]: target } };
+  const room = [open, unsuggested, others].find(keys => {
+    const sum = keys.reduce((n, key) => n + weight(key), 0);
+    return sum > 0 && sum + missing >= -1e-9;
+  });
+  if (!room) return scenario;
+  const before = room.reduce((sum, key) => sum + weight(key), 0);
+  const sub = { ...scenario.sub, [id]: target };
+  for (const key of room) sub[key] = Math.max(0, weight(key) * (before + missing) / before);
+  // A neighbour that lands on its own suggestion takes the exact value, without float dust.
+  for (const item of items)
+    if (room.includes(item.criterion_id) && followsAdvice({ ...scenario, sub }, item)) sub[item.criterion_id] = item.suggested_weight;
+  return { ...scenario, mode: "direct", sub };
 }
 
 /** Explicit preview action only: unknown inputs are never filled in. */

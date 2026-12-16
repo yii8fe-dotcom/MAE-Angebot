@@ -18,7 +18,7 @@ app/
 │   ├── workflow/      Start, Pause, Fortsetzung eines Vergleichs
 │   ├── analysis/      Quellenpakete, Prompts, Modellaufgaben, Pipeline-Stufen
 │   ├── ingestion/     Seiten und Bilder lesen
-│   ├── evaluation/    Punktvorschläge
+│   ├── evaluation/    Punkt- und Gewichtungsvorschläge
 │   └── chat/          Analyse-Chat
 ├── adapters/
 │   ├── inbound/       treiben die Anwendung: api/ (HTTP), desktop/ (Windows-Programm)

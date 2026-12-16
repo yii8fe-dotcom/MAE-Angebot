@@ -5,6 +5,7 @@ import {
   Download,
   LoaderCircle,
   Save,
+  Sparkles,
   TriangleAlert,
 } from "lucide-react";
 import { api } from "../../api/api";
@@ -16,6 +17,7 @@ import type {
   ProfilePreview,
   WeightScenario,
 } from "../../api/matrixTypes";
+import { WeightAdvicePanel } from "../matrix/WeightAdvicePanel";
 import { MatrixConfigEditor } from "../matrix/MatrixConfigEditor";
 import { DecisionReviews } from "./DecisionReviews";
 import { OutdatedScores } from "../matrix/OutdatedScores";
@@ -97,6 +99,7 @@ export function DecisionView({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [adviceWanted, setAdviceWanted] = useState(false);
   const matrix = project.matrix;
   const requirementsById = useMemo(
     () => new Map(project.requirements.map(r => [r.id, r])), [project.requirements],
@@ -257,7 +260,10 @@ export function DecisionView({
           <button
             key={id}
             className={tab === id ? "active" : ""}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setAdviceWanted(false);
+              setTab(id);
+            }}
             aria-current={tab === id ? "page" : undefined}
           >
             {title}
@@ -510,6 +516,17 @@ export function DecisionView({
             config={draft}
             onChange={edit}
             busy={!!busy}
+            advice={
+              <WeightAdvicePanel
+                key={project.id}
+                project={project}
+                config={draft}
+                disabled={!!busy || staleDraft || project.run.status === "running"}
+                onChange={edit}
+                requestNow={adviceWanted}
+                onRequested={() => setAdviceWanted(false)}
+              />
+            }
             onNormalize={() =>
               void action("weights", async () => {
                 if (!scenario) return;
@@ -657,6 +674,20 @@ export function DecisionView({
                       </ul>
                     </div>
                   ))}
+              </div>
+            )}
+            {project.run.status !== "running" && matrix.scores.some((s) => s.points != null)
+              && matrix.criteria.some((c) => c.active && c.requirement_ids.length) && (
+              <div className="advice-link">
+                <button className="button secondary" onClick={() => {
+                  setAdviceWanted(true);
+                  setTab("configuration");
+                }}>
+                  <Sparkles size={15} /> KI-Vorschlag zur Gewichtung
+                </button>
+                <span className="field-hint">
+                  Optional: Welche Kriterien sind laut Lastenheft wichtiger? Ein neuer Vorschlag braucht eine, höchstens zwei Copilot-Anfragen. Die Rangfolge ändert sich erst, wenn du Vorschläge übernimmst und speicherst.
+                </span>
               </div>
             )}
           </section>

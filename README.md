@@ -181,6 +181,23 @@ erfolgt nur auf ausdrücklichen Klick. **Vorgabewerte wiederherstellen** verwirf
 Entwurf. Änderungen gelten für den aktuellen Vergleich und werden vor dem Start
 gespeichert. Standardvorlage und andere Vergleiche behalten ihre Gewichte.
 
+**KI-Vorschlag zur Gewichtung** (Entscheidungsmatrix, Schaltfläche unter der Rangfolge
+oder Reiter **Kriterien & Gewichtung**): Das Ergebnis erscheint zuerst mit der
+eingestellten Gewichtung. Auf Wunsch beurteilt Copilot danach, welche Unterkriterien für
+das Projekt wichtiger oder weniger wichtig sind, und begründet das mit den Anforderungen
+aus dem Lastenheft. Lieferanten, Angebote und Punkte werden nicht übermittelt, damit das
+Ergebnis die Gewichte nicht beeinflusst. Die Prozentwerte berechnet die Anwendung;
+Hauptgewichte bleiben unverändert. Vorschläge gelten erst nach **Übernehmen** und
+**Änderungen speichern**. Jede Gruppe bleibt bei 100 %: Auch wenn nur ein Vorschlag
+übernommen wird, ändern sich andere Gewichte der Gruppe, zuerst die noch nicht
+übernommenen Vorschläge. Kriterien ohne zugeordnete Anforderung erhalten keinen Vorschlag
+und behalten ihr Gewicht, solange die Gewichte seit dem Vorschlag nicht anders geändert
+wurden; sonst nennt die Ansicht vor dem Übernehmen, welche sich mit ändern. Der Vorschlag
+bleibt bis zum Beenden der Anwendung erhalten und ist eine Copilot-Anfrage, bei einer
+ungültigen Antwort höchstens zwei. **Warum?** zeigt je Kriterium Grund, zugrunde liegende
+Anforderungen und die Berechnung des Anteils (Faktoren 2 · 1,5 · 1 · ⅔ · ½ je Einstufung).
+Die fachliche Qualität der Vorschläge ist noch nicht mit echten Analysen geprüft.
+
 **Evaluationsmatrix herunterladen** liefert die sieben Blätter der freigegebenen
 Excel im Original-Layout. `06_Evaluation` enthält die Lieferanten nebeneinander mit
 Punkten und Begründungen, Gruppensummen, Gesamtsumme und technischem Malus. Die
