@@ -19,6 +19,18 @@ def session_options(run, *, reader=False):
     }
 
 
+def role_choice(run, role):
+    """Model and session settings for "mapping" or "scoring"; without an own model the
+    evaluation model with its settings applies."""
+    model = getattr(run, role + "_model", None)
+    if not model:
+        return run.model, session_options(run)
+    return model, {
+        "reasoning_effort": getattr(run, role + "_reasoning_effort"),
+        "context_tier": getattr(run, role + "_context_tier"),
+    }
+
+
 def task_timeout(reasoning_effort, *, vision=False, task=None):
     """Bound maximum-effort work without cutting off long PDF/JSON reasoning.
 

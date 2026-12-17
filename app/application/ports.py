@@ -7,7 +7,7 @@ imports an adapter itself.
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from app.domain.token_usage import UsageEntry
+from app.domain.token_usage import RunStart, UsageEntry
 
 
 class ModelSession(Protocol):
@@ -71,9 +71,13 @@ class DocumentReader(Protocol):
 
 
 class UsageSink(Protocol):
-    """The local ledger for the token usage of model calls."""
+    """The local ledger for the token usage of model calls and the time of runs."""
 
     def add(self, entry: UsageEntry) -> None: ...
+
+    def start_run(self, run: RunStart) -> None: ...
+
+    def finish_run(self, run_id: str, ended_at: str, status: str, seconds: float) -> None: ...
 
 
 _model_provider: ModelProvider | None = None

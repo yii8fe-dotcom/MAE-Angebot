@@ -15,6 +15,8 @@ def test_defaults_survive_requests_without_granting_consent(client):
         "modelOptions": options,
         "readerOptions": options,
         "mappingOptions": options,
+        "scoringModel": "scoring",
+        "scoringOptions": options,
         "analysisMode": "exhaustive",
         "textConcurrency": 3,
     }
@@ -24,6 +26,23 @@ def test_defaults_survive_requests_without_granting_consent(client):
     assert client.put(url, json={**defaults, "textConcurrency": 7}).status_code == 422
     assert status()["start_defaults"] == defaults
     assert status()["profile_consent"] is False
+
+
+def test_defaults_saved_by_an_earlier_version_stay_valid(client):
+    options = {"reasoning_effort": None, "context_tier": "default"}
+    earlier = {
+        "model": "evaluation",
+        "readerModel": "",
+        "mappingModel": "mapping",
+        "modelOptions": options,
+        "readerOptions": options,
+        "mappingOptions": options,
+        "analysisMode": "catalogue_batched",
+        "textConcurrency": 1,
+    }
+    assert client.put("/api/copilot/start-defaults", json=earlier).status_code == 200
+    stored = client.get("/api/copilot/status").json()["start_defaults"]
+    assert stored == {**earlier, "scoringModel": "", "scoringOptions": options}
 
 
 def test_consent_is_explicit_revocable_and_bound_to_current_access(client, monkeypatch):

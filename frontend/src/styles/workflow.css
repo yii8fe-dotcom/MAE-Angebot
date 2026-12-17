@@ -244,3 +244,17 @@
 .trace-step dt { color: var(--text-muted); }
 .trace-step dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .trace-step dl { grid-template-columns: 1fr; } .trace-step dd { margin-bottom: var(--space-1); } }
+
+.run-measurements { margin-block: var(--space-4); }
+.run-measurements summary { cursor: pointer; font-weight: 600; padding-block: var(--space-2); }
+.run-measurements-scroll { overflow-x: auto; }
+.run-measurements table { background: var(--surface); border-collapse: collapse; font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.run-measurements th, .run-measurements td {
+  min-width: 190px;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.run-measurements th:first-child { position: sticky; left: 0; background: var(--surface); }
+.run-measurements small { display: block; font-weight: 400; overflow-wrap: anywhere; }

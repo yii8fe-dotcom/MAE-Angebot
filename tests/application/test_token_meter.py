@@ -13,7 +13,7 @@ from app.adapters.outbound.persistence.usage_store import UsageStore
 from app.application import token_meter
 from app.application.analysis.tasks.structured_tasks import isolated_json_call
 from app.application.ports import model_provider, use_usage_sink
-from app.application.token_meter import usage_meter, usage_scope
+from app.application.token_meter import measured_run, usage_meter, usage_scope
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.domain.models import StartRequest
@@ -118,6 +118,13 @@ def test_package_comparison_counts_every_call(ledger, tmp_path):
     comparison = ledger.summary(project.id)["comparison"]
     assert expected > 0 and comparison["calls"] == expected
     assert comparison["total_tokens"] == expected * 2200
+    steps = {s["step"]: s for s in ledger.runs(project.id)["outside"]}
+    assert steps == {}
+    with ledger._connect() as db:
+        kinds = {row[0] for row in db.execute("SELECT DISTINCT kind FROM calls")}
+        durations = [row[0] for row in db.execute("SELECT duration_ms FROM calls")]
+    assert kinds == {request["task"] for s in client.sessions for request in s.requests}
+    assert all(duration is not None and duration >= 0 for duration in durations)
     # Usage that arrives after its call has ended still belongs to the comparison.
     client.sessions[0].options["on_event"](usage(input_tokens=1, output_tokens=1))
     assert ledger.summary(project.id)["comparison"]["calls"] == expected + 1
@@ -177,6 +184,36 @@ def test_a_paused_and_resumed_run_adds_page_reading_and_analysis(
         for a in ledger.summary(project.id)["comparison"]["areas"]
     }
     assert areas == {"reading": (4, 4400), "analysis": (1, 110)}
+    resumed, paused = ledger.runs(project.id)["runs"]
+    assert (paused["status"], resumed["status"]) == ("paused", project.run.status)
+    assert [s["step"] for s in paused["steps"]] == ["reading"]
+    assert [s["step"] for s in resumed["steps"]] == ["reading", "mapping"]
+    assert paused["calls"] + resumed["calls"] == 5
+    assert resumed["seconds"] > 0 and resumed["settings"]["scoring"]["model"] == "test-vision"
+
+
+def test_the_time_of_a_call_is_measured_by_mae_itself(ledger):
+    class SlowClient(ReportingClient):
+        async def create_session(self, **options):
+            await asyncio.sleep(0.05)
+            return await super().create_session(**options)
+
+    async def scenario():
+        with usage_scope("a"):
+            await call(SlowClient())
+
+    asyncio.run(scenario())
+    [step] = ledger.runs("a")["outside"]
+    assert step["step"] == "mapping" and 0.05 <= step["seconds"] < 5
+
+
+def test_a_run_that_ends_with_an_error_is_never_left_running(ledger):
+    project = create_demo()
+    project.run.status = "running"
+    with pytest.raises(OSError), measured_run(project):
+        raise OSError("disk full")
+    [run] = ledger.runs(project.id)["runs"]
+    assert run["status"] == "failed" and run["seconds"] >= 0
 
 
 def test_every_round_of_every_chat_answer_counts(ledger, tmp_path, monkeypatch):

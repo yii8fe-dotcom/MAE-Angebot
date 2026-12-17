@@ -328,7 +328,7 @@ async def _read_visual_once(
     session = None
     pending_error = None
     provider_pending = True
-    meter = usage_meter("reading")
+    meter = usage_meter("reading", "vision" if system == VISION_SYSTEM else "word_image")
     timeout = task_timeout(reasoning_effort, vision=True, task="document_reading")
     with (
         operation(

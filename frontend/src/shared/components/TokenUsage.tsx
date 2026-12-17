@@ -11,18 +11,18 @@ const areaLabels: Record<string, string> = {
   connection_test: "Verbindungstest",
 };
 
-const exact = (value: number) => value.toLocaleString("de-DE");
+export const exact = (value: number) => value.toLocaleString("de-DE");
 /** GitHub bills Copilot in AI Credits; one costs 0.01 USD beyond the included allowance. */
-const USD_PER_CREDIT = 0.01;
-const decimal = (value: number) => value > 0 && value < 0.01 ? "< 0,01"
+export const USD_PER_CREDIT = 0.01;
+export const decimal = (value: number) => value > 0 && value < 0.01 ? "< 0,01"
   : value.toLocaleString("de-DE", { maximumFractionDigits: 2 });
-const dollars = (value: number) => value > 0 && value < 0.01 ? "< 0,01 $"
+export const dollars = (value: number) => value > 0 && value < 0.01 ? "< 0,01 $"
   : `${value.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 /** Exact up to 999.999, then "1,23 Mio."; the details always show exact numbers. */
 const short = (value: number) => value < 1_000_000 ? exact(value)
   : value.toLocaleString("de-DE", { notation: "compact", maximumFractionDigits: 2 });
 /** Some calls without credits make the sum a lower bound. */
-const atLeast = (totals: TokenTotals) => totals.credit_calls < totals.calls ? "mind. " : "";
+export const atLeast = (totals: Pick<TokenTotals, "calls" | "credit_calls">) => totals.credit_calls < totals.calls ? "mind. " : "";
 
 function headline(totals: TokenTotals) {
   if (!totals.calls) return "Noch kein Verbrauch";

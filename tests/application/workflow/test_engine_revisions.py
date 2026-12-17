@@ -124,6 +124,7 @@ def test_pipeline_upgrade_archives_old_results_once_and_preserves_source_bound_r
             False,
             False,
         ),
+        ({"scoring_model": "points", "scoring_reasoning_effort": "high"}, False, False),
         ({"reader_model": "another-reader"}, False, True),
         ({"model": "another-model"}, True, False),
         ({"reasoning_effort": "high"}, True, False),

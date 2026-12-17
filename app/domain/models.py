@@ -195,6 +195,14 @@ class Run(BaseModel):
     mapping_context_tokens: int = 32_000
     mapping_input_tokens: int = 4096
     mapping_output_tokens: int | None = None
+    # Only for the points of the decision matrix; None uses the evaluation model.
+    scoring_model: str | None = None
+    scoring_reasoning_effort: str | None = None
+    scoring_context_tier: Literal["default", "long_context"] = "default"
+    scoring_context_tokens: int = 32_000
+    scoring_input_tokens: int = 4096
+    scoring_output_tokens: int | None = None
+    scoring_provider_input_tokens: int | None = None
     text_concurrency: int = Field(default=1, ge=1, le=4)
     budget_strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
     input_token_factor: float = Field(default=1.0, ge=1, allow_inf_nan=False)
@@ -238,6 +246,9 @@ class StartRequest(BaseModel):
     mapping_model: str | None = Field(default=None, max_length=120)
     mapping_reasoning_effort: str | None = Field(default=None, max_length=40)
     mapping_context_tier: Literal["default", "long_context"] = "default"
+    scoring_model: str | None = Field(default=None, max_length=120)
+    scoring_reasoning_effort: str | None = Field(default=None, max_length=40)
+    scoring_context_tier: Literal["default", "long_context"] = "default"
     text_concurrency: int = Field(default=1, ge=1, le=4)
     budget_strategy: BudgetStrategy = DEFAULT_BUDGET_STRATEGY
 

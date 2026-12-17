@@ -560,7 +560,8 @@ async def propose_scores(project, client, store) -> bool:
             {"revision": project.revision, "reason": reason, "created_at": now()}
         )
         store.save(project)
-    runner = StructuredTaskRunner(project, client, store)
+    # The points may use their own model; evidence is still read by the evaluation model.
+    runner = StructuredTaskRunner(project, client, store, role="scoring")
     inputs = [
         runner.model,
         runner.options,
@@ -586,7 +587,7 @@ async def propose_scores(project, client, store) -> bool:
                 ensure_criterion_evidence,
             )
 
-            await ensure_criterion_evidence(project, runner)
+            await ensure_criterion_evidence(project, StructuredTaskRunner(project, client, store))
             inputs.append(
                 {k: v.model_dump() for k, v in project.analysis.criterion_evidence.items()}
             )

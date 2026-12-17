@@ -14,7 +14,7 @@ app/
 ├── domain/            Modelle und deterministische Regeln; kein I/O, keine Modellaufrufe
 ├── application/       Anwendungsfälle
 │   ├── ports.py       was die Anwendungsfälle von außen brauchen
-│   ├── token_meter.py meldet den Verbrauch jedes Modellaufrufs an das lokale Verzeichnis
+│   ├── token_meter.py meldet Verbrauch und Zeit jedes Modellaufrufs und Durchlaufs an das lokale Verzeichnis
 │   ├── workflow/      Start, Pause, Fortsetzung eines Vergleichs
 │   ├── analysis/      Quellenpakete, Prompts, Modellaufgaben, Pipeline-Stufen
 │   ├── ingestion/     Seiten und Bilder lesen

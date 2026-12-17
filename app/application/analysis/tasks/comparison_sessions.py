@@ -60,6 +60,7 @@ class SupplierConversation:
         # Provider output per call: (total output tokens incl. reasoning, row count).
         self.output_observations = []
         self._event_sink = None
+        self._meter = None
 
     @property
     def observed_output_per_requirement(self):
@@ -231,7 +232,7 @@ class SupplierConversation:
         from copilot.generated.rpc import PermissionDecisionReject
 
         # For the whole session: usage may arrive after its call has ended.
-        meter = usage_meter("analysis")
+        meter = self._meter = usage_meter("analysis")
 
         def on_event(event):
             meter(event)
@@ -509,6 +510,7 @@ class SupplierConversation:
                     job.provider_output_incomplete = True
 
             self._event_sink = on_event
+            self._meter.begin(kind)
             try:
                 record("job.lifecycle", disposition="new", prior_attempts=0)
                 record(

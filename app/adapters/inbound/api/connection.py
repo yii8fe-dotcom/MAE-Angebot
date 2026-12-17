@@ -42,9 +42,12 @@ class AnalysisDefaults(BaseModel):
     model: ModelId
     reader_model: ModelId
     mapping_model: ModelId
+    # Optional: preferences saved by earlier versions do not contain it.
+    scoring_model: ModelId = ""
     model_options: ModelOptions
     reader_options: ModelOptions
     mapping_options: ModelOptions
+    scoring_options: ModelOptions = ModelOptions(reasoning_effort=None, context_tier="default")
     analysis_mode: Literal["targeted", "exhaustive", "catalogue_batched"]
     text_concurrency: int = Field(ge=1, le=4)
 

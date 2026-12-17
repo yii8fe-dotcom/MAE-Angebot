@@ -48,6 +48,26 @@ export function ModelOptionsFields({ model, options, onChange, disabled, prefix 
   );
 }
 
+/** One step of the analysis that can use another model than the evaluation. */
+function OwnModelFields({ label, prefix, models, model, setModel, options, setOptions, disabled, hint }: {
+  label: string; prefix: string; models: CopilotModel[]; model: string; setModel: (id: string) => void;
+  options: ModelOptions; setOptions: (value: ModelOptions) => void; disabled: boolean; hint: string;
+}) {
+  return <>
+    <label className="compact-field">
+      <span>{label}</span>
+      <select disabled={disabled} value={model} onChange={e => setModel(e.target.value)}>
+        <option value="">Wie Bewertungsmodell</option>
+        {model && !models.some(m => m.id === model) && <option value={model}>{model} · derzeit nicht verfügbar</option>}
+        {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select>
+    </label>
+    {model && <ModelOptionsFields model={models.find(m => m.id === model)}
+      options={options} onChange={setOptions} disabled={disabled} prefix={prefix} />}
+    <p className="field-hint">{hint}</p>
+  </>;
+}
+
 export function AnalysisOptionsFields({ state, project }: { state: ComparisonController; project: Project }) {
   const { connection, model, setModel, readerModel, setReaderModel } = state;
   const disabled = !!state.busy || project.run.status === "running";
@@ -110,19 +130,12 @@ export function AnalysisOptionsFields({ state, project }: { state: ComparisonCon
       Betroffene Seiten und Bewertungen werden erneut geprüft.
     </p>
     <p className="field-hint">Das Kontextfenster gilt je Anfrage. Längere Dokumente werden abschnittsweise verarbeitet.</p>
-    <label className="compact-field">
-      <span>Modell für die Kriterienzuordnung</span>
-      <select disabled={disabled} value={state.mappingModel} onChange={e => state.setMappingModel(e.target.value)}>
-        <option value="">Wie Bewertungsmodell</option>
-        {state.mappingModel && !connection.models.some(m => m.id === state.mappingModel) && <option value={state.mappingModel}>{state.mappingModel} · derzeit nicht verfügbar</option>}
-        {state.connection.models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-      </select>
-    </label>
-    {state.mappingModel && <ModelOptionsFields
-      model={state.connection.models.find(m => m.id === state.mappingModel)}
-      options={state.mappingOptions} onChange={state.setMappingOptions}
-      disabled={disabled} prefix="mapping" />}
-    <p className="field-hint">Das Zuordnungsmodell gilt nur für die Kriterienzuordnung.</p>
+    <OwnModelFields label="Modell für die Kriterienzuordnung" prefix="mapping" models={connection.models} disabled={disabled}
+      model={state.mappingModel} setModel={state.setMappingModel} options={state.mappingOptions} setOptions={state.setMappingOptions}
+      hint="Das Zuordnungsmodell gilt nur für die Kriterienzuordnung." />
+    <OwnModelFields label="Modell für die Punktevergabe" prefix="scoring" models={connection.models} disabled={disabled}
+      model={state.scoringModel} setModel={state.setScoringModel} options={state.scoringOptions} setOptions={state.setScoringOptions}
+      hint="Es vergibt nur die Punkte der Entscheidungsmatrix. Wird nur dieses Modell geändert, bleiben die Einzelurteile erhalten." />
     <label className="compact-field">
       <span>Parallele Textaufträge</span>
       <select disabled={disabled} value={state.textConcurrency} onChange={e => state.setTextConcurrency(Number(e.target.value))}>

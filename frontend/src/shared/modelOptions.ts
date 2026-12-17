@@ -35,7 +35,8 @@ export function startModelProblem(connection: Connection, options: AnalysisDefau
       if (issue) return issue;
     }
   }
-  return options.mappingModel ? problem(options.mappingModel, options.mappingOptions, "Zuordnungsmodell") : "";
+  return (options.mappingModel && problem(options.mappingModel, options.mappingOptions, "Zuordnungsmodell"))
+    || (options.scoringModel && problem(options.scoringModel, options.scoringOptions, "Punktemodell"));
 }
 
 export const defaultModelOptions = (): ModelOptions => ({

@@ -358,6 +358,7 @@ test("a missing catalogue choice or document image capability requires correctin
   assert.equal(startModelProblem(connection, { ...options, readerModel: "vision" }, p), "");
   assert.ok(startModelProblem(connection, { ...options, model: "entfernt" }, p).includes("nicht mehr verfügbar"));
   assert.ok(startModelProblem(connection, { ...options, model: "vision", mappingModel: "entfernt" }, p).includes("Zuordnungsmodell"));
+  assert.ok(startModelProblem(connection, { ...options, model: "vision", scoringModel: "entfernt" }, p).includes("Punktemodell"));
   p.documents[0].read_complete = true;
   p.documents[0].reader_model = "alter-leser";
   assert.equal(startModelProblem(connection, { ...options, readerModel: "alter-leser" }, p), "");

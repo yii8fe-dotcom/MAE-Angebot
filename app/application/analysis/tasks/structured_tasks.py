@@ -39,7 +39,7 @@ from app.application.analysis.tasks.task_prompts import (
 from app.application.ports import model_provider
 from app.application.token_meter import usage_meter
 from app.domain.evidence_models import CitationRepairPlan, EvidenceJob
-from app.domain.model_policy import session_options, task_timeout
+from app.domain.model_policy import role_choice, task_timeout
 from app.domain.processing_issues import deferred_response, issue_key, note_issue, resolve_issue
 from app.infrastructure.budgeting import (
     BudgetExceededError,
@@ -111,7 +111,7 @@ async def isolated_json_call(
     session = None
     pending_error = None
     usage_events = 0
-    meter = usage_meter("connection_test" if task == "connection_test" else "analysis")
+    meter = usage_meter("connection_test" if task == "connection_test" else "analysis", task)
     if usage is not None:
         # Usage totals may include earlier attempts; response size belongs to this call.
         usage["response_tokens"] = None
@@ -230,24 +230,15 @@ async def isolated_json_call(
 class StructuredTaskRunner:
     def __init__(self, project, client, store, *, role="evaluation"):
         self.project, self.client, self.store = project, client, store
-        mapping = role == "mapping" and bool(project.run.mapping_model)
-        self.budget = TaskBudget.from_run(project.run, mapping=mapping)
-        self.full_budget = TaskBudget.from_run(project.run, mapping=mapping, full=True)
+        own_model = role != "evaluation" and bool(getattr(project.run, role + "_model"))
+        budget_role = role if own_model else "evaluation"
+        self.budget = TaskBudget.from_run(project.run, role=budget_role)
+        self.full_budget = TaskBudget.from_run(project.run, role=budget_role, full=True)
         self.run_id = getattr(project.run, "id", None)
         self.project_revision = getattr(project, "revision", None)
         self.role = role
         self.evaluation_model = project.run.model
-        self.model = (
-            (project.run.mapping_model or project.run.model)
-            if role == "mapping"
-            else project.run.model
-        )
-        self.options = session_options(project.run)
-        if role == "mapping" and project.run.mapping_model:
-            self.options = {
-                "reasoning_effort": project.run.mapping_reasoning_effort,
-                "context_tier": project.run.mapping_context_tier,
-            }
+        self.model, self.options = role_choice(project.run, role)
         self.settings = self._settings()
         self.used_jobs = []
         self.deferred_issues = set()
@@ -434,6 +425,13 @@ class StructuredTaskRunner:
                 "mapping_context_tokens",
                 "mapping_input_tokens",
                 "mapping_output_tokens",
+                "scoring_model",
+                "scoring_reasoning_effort",
+                "scoring_context_tier",
+                "scoring_context_tokens",
+                "scoring_input_tokens",
+                "scoring_output_tokens",
+                "scoring_provider_input_tokens",
                 "requested_input_tokens",
                 "requested_output_tokens",
                 "provider_output_tokens",

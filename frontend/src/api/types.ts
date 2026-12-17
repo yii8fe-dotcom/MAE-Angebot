@@ -131,6 +131,9 @@ export type Project = {
     mapping_model?: string | null;
     mapping_reasoning_effort?: string | null;
     mapping_context_tier?: ContextTier;
+    scoring_model?: string | null;
+    scoring_reasoning_effort?: string | null;
+    scoring_context_tier?: ContextTier;
     text_concurrency?: number;
     requested_input_tokens?: number;
     requested_output_tokens?: number | null;
@@ -266,3 +269,17 @@ export type TokenUsageSummary = {
   today: TokenTotals | null;
   month: TokenTotals | null;
 };
+type MeasuredCalls = { calls: number; total_tokens: number; credits: number | null; credit_calls: number };
+/** seconds: parallel calls count once. models: what Copilot reported, also for automatic choice. */
+export type MeasuredStep = MeasuredCalls & { step: string; seconds: number | null; models: string[] };
+export type MeasuredRun = MeasuredCalls & {
+  run_id: string;
+  started_at: string;
+  status: Exclude<Project["run"]["status"], "idle"> | "interrupted";
+  /** null while the run is active, and after the application was closed during it. */
+  seconds: number | null;
+  settings: Record<"evaluation" | "reading" | "mapping" | "scoring", ModelOptions & { model: string | null }>
+    & { text_concurrency: number };
+  steps: MeasuredStep[];
+};
+export type RunMeasurements = { available: boolean; runs: MeasuredRun[]; outside: MeasuredStep[] };

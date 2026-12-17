@@ -11,7 +11,7 @@ import { loadWorkspaceProject, restoreWorkspace, runDefaults, workspaceDefaults,
 export type ConsentScope = "once" | "remember" | "profile";
 
 export function startBody(mode: "demo" | "copilot", options: AnalysisDefaults, consentScope?: ConsentScope) {
-  const { readerModel, mappingModel, modelOptions } = options;
+  const { readerModel, mappingModel, scoringModel, modelOptions } = options;
   const reader = readerModel ? options.readerOptions : modelOptions;
   return JSON.stringify({
     mode, model: options.model, reader_model: readerModel || undefined, ...modelOptions,
@@ -19,6 +19,9 @@ export function startBody(mode: "demo" | "copilot", options: AnalysisDefaults, c
     analysis_mode: options.analysisMode, mapping_model: mappingModel || null,
     mapping_reasoning_effort: mappingModel ? options.mappingOptions.reasoning_effort : null,
     mapping_context_tier: mappingModel ? options.mappingOptions.context_tier : "default",
+    scoring_model: scoringModel || null,
+    scoring_reasoning_effort: scoringModel ? options.scoringOptions.reasoning_effort : null,
+    scoring_context_tier: scoringModel ? options.scoringOptions.context_tier : "default",
     text_concurrency: options.textConcurrency, consent: mode === "copilot" && !!consentScope,
     consent_scope: consentScope ?? "once",
   });
@@ -41,7 +44,7 @@ export function useComparison() {
   const starting = useRef(false);
   const [options, setOptions] = useState(() => runDefaults());
   const [profileConsent, setProfileConsent] = useState(false);
-  const { model, readerModel, mappingModel, modelOptions, readerOptions, mappingOptions, analysisMode, textConcurrency } = options;
+  const { model, readerModel, mappingModel, scoringModel, modelOptions, readerOptions, mappingOptions, scoringOptions, analysisMode, textConcurrency } = options;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [confirmLive, setConfirmLive] = useState(false);
@@ -132,9 +135,9 @@ export function useComparison() {
     if (!project) return;
     writeSession("workspace", {
       projectId: project.id, view, mode, model, readerModel, modelOptions,
-      readerOptions, analysisMode, mappingModel, mappingOptions, textConcurrency,
+      readerOptions, analysisMode, mappingModel, mappingOptions, scoringModel, scoringOptions, textConcurrency,
     });
-  }, [project?.id, view, mode, model, readerModel, modelOptions, readerOptions, analysisMode, mappingModel, mappingOptions, textConcurrency]);
+  }, [project?.id, view, mode, model, readerModel, modelOptions, readerOptions, analysisMode, mappingModel, mappingOptions, scoringModel, scoringOptions, textConcurrency]);
   useEffect(() => {
     if (!project || project.run.status !== "running") return;
     const controller = new AbortController();
@@ -317,9 +320,11 @@ export function useComparison() {
     setModel: (id: string) => changeOptions({ model: id, modelOptions: optionsFor(id, modelOptions) }),
     setReaderModel: (id: string) => changeOptions({ readerModel: id, readerOptions: optionsFor(id, readerOptions) }),
     setMappingModel: (id: string) => changeOptions({ mappingModel: id, mappingOptions: optionsFor(id, mappingOptions) }),
+    setScoringModel: (id: string) => changeOptions({ scoringModel: id, scoringOptions: optionsFor(id, scoringOptions) }),
     setModelOptions: (value: ModelOptions) => changeOptions({ modelOptions: value }),
     setReaderOptions: (value: ModelOptions) => changeOptions({ readerOptions: value }),
     setMappingOptions: (value: ModelOptions) => changeOptions({ mappingOptions: value }),
+    setScoringOptions: (value: ModelOptions) => changeOptions({ scoringOptions: value }),
     setTextConcurrency: (value: number) => changeOptions({ textConcurrency: value }),
     setAnalysisMode: (value: AnalysisDefaults["analysisMode"]) => changeOptions({ analysisMode: value }),
     modelProblem,

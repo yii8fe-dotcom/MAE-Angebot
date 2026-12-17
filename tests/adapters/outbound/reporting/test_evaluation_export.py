@@ -323,6 +323,11 @@ def test_report_names_long_criterion_texts_once_and_skips_restated_conditions():
     assert first[6] == f"Standardregel {DEFAULT_RUBRIC_VERSION}" and not second[6]
     versions = [r for r in report["Versionen und offene Punkte"].iter_rows(values_only=True)]
     assert any(r[0] == "Standardregel" and r[2] == DEFAULT_SCORING_RUBRIC for r in versions)
+    project.run.scoring_model, project.run.scoring_reasoning_effort = "points-model", "high"
+    versions = read(export_workbook(project))["Versionen und offene Punkte"]
+    assert ("Modell für die Punktevergabe", "points-model", "high") in [
+        row[:3] for row in versions.iter_rows(values_only=True)
+    ]
 
     shared = {"status": "fulfilled", "rationale": "Belegt.", "evidence": []}
     whole = ConditionResult(condition_id="r1:whole", complete=True, **shared)
