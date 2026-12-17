@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+from app.application.analysis.pipeline.document_structure import plan_ignores_page_blocks
 from app.application.analysis.pipeline.evidence_pipeline import (
     EVIDENCE_VERSION,
     run_evidence_pipeline,
@@ -40,8 +41,13 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
         (project.run.reader_model or project.run.model) != reader
         or session_options(project.run, reader=True) != reader_options
     )
-    pipeline_changed = (
-        bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
+    pipeline_changed = bool(project.analysis.fingerprint) and (
+        project.analysis.version != EVIDENCE_VERSION
+        or any(
+            plan_ignores_page_blocks(document, plan)
+            for document in project.documents
+            if document.active and (plan := project.analysis.document_plans.get(document.id))
+        )
     )
     comparison_changed = bool(project.run.model) and (
         project.run.model != request.model

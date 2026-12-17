@@ -233,6 +233,10 @@ Der Standard ist **Copilot mit Bildverständnis**. Beim Upload speichert MAE die
 
 Die erfassten Seiten werden mit Seitennummer, Modell und Warnungen gespeichert. Die Oberfläche zeigt Originalbild und Erfassung. Erst nach vollständiger Seitenabdeckung beginnt der Anforderungsvergleich. Gespeicherte Seiten werden beim Fortsetzen wiederverwendet. Ein Modell ohne Bildverständnis wird vor dem ersten Seitenaufruf abgewiesen.
 
+Vor der Gliederung teilt MAE jede so erfasste Seite an Überschriften, Absätzen, Listen und Tabellen in einzelne Quellelemente, wie sie Word-Dateien von sich aus liefern. Dabei geht kein Zeichen verloren; Zitate und Quellenangaben verweisen weiterhin auf die Seite. Wurde ein Dokument früher als ganze Seiten gegliedert, gliedert der nächste Analysestart es neu und vergleicht erneut; die gelesenen Seiten bleiben erhalten.
+
+**Lückenprüfung:** Unter **Analyseablauf** steht, welche Sätze und Tabellenzeilen des Lastenhefts eine Vorgabe („muss“, „ist vorzusehen“) oder einen Messwert enthalten, ohne dass sich eine Anforderung darauf bezieht. Das ist ein reiner Textvergleich ohne Modellaufruf und gilt auch für Word-Dateien und frühere Durchläufe. Er weist auf mögliche Lücken hin; er findet weder Vorgaben ohne solche Merkmale noch Inhalte, die schon beim Lesen der Seite fehlten.
+
 Ein VLM kann Inhalte übersehen oder falsch erkennen. „Vollständig erfasst“ bezeichnet die technische Seitenabdeckung, nicht eine bestätigte fachliche Fehlerfreiheit. Die Belegprüfung kontrolliert Zitate gegen die erfassten Inhalte. Sie beweist weder die Richtigkeit der PDF-Erfassung noch der Bewertung; das Original bleibt deshalb direkt zugänglich.
 
 **Optionaler lokaler PDF-Extractor:** Im Uploaddialog den zweiten Leseweg auswählen. Der vorhandene `lastenheft-extraktor` läuft separat mit seinen bestehenden Modellumgebungen. Beispielkonfiguration:

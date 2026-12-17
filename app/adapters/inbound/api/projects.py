@@ -17,6 +17,7 @@ from app.domain.decision import validate_weights
 from app.domain.matrix_models import ManualRequirement, WeightScenario
 from app.domain.models import Project, Section, Supplier
 from app.domain.project_view import progress_view, project_view
+from app.domain.requirement_coverage import uncovered_statements
 
 router = APIRouter()
 
@@ -53,6 +54,20 @@ def project_progress(project_id: str, request: Request):
     store = request.app.state.store
     with store.lock:
         return progress_view(store.get(project_id))
+
+
+@router.get("/api/projects/{project_id}/uncovered-statements")
+def project_uncovered_statements(project_id: str, request: Request):
+    """Obligations and measured values of the specification without a requirement; no model."""
+    store = request.app.state.store
+    with store.lock:
+        project = store.get(project_id)
+        # A running extraction replaces both lists; later edits never change them in place.
+        documents, requirements = (
+            list(project.documents),
+            list(project.analysis.extracted_requirements),
+        )
+    return uncovered_statements(documents, requirements)
 
 
 @router.get("/api/projects/{project_id}/activity")

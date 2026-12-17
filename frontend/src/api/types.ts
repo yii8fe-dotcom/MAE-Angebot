@@ -283,3 +283,9 @@ export type MeasuredRun = MeasuredCalls & {
   steps: MeasuredStep[];
 };
 export type RunMeasurements = { available: boolean; runs: MeasuredRun[]; outside: MeasuredStep[] };
+/** A statement of the specification that no requirement refers to; found without a model. */
+export type UncoveredStatement = {
+  document_id: string; document_name: string; section_id: string; label: string; text: string;
+  reason: "binding" | "measure";
+};
+export type UncoveredStatements = { available: boolean; checked: number; places: UncoveredStatement[] };

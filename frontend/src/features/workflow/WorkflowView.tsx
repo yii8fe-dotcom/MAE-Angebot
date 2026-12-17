@@ -3,6 +3,7 @@ import type { Detail, Project, Requirement } from "../../api/types";
 import { RequirementSummary } from "../matrix/RequirementSummary";
 import { StatusBadge } from "../../shared/components/StatusBadge";
 import { RunMeasurementsPanel } from "./RunMeasurements";
+import { UncoveredStatementsPanel } from "./UncoveredStatements";
 export function WorkflowView({
   project,
   onDetail,
@@ -42,6 +43,7 @@ export function WorkflowView({
         </span>
       </div>
       <RunMeasurementsPanel key={project.id} projectId={project.id} running={project.run.status === "running"} />
+      <UncoveredStatementsPanel key={`uncovered:${project.id}`} project={project} />
       {project.documents.some(d => d.active !== false && d.page_count > 0 && !d.read_complete) && (
         <p className="field-hint">Zuerst werden die PDF-Seiten erfasst, danach die Angebote geprüft.</p>
       )}
