@@ -14,10 +14,11 @@ app/
 ├── domain/            Modelle und deterministische Regeln; kein I/O, keine Modellaufrufe
 ├── application/       Anwendungsfälle
 │   ├── ports.py       was die Anwendungsfälle von außen brauchen
+│   ├── token_meter.py meldet Verbrauch und Zeit jedes Modellaufrufs und Durchlaufs an das lokale Verzeichnis
 │   ├── workflow/      Start, Pause, Fortsetzung eines Vergleichs
 │   ├── analysis/      Quellenpakete, Prompts, Modellaufgaben, Pipeline-Stufen
 │   ├── ingestion/     Seiten und Bilder lesen
-│   ├── evaluation/    Punktvorschläge
+│   ├── evaluation/    Punkt- und Gewichtungsvorschläge
 │   └── chat/          Analyse-Chat
 ├── adapters/
 │   ├── inbound/       treiben die Anwendung: api/ (HTTP), desktop/ (Windows-Programm)
@@ -47,6 +48,7 @@ nicht vor dem Test. Importzyklen gibt es keine, und der Test lässt keine neuen 
 | ---------------- | --------------------------------------------------------------------- | ---------------------------------------------------- |
 | `ModelProvider`  | Client-Lebenszyklus, Modellkatalog und -grenzen, Fehlertexte, Zugang  | `adapters/outbound/copilot/provider.py`              |
 | `DocumentReader` | Originale erneut lesen, Word-Bilder, PDF-Seiten, PDF-Extraktor, Datenordner | `adapters/outbound/documents/reader.py`        |
+| `UsageSink`      | Von Copilot gemeldeten Token-Verbrauch speichern                      | `adapters/outbound/persistence/usage_store.py`       |
 
 `ModelClient` und `ModelSession` beschreiben die Sitzungsform des Copilot SDK
 (`create_session` → `send_and_wait` → `abort`/`disconnect`), die die Anwendungsfälle direkt
@@ -57,7 +59,11 @@ Anwendungsfälle holen die Adapter über `model_provider()` und `document_reader
 `scripts/evaluate_mapping.py` rufen es auf. Tests ersetzen einzelne Methoden am Port-Objekt,
 zum Beispiel `monkeypatch.setattr(model_provider(), "new_client", ...)`.
 
-Die Speicherung braucht keinen eigenen Port: der Store wird den Anwendungsfällen übergeben
+`app.main` verbindet `UsageSink` beim Start, weil das Verzeichnis im Datenordner liegt; Skripte
+zeichnen keinen Verbrauch auf. Wer eine neue Copilot-Sitzung öffnet, erzeugt vorher
+`usage_meter(...)` und übergibt ihm jedes SDK-Ereignis, sonst fehlt der Verbrauch in der Anzeige.
+
+Die übrige Speicherung braucht keinen eigenen Port: der Store wird den Anwendungsfällen übergeben
 (`Engine(store)`, `StructuredTaskRunner(project, client, store)`).
 
 ## Feste Annahmen, die jede Änderung einhalten muss

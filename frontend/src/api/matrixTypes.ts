@@ -60,6 +60,25 @@ export type ScoreReview = {
   manual?: boolean;
   warnings?: string[];
 };
+export type WeightAdviceItem = {
+  criterion_id: string;
+  importance: "much_lower" | "lower" | "same" | "higher" | "much_higher";
+  reason: string;
+  requirement_ids: string[];
+  /** Share when the suggestion was requested, and the factor of its importance. */
+  weight: number;
+  factor: number;
+  suggested_weight: number;
+};
+export type WeightAdvice = {
+  status: "idle" | "running" | "completed" | "failed";
+  error?: string | null;
+  outdated?: boolean;
+  /** Scenario whose weights the suggestion starts from. */
+  scenario_id?: string | null;
+  items?: WeightAdviceItem[];
+  skipped?: { criterion_id: string; cause: "no_requirements" | "zero_weight" | "no_counterpart" }[];
+};
 export type MandatoryCriterion = {
   id: string;
   title: string;
@@ -85,10 +104,13 @@ export type StandardSnapshot = {
       weights: WeightScenario | null;
     }
   >;
+  profiles?: MaterialProfile[];
 };
 export type StandardProfile = {
   id: string;
   name: string;
+  /** Saved from a comparison on this computer; can be removed again. */
+  custom?: boolean;
   criteria: Criterion[];
   mandatory: MandatoryCriterion[];
   requirements: ManualRequirement[];
@@ -98,6 +120,11 @@ export type StandardCatalogue = {
   revision: number;
   source: string;
   profiles: StandardProfile[];
+};
+export type CustomProfileResult = {
+  revision: number;
+  profile_id: string;
+  name: string;
 };
 export type StandardPromotion = {
   revision: number;

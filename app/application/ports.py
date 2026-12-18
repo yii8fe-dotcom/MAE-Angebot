@@ -7,6 +7,8 @@ imports an adapter itself.
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from app.domain.token_usage import RunStart, UsageEntry
+
 
 class ModelSession(Protocol):
     """One isolated model conversation; the shape of a Copilot SDK session."""
@@ -68,8 +70,19 @@ class DocumentReader(Protocol):
     async def extract_document(self, document: Any, root: Path) -> tuple: ...
 
 
+class UsageSink(Protocol):
+    """The local ledger for the token usage of model calls and the time of runs."""
+
+    def add(self, entry: UsageEntry) -> None: ...
+
+    def start_run(self, run: RunStart) -> None: ...
+
+    def finish_run(self, run_id: str, ended_at: str, status: str, seconds: float) -> None: ...
+
+
 _model_provider: ModelProvider | None = None
 _document_reader: DocumentReader | None = None
+_usage_sink: UsageSink | None = None
 
 
 def use_model_provider(provider: ModelProvider) -> None:
@@ -94,3 +107,13 @@ def document_reader() -> DocumentReader:
     if _document_reader is None:
         raise RuntimeError("Kein Dokumentleser verbunden (app.bootstrap.wire fehlt).")
     return _document_reader
+
+
+def use_usage_sink(sink: UsageSink | None) -> None:
+    """Called by the running application; scripts record no usage."""
+    global _usage_sink
+    _usage_sink = sink
+
+
+def usage_sink() -> UsageSink | None:
+    return _usage_sink

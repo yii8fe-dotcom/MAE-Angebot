@@ -64,10 +64,12 @@ class TaskBudget:
         return {f.name: getattr(self, f.name) for f in fields(self) if f.compare}
 
     @classmethod
-    def from_run(cls, run, *, mapping=False, full=False):
+    def from_run(cls, run, *, role="evaluation", full=False):
+        """``role`` is "mapping" or "scoring" only when the run has an own model for it."""
+        mapping, own_model = role == "mapping", role != "evaluation"
         names = (
-            ("mapping_context_tokens", "mapping_input_tokens", "mapping_output_tokens")
-            if mapping
+            (role + "_context_tokens", role + "_input_tokens", role + "_output_tokens")
+            if own_model
             else ("context_tokens", "job_input_tokens", "output_tokens")
         )
         values = [getattr(run, name, None) for name in names]
@@ -76,11 +78,14 @@ class TaskBudget:
         output_policy = (
             PROVIDER_OUTPUT_POLICY
             if run.requested_output_tokens is None
-            and (mapping or run.provider_output_tokens == values[2])
+            and (own_model or run.provider_output_tokens == values[2])
             else OUTPUT_BUDGET_POLICY
         )
         if full and not mapping:
-            values[1] = full_input_tokens(run, values[1])
+            provider_input = (
+                run.scoring_provider_input_tokens if own_model else run.provider_input_tokens
+            )
+            values[1] = full_input_tokens(run, values[1], values[0], provider_input)
         return cls(
             *values,
             strategy=run.budget_strategy,
@@ -186,15 +191,14 @@ def make_prompt(task: str, instruction: str, payload: dict, response_model, budg
             )
 
 
-def full_input_tokens(run, job_input):
+def full_input_tokens(run, job_input, context, provider_input):
     """The model's own input limit, as resolve_budgets computes it before the packet cap.
 
     A job budget below the cap (an explicit request or a small model) stays as it is.
     """
     if job_input < capped_input_tokens(job_input + 1, run.budget_strategy):
         return job_input
-    context = run.context_tokens
-    maximum = min(context - run.context_reserve_tokens - 1, run.provider_input_tokens or context)
+    maximum = min(context - run.context_reserve_tokens - 1, provider_input or context)
     if run.requested_input_tokens is not None:
         maximum = min(maximum, run.requested_input_tokens)
     return max(job_input, maximum)

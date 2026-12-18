@@ -131,6 +131,9 @@ export type Project = {
     mapping_model?: string | null;
     mapping_reasoning_effort?: string | null;
     mapping_context_tier?: ContextTier;
+    scoring_model?: string | null;
+    scoring_reasoning_effort?: string | null;
+    scoring_context_tier?: ContextTier;
     text_concurrency?: number;
     requested_input_tokens?: number;
     requested_output_tokens?: number | null;
@@ -244,3 +247,45 @@ export const readerLabels = {
   copilot_vision: "Copilot · visuelles Lesen",
   pdf_extractor: "Lokaler PDF-Extractor",
 };
+
+/** Sums of what Copilot reported; cache is part of the input, reasoning part of the output. */
+export type TokenTotals = {
+  calls: number;
+  incomplete_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  /** AI Credits, the unit Copilot is billed in; null when Copilot reported none. */
+  credits: number | null;
+  credit_calls: number;
+  areas: { area: string; calls: number; total_tokens: number; credits: number | null }[];
+};
+export type TokenUsageSummary = {
+  available: boolean;
+  since: string | null;
+  comparison: TokenTotals | null;
+  today: TokenTotals | null;
+  month: TokenTotals | null;
+};
+type MeasuredCalls = { calls: number; total_tokens: number; credits: number | null; credit_calls: number };
+/** seconds: parallel calls count once. models: what Copilot reported, also for automatic choice. */
+export type MeasuredStep = MeasuredCalls & { step: string; seconds: number | null; models: string[] };
+export type MeasuredRun = MeasuredCalls & {
+  run_id: string;
+  started_at: string;
+  status: Exclude<Project["run"]["status"], "idle"> | "interrupted";
+  /** null while the run is active, and after the application was closed during it. */
+  seconds: number | null;
+  settings: Record<"evaluation" | "reading" | "mapping" | "scoring", ModelOptions & { model: string | null }>
+    & { text_concurrency: number };
+  steps: MeasuredStep[];
+};
+export type RunMeasurements = { available: boolean; runs: MeasuredRun[]; outside: MeasuredStep[] };
+/** A statement of the specification that no requirement refers to; found without a model. */
+export type UncoveredStatement = {
+  document_id: string; document_name: string; section_id: string; label: string; text: string;
+  reason: "binding" | "measure";
+};
+export type UncoveredStatements = { available: boolean; checked: number; places: UncoveredStatement[] };

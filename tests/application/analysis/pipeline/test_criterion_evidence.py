@@ -240,8 +240,14 @@ def test_scoring_backfills_an_older_checkpoint_with_no_requirement_packets(tmp_p
     project.requirements = []
     project.matrix.criteria = project.matrix.criteria[2:4]
     project.analysis.comparison_plan = None
+    # An own model for the points never reads the offers.
+    project.run.scoring_model = "points-model"
+    project.run.scoring_context_tokens = project.run.context_tokens
+    project.run.scoring_input_tokens = project.run.job_input_tokens
+    project.run.scoring_output_tokens = project.run.output_tokens
     store.save(project)
     assert asyncio.run(propose_scores(project, sheet_client, store))
+    assert {s.options["model"] for s in sheet_client.sessions} == {project.run.model}
     (request,) = sheet_client.sessions[0].requests
     assert request["source_data"]["offer_documents"]
     assert {

@@ -5,3 +5,17 @@
 .weighting-fields { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
 .weighting-criteria { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .weighting-fields .error-banner ul { margin: 0; padding-left: 18px; }
+.advice-table { min-width: 560px; }
+.advice-table tbody th { min-width: 180px; }
+.advice-table td:nth-child(n+4) { width: 1%; white-space: nowrap; }
+.advice-table tr.advice-open > * { border-bottom-color: transparent; }
+.advice-table .advice-detail td { width: auto; padding-bottom: var(--space-4); color: var(--text-secondary); white-space: normal; }
+.advice-detail p { max-width: 80ch; margin: 0 0 6px; }
+.advice-link { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; }
+.advice-link .field-hint { flex: 1 1 320px; margin: 0; }
+.advice-table td strong { color: var(--text); }
+.advice-table .advice-group th { background: var(--surface-subtle); color: var(--text-secondary); }
+.advice-followed { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.weight-advice .action-group { margin-top: 12px; }
+.advice-side-effects { margin-top: 12px; background: var(--partial-bg); color: var(--partial-fg); }
+.advice-side-effects ul { margin: 6px 0 0; padding-left: 18px; }

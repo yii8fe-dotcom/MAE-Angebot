@@ -216,6 +216,10 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
             )
             mapping = StructuredTaskRunner(project, object(), store, role="mapping")
             assert mapping.budget.output_policy == PROVIDER_OUTPUT_POLICY
+            scoring = StructuredTaskRunner(project, object(), store, role="scoring")
+            assert scoring.model == "mapping-fixture"
+            assert scoring.full_budget.output_tokens == 64000
+            assert scoring.full_budget.input_tokens == project.run.mapping_input_tokens
             project.run.status = "paused"
             return False
 
@@ -229,6 +233,7 @@ def test_engine_resolves_both_models_and_archives_old_output_setting(
                 consent=True,
                 reasoning_effort="medium",
                 mapping_model="mapping-fixture",
+                scoring_model="mapping-fixture",
                 budget_strategy="utf8-bound",
                 job_input_tokens=250_000,
             ),

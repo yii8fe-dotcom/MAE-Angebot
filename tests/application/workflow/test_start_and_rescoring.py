@@ -2,8 +2,10 @@
 
 import asyncio
 
+from app.adapters.outbound.persistence.store import ProjectStore
+from app.application.analysis.tasks.structured_tasks import StructuredTaskRunner
 from app.application.evaluation.scoring import propose_scores
-from app.application.workflow.engine import start_impact
+from app.application.workflow.engine import Engine, start_impact
 from app.application.workflow.project_changes import invalidate
 from app.domain.decision import calculate_decision
 from app.domain.matrix_models import ScoreReview
@@ -74,6 +76,79 @@ def test_start_preview_counts_kept_and_reassessed_work_without_changing_anything
     assert other["results_kept"] == 0 and other["results_reset"] == 2
     assert other["pending_pairs"] == 2
     assert project.model_dump() == before
+
+
+def own_scoring_model(project, name="points-model", context=200_000):
+    run = project.run
+    run.scoring_model, run.scoring_reasoning_effort = name, "high"
+    run.scoring_context_tokens = run.scoring_provider_input_tokens = context
+    run.scoring_input_tokens, run.scoring_output_tokens = context - 8193, 32_000
+
+
+def test_only_the_points_use_their_own_model():
+    class RecordingClient(Client):
+        async def run_structured_task(self, kind, payload, schema, model):
+            used.append((kind, model))
+            return await super().run_structured_task(kind, payload, schema, model)
+
+    used = []
+    project, client = project_fixture(), RecordingClient()
+    evaluation = project.run.model
+    asyncio.run(propose_scores(project, client, Store()))
+    own_scoring_model(project)
+    asyncio.run(propose_scores(project, client, Store()))
+    assert used == [("criterion_scoring", evaluation), ("criterion_scoring", "points-model")]
+    jobs = [j for j in project.analysis.jobs.values() if j.kind == "criterion_scoring"]
+    assert {(j.model, j.reasoning_effort) for j in jobs} == {
+        (evaluation, None),
+        ("points-model", "high"),
+    }
+    assert StructuredTaskRunner(project, client, Store()).model == evaluation
+
+
+def test_the_scoring_model_uses_its_own_full_input_limit():
+    project = project_fixture()
+    own_scoring_model(project, context=900_000)
+    runner = StructuredTaskRunner(project, Client(), Store(), role="scoring")
+    assert runner.budget_for("criterion_scoring").input_tokens == 900_000 - 8193
+    assert runner.budget_for("criterion_scoring").output_tokens == 32_000
+
+
+def test_a_new_scoring_model_keeps_findings_and_points_fixed_by_a_person(tmp_path, monkeypatch):
+    async def pause(self, current):
+        current.run.status = "paused"
+        self.store.save(current)
+
+    monkeypatch.setattr(Engine, "_run", pause)
+
+    async def scenario():
+        project, store = project_fixture(), ProjectStore(tmp_path)
+        project.run.mode, project.run.model = "copilot", "test-model"
+        project.run.reader_model = "test-model"
+        project.run.analysis_mode = "targeted"
+        project.matrix.scores = [
+            ScoreReview(
+                supplier_id="a", criterion_id="cycle", points=8, manual=True, confirmed=True
+            )
+        ]
+        store.save(project)
+        same = copilot_request(analysis_mode="targeted", scoring_model="test-model")
+        assert not start_impact(project, same)["scoring_changed"]
+        request = copilot_request(analysis_mode="targeted", scoring_model="points-model")
+        impact = start_impact(project, request)
+        assert impact["scoring_changed"] and not impact["settings_changed"]
+        matrix_revision = project.matrix.revision
+        engine = Engine(store)
+        engine.start(project, request)
+        await engine.tasks[project.id]
+        [score] = project.matrix.scores
+        assert score.manual and score.confirmed and len(project.results) == 2
+        assert project.matrix.revision == matrix_revision
+        # The points of the former model stay available in the history.
+        assert len(store.revisions(project.id)) == 1
+        assert not start_impact(project, request)["scoring_changed"]
+
+    asyncio.run(scenario())
 
 
 def test_manual_correction_is_kept_and_calibrates_new_points():

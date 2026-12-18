@@ -11,7 +11,7 @@ import type { WeightScenario } from "../../api/matrixTypes";
 import { WeightingEditor } from "../matrix/WeightingEditor";
 import { weightProblems } from "../matrix/matrixLogic";
 
-type StartPreview = { settings_changed: boolean; results_kept: number; pending_pairs: number; pages_to_read: number };
+type StartPreview = { settings_changed: boolean; scoring_changed?: boolean; results_kept: number; pending_pairs: number; pages_to_read: number };
 
 export function LiveAnalysisDialog({
   state,
@@ -63,6 +63,7 @@ export function LiveAnalysisDialog({
           {preview === "error" ? <p className="field-hint">Vorschau nicht verfügbar.</p> : preview ? <>
             <p>Bleibt erhalten: {preview.results_kept} Einzelurteile · Neu zu prüfen: {preview.pending_pairs} · PDF-Seiten zu lesen: {preview.pages_to_read}</p>
             {preview.settings_changed && <p className="criterion-warning"><strong>Geänderte Einstellungen: bisherige Einzelurteile werden neu erstellt.</strong></p>}
+            {preview.scoring_changed && !preview.settings_changed && <p className="field-hint">Anderes Modell für die Punktevergabe: Punkte werden neu vergeben. Von Ihnen bestätigte oder geänderte Punkte bleiben.</p>}
           </> : <p className="field-hint">Vorschau wird geladen …</p>}
         </div>
         {!demo && <>
@@ -73,6 +74,8 @@ export function LiveAnalysisDialog({
               ? describeModel(state.readerModel, state.readerOptions) : "Wie Bewertung"}</p>}
             <p><strong>Kriterienzuordnung</strong> · {state.mappingModel
               ? describeModel(state.mappingModel, state.mappingOptions) : "Wie Bewertung"}</p>
+            <p><strong>Punktevergabe</strong> · {state.scoringModel
+              ? describeModel(state.scoringModel, state.scoringOptions) : "Wie Bewertung"}</p>
             <p>{({ catalogue_batched: "Anforderungskatalog in Zehnerpaketen", targeted: "Gezielte Prüfung",
               exhaustive: "Vollständige Gegenprüfung" })[state.analysisMode]} · Parallele Textaufträge: {state.textConcurrency}</p>
           </section>}

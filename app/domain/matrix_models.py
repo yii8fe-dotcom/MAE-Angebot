@@ -81,6 +81,11 @@ class ScoreReview(MatrixModel):
     manual: bool = False
     warnings: list[str] = Field(default_factory=list)
 
+    @property
+    def explanation(self) -> str:
+        """The exported reason; the app's Kriterienmatrix shows the same text."""
+        return "\n".join([self.rationale, *self.warnings]).strip()
+
 
 class MandatoryReview(MatrixModel):
     supplier_id: str
@@ -122,6 +127,8 @@ class StandardSnapshot(MatrixModel):
     revision: int = Field(default=1, ge=1)
     template_sha256: str
     additions: dict[str, ProfileAdditions] = Field(default_factory=dict)
+    # Profiles saved from a comparison on this computer; older snapshots have none.
+    profiles: list[MaterialProfile] = Field(default_factory=list)
 
 
 class MatrixConfiguration(MatrixModel):

@@ -38,7 +38,7 @@ class DesktopBridge:
 def active_work(app) -> bool:
     return any(
         not task.done()
-        for owner in (app.state.engine, app.state.chat)
+        for owner in (app.state.engine, app.state.chat, app.state.weight_advisor)
         for task in tuple(owner.tasks.values())
     )
 

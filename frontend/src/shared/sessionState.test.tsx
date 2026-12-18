@@ -2,11 +2,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import test, { assert } from "../browserTestHarness.test";
-import { useComparison, type ComparisonController } from "./hooks/useComparison";
+import { startBody, useComparison, type ComparisonController } from "./hooks/useComparison";
 import { DesktopControls } from "./components/DesktopControls";
 import { resetDraftDatabase, useSessionFiles } from "../features/documents/useSessionFiles";
 import { useSessionState, readSession, writeSession, persistenceFailed, fileWritesPending } from "./sessionState";
-import { loadWorkspaceProject, restoreWorkspace, type WorkspaceSession } from "./workspaceSession";
+import { loadWorkspaceProject, restoreWorkspace, workspaceDefaults, type WorkspaceSession } from "./workspaceSession";
 import type { Project } from "../api/types";
 
 const saved: WorkspaceSession = {
@@ -19,6 +19,10 @@ const project = (id: string) => ({
   id, name: id, is_demo: true, documents: [], requirements: [], suppliers: [], results: [],
   run: { status: "paused", mode: "demo", model: null },
 } as unknown as Project);
+function restoredWith(changes: Partial<WorkspaceSession>) {
+  writeSession("workspace", { ...saved, ...changes });
+  return workspaceDefaults(restoreWorkspace()!);
+}
 async function until(check: () => boolean) {
   for (let step = 0; step < 100; step++) {
     if (check()) return;
@@ -33,6 +37,20 @@ function mount(element: React.ReactNode) {
   flushSync(() => root.render(<StrictMode>{element}</StrictMode>));
   return () => { flushSync(() => root.unmount()); container.remove(); };
 }
+
+test("the model for the points is sent with its own options and older sessions stay valid", () => {
+  const old = restoredWith({});
+  assert.equal(old.scoringModel, "");
+  const without = JSON.parse(startBody("copilot", old, "once"));
+  assert.equal(without.scoring_model, null);
+  assert.equal(without.scoring_reasoning_effort, null);
+  const chosen = restoredWith({ scoringModel: "points", scoringOptions: { reasoning_effort: "high", context_tier: "long_context" } });
+  const body = JSON.parse(startBody("copilot", chosen, "once"));
+  assert.equal(body.scoring_model, "points");
+  assert.equal(body.scoring_reasoning_effort, "high");
+  assert.equal(body.scoring_context_tier, "long_context");
+  assert.equal(body.model, "chosen-model");
+});
 
 test("reload restores the selected older project, view and unsaved model choices", async () => {
   writeSession("workspace", saved);

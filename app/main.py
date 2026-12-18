@@ -14,6 +14,8 @@ from app.adapters.inbound.api import (
     downloads,
     matrix,
     projects,
+    usage,
+    weight_advice,
 )
 from app.adapters.inbound.api.desktop_bridge import router as desktop_router
 from app.adapters.outbound.documents.document_files import MAX_FILE_BYTES
@@ -21,7 +23,10 @@ from app.adapters.outbound.persistence.chat_store import ChatStore
 from app.adapters.outbound.persistence.matrix_standard import MatrixStandardStore
 from app.adapters.outbound.persistence.portable_run import open_store
 from app.adapters.outbound.persistence.store import ROOT
+from app.adapters.outbound.persistence.usage_store import UsageStore
 from app.application.chat.chat import AnalysisChat
+from app.application.evaluation.weight_advice import WeightAdvisor
+from app.application.ports import use_usage_sink
 from app.application.workflow.demo import create_demo
 from app.application.workflow.engine import Engine
 from app.bootstrap import wire
@@ -36,7 +41,10 @@ async def lifespan(app):
     app.state.store = open_store()
     app.state.standards = MatrixStandardStore(app.state.store.directory)
     app.state.engine = Engine(app.state.store)
+    app.state.usage = UsageStore(app.state.store.directory)
+    use_usage_sink(app.state.usage)
     app.state.chat = AnalysisChat(app.state.store, ChatStore(app.state.store.directory))
+    app.state.weight_advisor = WeightAdvisor(app.state.store)
     if not app.state.store.latest():
         app.state.store.save(create_demo())
     yield
@@ -47,6 +55,8 @@ async def lifespan(app):
     )
     await app.state.engine.shutdown()
     await app.state.chat.shutdown()
+    await app.state.weight_advisor.shutdown()
+    use_usage_sink(None)
     for identifier in paused:
         project = app.state.store.get(identifier)
         project.run.status = "paused"
@@ -132,6 +142,8 @@ for router in (
     connection.router,
     documents.router,
     matrix.router,
+    usage.router,
+    weight_advice.router,
     desktop_router,
 ):
     app.include_router(router)

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ComparisonController } from "../hooks/useComparison";
 import { AppVersion, DesktopControls } from "./DesktopControls";
+import { TokenUsage } from "./TokenUsage";
 
 export function Sidebar({ state }: { state: ComparisonController }) {
   const { project, history, view, setView, connection, loadProject, busy } = state;
@@ -70,6 +71,7 @@ export function Sidebar({ state }: { state: ComparisonController }) {
       </div>
       <div className="sidebar-bottom">
         <DesktopControls />
+        {project && <TokenUsage key={project.id} projectId={project.id} />}
         <button
           className={"nav-item " + (view === "connection" ? "active" : "")}
           onClick={() => setView("connection")}

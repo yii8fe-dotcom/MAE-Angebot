@@ -1,0 +1,14 @@
+[
+  {
+    "score": { "points": 10, "rationale": "Alpha beschreibt den geschweißten Stahlrahmen, die Schutzumhausung aus Aluminiumprofil und den Rundtakttisch mit acht Stationen am umfassendsten. Das ist die stärkste belegte Grundlage für Stabilität & Ausführung.", "warnings": ["Medienversorgung ist nicht beschrieben.", "Schaltschrankanordnung fehlt."] },
+    "text": "Alpha beschreibt den geschweißten Stahlrahmen, die Schutzumhausung aus Aluminiumprofil und den Rundtakttisch mit acht Stationen am umfassendsten. Das ist die stärkste belegte Grundlage für Stabilität & Ausführung.\nMedienversorgung ist nicht beschrieben.\nSchaltschrankanordnung fehlt."
+  },
+  {
+    "score": { "points": 7, "rationale": "Kürzere Begründung ohne Hinweise.", "warnings": [] },
+    "text": "Kürzere Begründung ohne Hinweise."
+  },
+  {
+    "score": { "points": null, "rationale": "", "warnings": ["Es liegt kein lesbares Angebot vor."] },
+    "text": "Es liegt kein lesbares Angebot vor."
+  }
+]

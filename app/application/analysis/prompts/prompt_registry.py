@@ -171,6 +171,24 @@ every supplier was assessed. Data gaps, open processing notices, missing compari
 uncertain evidence do not make the answer incomplete: score on the available evidence and
 name a limitation that could change the ranking in warnings."""
 
+WEIGHT_ADVICE = """Advise a buyer how important the criteria are for this project. You set no
+weights: name an importance and the application derives weights that the buyer may accept or
+ignore. Judge each criterion against the other supplied criteria of the same group, based only
+on the supplied requirements of the reference specification.
+
+importance is relative to current_weight, the present share inside the group: higher or
+much_higher if the project depends on the criterion more than this share reflects, lower or
+much_lower if less, same if the share already fits. Use the much_ values only for a clear,
+strong reason. Consider the binding force (priority "Muss" before "Soll"), the consequences for
+the operation of the equipment, and how demanding or specific the requirements are. The mere
+number of requirements is no reason: one decisive requirement can outweigh many minor ones.
+If the requirements do not distinguish the criteria, answer same.
+
+Give the reason in one or two German sentences that a buyer understands without further
+material. Name the decisive content of the requirements, not their IDs, and no percentages.
+List in requirement_ids the one to three requirements of this criterion that carry the reason.
+Return each criterion_id exactly once. complete=true means every criterion was judged."""
+
 CRITERION_EVIDENCE = """Read the complete offer already supplied in this session for each listed
 criterion. Return short, comparable facts in German, one entry per distinct fact with its
 criterion_id and verbatim offer citations (document_id, section_id, quote). Retain material
@@ -390,6 +408,7 @@ PROMPTS = {
     "claim_routing": ("2", ROUTE),
     "comparison": ("6", COMPARE),
     "criterion_scoring": ("7", SCORE_INSTRUCTION),
+    "weight_advice": ("1", WEIGHT_ADVICE),
     "criterion_part_evidence": ("1", PART_EVIDENCE),
     "criterion_evidence": ("1", CRITERION_EVIDENCE),
     "positive_safety": ("4", GUARD),

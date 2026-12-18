@@ -3,6 +3,7 @@
 import json
 
 from app.domain.decision import calculate_decision
+from app.domain.model_policy import role_choice
 from app.domain.models import LABELS
 from app.domain.requirement_order import display_order, results_in_display_order
 from app.domain.scoring_defaults import DEFAULT_RUBRIC_VERSION, DEFAULT_SCORING_RUBRIC
@@ -159,7 +160,7 @@ def append_matrix_sheets(book, project, write, style):
                     contribution.points if contribution else None,
                     contribution.contribution if contribution else None,
                     review.confirmed if review else False,
-                    "\n".join([review.rationale, *review.warnings]).strip() if review else "",
+                    review.explanation if review else "",
                     "\n".join(f"{s.sheet}!{s.cell}" for s in criterion.source) if first else "",
                 ],
             )
@@ -698,6 +699,11 @@ def append_pipeline_audit(book, project, write, style):
             if project.run.mapping_model
             else project.run.reasoning_effort,
         ],
+    )
+    scoring_model, scoring_options = role_choice(project.run, "scoring")
+    write(
+        versions,
+        ["Modell für die Punktevergabe", scoring_model, scoring_options["reasoning_effort"]],
     )
     write(
         versions,

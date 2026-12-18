@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { MatrixConfiguration, WeightScenario } from "../../api/matrixTypes";
 import { groupNames } from "../../api/matrixTypes";
 import { Plus } from "lucide-react";
@@ -54,11 +55,14 @@ export function MatrixConfigEditor({
   onChange,
   onNormalize,
   busy,
+  advice,
 }: {
   config: MatrixConfiguration;
   onChange: (next: MatrixConfiguration) => void;
   onNormalize: () => void;
   busy: boolean;
+  /** Shown between the scenario and the criteria groups. */
+  advice?: ReactNode;
 }) {
   const scenario = config.scenarios.find(
     (s) => s.id === config.active_scenario_id,
@@ -286,6 +290,7 @@ export function MatrixConfigEditor({
           </>
         )}
       </section>
+      {advice}
       {groups.map((group) => {
         const criteria = config.criteria.filter((c) => c.group_id === group);
         const active = criteria.filter((c) => c.active);

@@ -20,6 +20,7 @@ from app.domain.evidence_models import (
     DocumentStructurePlan,
     DocumentStructureResponse,
 )
+from app.domain.page_blocks import page_blocks
 from app.domain.word_blocks import format_fields, word_blocks, word_blocks_for_span
 from app.infrastructure.budgeting import BudgetExceededError
 from app.infrastructure.fingerprint import fingerprint
@@ -75,6 +76,17 @@ def _fragment_slice(fragment, start, end):
                 blocks, fragment.start + start, fragment.start + end, last=end == len(fragment.text)
             ),
         }
+    if headers := provenance.get("table_context"):
+        # A paragraph of the page does not need the column names of its other tables.
+        kept = [
+            c
+            for c in headers
+            if "table_end" not in c
+            or (c["start"] < fragment.start + end and c["table_end"] > fragment.start + start)
+        ]
+        provenance = {k: v for k, v in provenance.items() if k != "table_context"}
+        if kept:
+            provenance["table_context"] = kept
     return fragment.model_copy(
         update={
             "id": "fragment-" + fingerprint([fragment.id, start, end])[:24],
@@ -86,8 +98,45 @@ def _fragment_slice(fragment, start, end):
     )
 
 
+def _page_spans(document):
+    """Blocks of every page that was read as one text: {section ID: [(start, end), ...]}."""
+    if document.reader != "copilot_vision":
+        return {}
+    spans = {
+        s.id: [(b.start, b.end) for b in page_blocks(s.text)]
+        for s in document.sections
+        if s.page_number
+    }
+    return {identifier: blocks for identifier, blocks in spans.items() if len(blocks) > 1}
+
+
+def initial_units(document):
+    """The elements to structure: native ones of Word, the blocks of every PDF page."""
+    pages = _page_spans(document)
+    units = {}
+    for identifier, fragment in source_units(document).items():
+        if identifier in pages:
+            units.update(_intervals(identifier, fragment, pages[identifier]))
+        else:
+            units[identifier] = fragment
+    return units
+
+
+def plan_ignores_page_blocks(document, plan):
+    """A plan made while a PDF page still was one indivisible element."""
+    pages = _page_spans(document)
+    planned = {}
+    for span in plan.spans.values():
+        planned.setdefault(span["section_id"], set()).add(span["start"])
+    return any(
+        not {start for start, _ in blocks} <= planned[identifier]
+        for identifier, blocks in pages.items()
+        if identifier in planned
+    )
+
+
 def source_units(document, spans=None):
-    """Whole native elements initially. Split intervals exist only after budget overflow."""
+    """Whole sections, or exactly the intervals recorded in a structure plan."""
     originals = {f.section_id: f for f in document_fragments(document, maxsize)}
     if not spans:
         return originals
@@ -231,6 +280,10 @@ def _split_unit(identifier, fragment):
             }
         ]
         raise error
+    return _intervals(identifier, fragment, spans)
+
+
+def _intervals(identifier, fragment, spans):
     return {
         identifier + ":" + fingerprint([start, end])[:12]: _fragment_slice(fragment, start, end)
         for start, end in spans
@@ -282,7 +335,7 @@ async def structure_document(document, runner, rejections=None):
     `rejections` collects the final rejection errors of such windows so the caller can
     keep the stage open for a later retry instead of reporting a fully checked plan.
     """
-    units = source_units(document)
+    units = initial_units(document)
     jobs, windows, groups, global_ids, uncertainties = [], [], [], set(), []
     model_id_maps = {}
     rejections = [] if rejections is None else rejections

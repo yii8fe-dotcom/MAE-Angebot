@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+from app.application.analysis.pipeline.document_structure import plan_ignores_page_blocks
 from app.application.analysis.pipeline.evidence_pipeline import (
     EVIDENCE_VERSION,
     run_evidence_pipeline,
@@ -13,9 +14,10 @@ from app.application.analysis.tasks.task_failures import ProviderTaskError
 from app.application.evaluation.scoring import propose_scores
 from app.application.ingestion.preprocessing import prepare_documents
 from app.application.ports import document_reader, model_provider
+from app.application.token_meter import measured_run, usage_scope
 from app.application.workflow.demo import demo_assessment
 from app.domain.assessment_validation import validate_assessment
-from app.domain.model_policy import resolve_budgets, session_options
+from app.domain.model_policy import resolve_budgets, role_choice, session_options
 from app.domain.models import Project, Result, StartRequest, now
 from app.domain.processing_issues import completion_retry, open_issues
 from app.infrastructure.diagnostics.diagnostics import (
@@ -39,8 +41,13 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
         (project.run.reader_model or project.run.model) != reader
         or session_options(project.run, reader=True) != reader_options
     )
-    pipeline_changed = (
-        bool(project.analysis.fingerprint) and project.analysis.version != EVIDENCE_VERSION
+    pipeline_changed = bool(project.analysis.fingerprint) and (
+        project.analysis.version != EVIDENCE_VERSION
+        or any(
+            plan_ignores_page_blocks(document, plan)
+            for document in project.documents
+            if document.active and (plan := project.analysis.document_plans.get(document.id))
+        )
     )
     comparison_changed = bool(project.run.model) and (
         project.run.model != request.model
@@ -51,6 +58,10 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
         project.run.mapping_model != request.mapping_model
         or project.run.mapping_reasoning_effort != request.mapping_reasoning_effort
         or project.run.mapping_context_tier != request.mapping_context_tier
+    )
+    # Only the points depend on this model: findings, and points a person fixed, stay.
+    scoring_changed = bool(project.run.model) and (
+        role_choice(project.run, "scoring") != role_choice(request, "scoring")
     )
     kept = project.results
     if comparison_changed:
@@ -80,6 +91,7 @@ def settings_change(project: Project, request: StartRequest) -> SimpleNamespace:
         reader_changed=reader_changed,
         comparison_changed=comparison_changed,
         mapping_changed=mapping_changed,
+        scoring_changed=scoring_changed,
         pipeline_changed=pipeline_changed,
         kept=kept,
         reimports=word_reimports(project, pipeline_changed),
@@ -113,6 +125,7 @@ def start_impact(project: Project, request: StartRequest) -> dict:
         kept = len(project.results)
         return {
             "settings_changed": False,
+            "scoring_changed": False,
             "results_total": kept,
             "results_kept": kept,
             "results_reset": 0,
@@ -131,6 +144,7 @@ def start_impact(project: Project, request: StartRequest) -> dict:
     kept = len(change.kept)
     return {
         "settings_changed": change.comparison_changed,
+        "scoring_changed": change.scoring_changed and bool(project.matrix),
         "results_total": len(project.results),
         "results_kept": kept,
         "results_reset": len(project.results) - kept,
@@ -216,7 +230,8 @@ class Engine:
             evaluation_options = change.evaluation_options
             reader_options = change.reader_options
             reset = change.comparison_changed or change.pipeline_changed
-            if reset or change.mapping_changed or change.reader_changed or reparsed:
+            rejudge = reset or change.mapping_changed or change.reader_changed or bool(reparsed)
+            if rejudge or change.scoring_changed:
                 reason = (
                     "Word-Importer geändert; Originale neu eingelesen"
                     if reparsed
@@ -256,7 +271,7 @@ class Engine:
                         project.analysis.coverage = {}
                         project.analysis.planned_comparison_packets = 0
                     project.analysis.reference_complete = project.analysis.offers_complete = False
-                if project.matrix:
+                if project.matrix and rejudge:
                     project.matrix.revision += 1
                     project.matrix.history.append(
                         {
@@ -305,6 +320,11 @@ class Engine:
             project.run.mapping_model = request.mapping_model
             project.run.mapping_reasoning_effort = request.mapping_reasoning_effort
             project.run.mapping_context_tier = request.mapping_context_tier
+            project.run.scoring_context_tokens = project.run.scoring_input_tokens = 0
+            project.run.scoring_output_tokens = project.run.scoring_provider_input_tokens = None
+            project.run.scoring_model = request.scoring_model
+            project.run.scoring_reasoning_effort = request.scoring_reasoning_effort
+            project.run.scoring_context_tier = request.scoring_context_tier
             project.run.text_concurrency = request.text_concurrency
             project.run.budget_strategy = request.budget_strategy
             project.run.id = str(uuid4())
@@ -336,6 +356,8 @@ class Engine:
             return await self._run_impl(project)
         with (
             live_run(project),
+            usage_scope(project.id, project.run.id),
+            measured_run(project),
             diagnostic_run(
                 self.store.directory,
                 project.id,
@@ -425,31 +447,30 @@ class Engine:
                     provider_input_tokens=project.run.provider_input_tokens,
                     provider_output_tokens=project.run.provider_output_tokens,
                 )
-                if project.run.mapping_model:
-                    mapping_model = allowed.get(project.run.mapping_model)
-                    if mapping_model is None:
+                for role, label in (
+                    ("mapping", "Das Zuordnungsmodell"),
+                    ("scoring", "Das Modell für die Punktevergabe"),
+                ):
+                    if not getattr(project.run, role + "_model"):
+                        continue
+                    name, options = role_choice(project.run, role)
+                    own_model = allowed.get(name)
+                    if own_model is None:
                         raise ValueError(
-                            "Das Zuordnungsmodell ist für diesen Copilot-Zugang nicht freigegeben."
+                            label + " ist für diesen Copilot-Zugang nicht freigegeben."
                         )
-                    model_provider().validate_options(
-                        mapping_model,
-                        {
-                            "reasoning_effort": project.run.mapping_reasoning_effort,
-                            "context_tier": project.run.mapping_context_tier,
-                        },
-                    )
-                    mapping_limits = model_provider().model_limits(
-                        mapping_model, project.run.mapping_context_tier
-                    )
-                    mapping_budget = resolve_budgets(
-                        mapping_limits,
+                    model_provider().validate_options(own_model, options)
+                    budget = resolve_budgets(
+                        model_provider().model_limits(own_model, options["context_tier"]),
                         project.run.requested_input_tokens,
                         project.run.requested_output_tokens,
                         strategy=project.run.budget_strategy,
                     )
-                    project.run.mapping_context_tokens = mapping_budget["context_tokens"]
-                    project.run.mapping_input_tokens = mapping_budget["job_input_tokens"]
-                    project.run.mapping_output_tokens = mapping_budget["output_tokens"]
+                    setattr(project.run, role + "_context_tokens", budget["context_tokens"])
+                    setattr(project.run, role + "_input_tokens", budget["job_input_tokens"])
+                    setattr(project.run, role + "_output_tokens", budget["output_tokens"])
+                    if role == "scoring":
+                        project.run.scoring_provider_input_tokens = budget["provider_input_tokens"]
                 self.store.save(project)
 
                 async def process():

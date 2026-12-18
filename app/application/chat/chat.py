@@ -28,6 +28,7 @@ from app.application.chat.chat_changes import (
 )
 from app.application.chat.chat_context import AnalysisContext, source_key
 from app.application.ports import model_provider
+from app.application.token_meter import usage_meter, usage_scope
 from app.domain.model_policy import output_budget, positive, session_options
 from app.domain.models import now
 from app.infrastructure.budgeting import estimate_tokens
@@ -325,8 +326,11 @@ class AnalysisChat:
             prompt = _first_prompt(briefing, history, message["question"])
             context.read_limit = max(0, int(input_limit * FULL_SHARE) - estimate_tokens(prompt))
             holder = {}
+            with usage_scope(project.id):
+                meter = usage_meter("chat")
 
             def on_event(event):
+                meter(event)
                 chat = holder.get("chat")
                 if chat is not None:
                     self._on_event(chat, event)
